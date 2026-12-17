@@ -416,19 +416,31 @@
 
 'use strict';
 (function(R) {
+  // On level 10 the strict colour rule makes the original manifest
+  // impossible even ignoring the board. Transfer one blue seat from
+  // the last bus to the first blue one, without mutating the Auto level.
+  function compile(level) {
+    if(level.seed!==6116066) return R.compile(level);
+    const buses=level.buses.slice();
+    buses[2]='BBBBBBB';
+    buses[10]='BBB';
+    return R.compile({...level,buses});
+  }
+
   // A chain is always stored in original passenger order. Only the working
   // copy in a gesture is oriented leader first.
   const orient=(cells,tail)=>tail?cells.slice().reverse():cells;
   const tailAt=(g,s,m,i)=>i>(R.cells(g,s,m).length-1)/2;
   const ready=(g,s,m)=>R.present(g,s,m)&&!R.asleep(g,s,m)&&!R.trapped(g,s,m);
-  const exit=(g,m,tail,v)=>v<g.w && R.open(g,m,v) && (tail||!g.pieces[m].leader);
+  const exit=(g,s,m,tail,v)=>v>=0 && v<g.w && R.open(g,m,v) &&
+    (tail||!g.pieces[m].leader) && g.buses[s.bus]?.[0]===g.pieces[m].color;
 
   // null means blocked. A swipe upwards from the exit row crosses the
   // boundary without leaving a passenger parked outside the board.
   function step(g,s,m,tail,body,d) {
     const v=body[0],i=R.directions(g.w,v)[d];
     if(i==null || i>=g.w*g.h) return null;
-    if(i<0) return exit(g,m,tail,v)?body:null;
+    if(i<0) return exit(g,s,m,tail,v)?body:null;
     if((g.fences[v]&(1<<d)) || R.shut(g,s,m,v,d)) return null;
     const other=R.owners(g,s)[i];
     if((other!==m && R.present(g,s,other)) || body.includes(i)) return null;
@@ -451,15 +463,14 @@
       drag.body=next;
     }
     drag.steps++;
-    // Reaching the first permitted exit ends this gesture, including a
-    // sideways step along the top row or a reversal back to the gate.
-    drag.boarding=exit(g,m,tail,drag.body[0]);
+    // Only a successful step beyond row zero commits a departure.
+    drag.boarding=target<0;
     return true;
   }
-  function finish(g,s,{m,tail,body,steps}) {
+  function finish(g,s,{m,tail,body,steps,boarding}) {
     if(!steps) return {state:s,events:[]};
     const cells=orient(body,tail);
-    if(exit(g,m,tail,body[0])) {
+    if(boarding && exit(g,s,m,tail,body[0])) {
       return {...R.boardGroup(g,s,m),route:{ok:true,tail,path:[body[0],body[0]-g.w]},cells};
     }
     const state={...s,positions:{...s.positions,[m]:cells}};
@@ -477,7 +488,7 @@
     }
     return 'loss';
   }
-  const manual={orient,tailAt,ready,exit,step,begin,advance,finish,status};
+  const manual={compile,orient,tailAt,ready,exit,step,begin,advance,finish,status};
   if(typeof module!=='undefined') module.exports=manual;
   else window.Manual=manual;
 })(typeof module!=='undefined'?require('./rules'):window.Rules);
@@ -851,7 +862,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
   function load(index) {
     li=(index+LEVELS.length)%LEVELS.length;
     document.getElementById('number').textContent=li+1;
-    game=R.compile(LEVELS[li]); st=shown=R.initial(game);
+    game=(manual?M:R).compile(LEVELS[li]); st=shown=R.initial(game);
     changedAt=-Infinity;
     queue=[];holds.clear();drag=null;endedAt=0;pv=flash=null;
     layout();
@@ -1246,15 +1257,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
     const asleep=R.asleep(game,shown,m),c=p.color;
     const held=drag?.m===m;
     let points=held?drag.points:moving&&q.cells?q.cells.map(point):geo[m].cells;
-    const arriving=moving && q.elapsed<0;
-    if(arriving){
-      // Finish the snapped steps already in flight, even on a fast swipe.
-      const {frames,ms}=q.approach;
-      const f=Math.max(0,1+q.elapsed/ms)*(frames.length-1);
-      const i=Math.min(frames.length-2,Math.floor(f));
-      points=frames[i].map((a,j)=>mixPoint(a,frames[i+1][j],smooth(f-i)));
-    }
-    const walk=moving && !arriving && !r.sleep;
+    const walk=moving && !r.sleep;
     if(walk) {
       const track=(r.tail?points.slice():points.slice().reverse()).concat(r.path.slice(1).map(point));
       const n=points.length-1;
@@ -1495,13 +1498,12 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
     }
     const duration=route.ok?timeline:route.sleep?410:Math.min(840,420+steps*47);
     const walkUnits=steps+1+(route.ok && split(events[0])?2:0);
-    const approach=action?.approach;
-    queue.push({move,route,events,state,cells:action?.cells,timeline,walkUnits,approach,
-      duration:reduced?duration*.54:duration,elapsed:approach?-approach.ms:0});
+    queue.push({move,route,events,state,cells:action?.cells,timeline,walkUnits,
+      duration:reduced?duration*.54:duration,elapsed:0});
     st=state;
     if(status(st)!=='play') {
       endedAt=performance.now();
-      queue.at(-1).duration=Math.min(queue.at(-1).duration,1080-(approach?.ms||0));
+      queue.at(-1).duration=Math.min(queue.at(-1).duration,1080);
     }
   }
 
@@ -1535,7 +1537,9 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
     const tip=e && split(e) && !pv?.loss ? e.count+' в автобус   •   '+e.left+' на скамейку' : pv?(pv.route.door?'Дождитесь открытия двери':pv.route.sleep?'Сначала разбудите друзей':!pv.route.ok?'Путь закрыт':pv.loss?'Ходов нет':pv.events[0].b<0?'На скамейку':'В автобус'):normalTip;
     const done=endedAt&&!queue.length;
     const message=done?(status(st)==='win'?'Готово!':'Ходов нет'):
-      manual&&!game.gates&&!e?'Тяни за друга к выходу ↑':tip;
+      manual&&!e ? (drag?.bump?.wrongBus?'Дождись автобуса своего цвета':
+        drag?.body[0]<game.w && M.exit(game,st,drag.m,drag.tail,drag.body[0])?
+        'Тяни ещё вверх за край ↑':'Вытяни за край к автобусу своего цвета ↑') : tip;
     const size=Math.min(16,Math.max(13,W*.04));
     ctx.font='750 '+size+'px '+FONT;
     const fit=Math.min(size,size*(W-12)/ctx.measureText(message).width);
@@ -1667,16 +1671,16 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
       for(const axis of Math.abs(a.rx)>Math.abs(a.ry)?['rx','ry']:['ry','rx']) {
         const delta=a[axis],sign=Math.sign(delta);
         const d=axis==='rx'?(sign>0?2:1):(sign>0?3:0);
-        if(Math.abs(delta)<(a.last[axis]===3-d?.64:.46)) continue;
-        const v=a.body[0];
+        const v=a.body[0],crossing=d===0 && v<game.w;
+        // The normal .46 snap must never send a leader still on the board.
+        if(crossing ? delta>=-.5 : Math.abs(delta)<(a.last[axis]===3-d?.64:.46)) continue;
         if(M.advance(game,st,a,d)){
           a[axis]-=sign;
           a.last[axis]=d;
           if(v===a.body[0]) a[axis]=0;
           else {
             footstep(a,now);
-            a.trail.push(a.body);
-            if(a.trail.length===1) a.tick=now;
+            a.tick=now;
           }
           a.bump=null;
           if(a.boarding) return endDrag(false);
@@ -1685,7 +1689,8 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
           a[axis]=0;a.last[axis]=null;
           const door=R.trapped(game,st,a.m);
           if(!a.bump || now-a.bump.at>230) Sfx.play('bump');
-          a.bump={d,at:now,p:door?edgeFrame(door):{
+          const wrongBus=crossing && R.open(game,a.m,v) && game.pieces[a.m].color!==game.buses[st.bus][0];
+          a.bump={d,at:now,wrongBus,p:door?edgeFrame(door):{
             x:point(v).x+vector[d][0]*dx*.5,y:point(v).y+vector[d][1]*u*.5}};
         }
       }
@@ -1694,16 +1699,9 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
   function dragFrame(now){
     const a=drag;
     if(!a) return;
-    let t=1;
-    while(a.trail.length){
-      const ms=reduced?0:Math.max(10,76/a.trail.length);
-      t=ms?clamp((now-a.tick)/ms):1;
-      if(t<1) break;
-      a.prev=a.trail.shift();a.tick+=ms;
-    }
-    a.squash=reduced?0:Math.sin(t*Math.PI);
-    const next=a.trail[0]||a.prev;
-    const points=a.prev.map((v,i)=>mixPoint(point(v),point(next[i]),smooth(t)));
+    // A squash may finish after the pointer stops, never a queued step.
+    a.squash=reduced?0:Math.sin(clamp((now-a.tick)/90)*Math.PI);
+    const points=a.body.map(point);
     if(a.bump){
       const f=clamp((now-a.bump.at)/240);
       const k=reduced?0:Math.sin(f*Math.PI)*.13;
@@ -1738,7 +1736,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
         if(!M.ready(game,st,a.m)) continue;
         const next=back?a.history.at(-1):M.step(game,st,a.m,a.tail,a.body,d);
         if(!next) continue;
-        if(M.exit(game,a.m,a.tail,next[0])) exitArrow(point(next[0]).x);
+        if(next===a.body) exitArrow(point(a.body[0]).x);
         const [x,y]=vector[d];
         ctx.save();ctx.translate(p.x+x*s*.54,p.y+y*s*.54);ctx.scale(unit,unit);
         ctx.rotate(Math.atan2(y,x));
@@ -1757,13 +1755,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
     } else {
       const action=M.finish(game,st,a);
       lastTime=performance.now();
-      if(action.route){
-        if(!reduced && a.trail.length){
-          action.approach={ms:Math.min(165,65*a.trail.length),
-            frames:[a.points,...a.trail.map(body=>M.orient(body,a.tail).map(point))]};
-        }
-        schedule(move,action);
-      }
+      if(action.route) schedule(move,action);
       else {
         if(shown.phase!==action.state.phase) doorCue();
         st=shown=action.state;
@@ -1782,6 +1774,8 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
     if(drag || holds.size || endedAt) return;
     Sfx.play('tap');
     manual=btn.id==='manual';
+    // Keep a started departure sequence intact across mode switches.
+    if(st.mask===(1<<game.moves.length)-1) game=(manual?M:R).compile(LEVELS[li]);
     try {localStorage.setItem(modeKey,manual?'manual':'auto');} catch {}
     modeButtons(); layout(); redraw();
   });
@@ -1800,7 +1794,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
       // A fresh drag can catch up with the preceding boarding animation.
       if(queue.length){queue=[];shown=st;changedAt=-Infinity;}
       const a=M.begin(game,st,z.move,z.index);
-      drag={...a,id:e.pointerId,...p,rx:0,ry:0,last:{},prev:a.body,trail:[]};
+      drag={...a,id:e.pointerId,...p,rx:0,ry:0,last:{},tick:-Infinity};
       redraw();return;
     }
     holds.set(e.pointerId, { move: z.move, start: z.move, x0: p.x, y0: p.y });
@@ -1817,8 +1811,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
   });
   function release(e, cancelled) {
     if(drag?.id===e.pointerId){
-      if(!cancelled) dragTo(pos(e));
-      if(drag) endDrag(cancelled);
+      endDrag(cancelled);
       return;
     }
     const h = holds.get(e.pointerId); if (!h) return;
