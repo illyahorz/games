@@ -816,7 +816,7 @@ function toyScene(canvas) {
 </script>
 <script>
 'use strict';
-const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"pieces":{"A":{"cells":[13,14,15,16,17],"color":"G"},"B":{"cells":[20,19,18,24,25],"color":"B"},"C":{"cells":[9,8,7],"color":"Y"},"D":{"cells":[33,27,28,22],"color":"R"},"E":{"cells":[32,31,30],"color":"Y"},"F":{"cells":[3,2,1],"color":"G"}},"slots":4,"buses":["GG","YYYYYY","BBB","RR","RR","GGGGGG","BB"],"hint":"A"},{"name":"Дружный рейс 2","seed":2801082,"w":6,"h":7,"pieces":{"A":{"cells":[9,15,21,20,14],"color":"R"},"B":{"cells":[25,26,27,28,29],"color":"G"},"C":{"cells":[5,11,10,16],"color":"B"},"D":{"cells":[41,40],"color":"Y"},"E":{"cells":[8,2],"color":"B"},"F":{"cells":[33,34],"color":"R"},"G":{"cells":[7,13,12,18],"color":"G"},"H":{"cells":[32,31,30,36,37],"color":"Y"}},"slots":3,"buses":["GG","BBBBBB","GG","RRRRRRR","GGGGG","YYYYYYY"]},{"name":"Дружный рейс 3","seed":5433707,"w":6,"h":7,"pieces":{"A":{"cells":[34,28,22,16,15],"color":"R"},"B":{"cells":[6,12,18],"color":"Y"},"C":{"cells":[39,33,32,26],"color":"G"},"D":{"cells":[29,23,17,11],"color":"B"},"E":{"cells":[37,31],"color":"B"},"F":{"cells":[21,20,19],"color":"B"},"G":{"cells":[2,8,14],"color":"G"}},"slots":2,"walls":[[13,14],[0,6],[1,7],[3,9]],"buses":["RR","GG","RRR","GG","BB","GGG","BBBBB","BB","YYY"],"hint":"A"},{"name":"Дружный рейс 4","seed":5512130,"w":6,"h":7,"pieces":{"A":{"cells":[33,27,21,15],"color":"Y"},"B":{"cells":[32,26,25,19],"color":"R"},"C":{"cells":[3,2,1,0],"color":"B"},"D":{"cells":[8,9,10],"color":"G"},"E":{"cells":[6,12,18],"color":"G"},"F":{"cells":[29,35,41],"color":"Y"},"G":{"cells":[36,30,24],"color":"B"},"H":{"cells":[11,17,16,22],"color":"R"},"I":{"cells":[39,38,37],"color":"G"}},"slots":3,"walls":[[9,15],[10,16],[18,24],[2,8]],"buses":["YY","GGGG","RRR","YYYYY","RRRRR","GG","BBBB","GGG","BBB"]},{"name":"Дружный рейс 5","seed":5604664,"w":6,"h":7,"pieces":{"A":{"cells":[15,21,27,26],"color":"G"},"B":{"cells":[33,34,35,29,28],"color":"Y"},"C":{"cells":[20,19,18,12,13],"color":"B"},"D":{"cells":[10,9,8],"color":"R"},"E":{"cells":[37,38],"color":"Y"},"F":{"cells":[3,2],"color":"B"},"G":{"cells":[36,30,31],"color":"G"},"H":{"cells":[23,22],"color":"R"},"I":{"cells":[16,17],"color":"Y"}},"slots":3,"walls":[[36,37],[19,25],[20,26],[6,7],[4,5],[10,11]],"gates":".BG.#R","buses":["GG","YYY","RRRRR","BBBBBBB","YYYYYY","GG","GGG"],"hint":"C"},{"name":"Дружный рейс 6","seed":8711446,"w":6,"h":7,"pieces":{"A":{"cells":[24,18,19],"color":"B"},"B":{"cells":[29,35,41],"color":"Y"},"C":{"cells":[8,14,20,26,27],"color":"R"},"D":{"cells":[3,2],"color":"G"},"E":{"cells":[25,31,32],"color":"G"},"F":{"cells":[34,28,22,16,17],"color":"B","sleep":true},"G":{"cells":[39,38,37,36,30],"color":"R"},"H":{"cells":[9,15,21],"color":"Y"},"I":{"cells":[12,6],"color":"G"}},"slots":3,"walls":[[21,27],[14,15],[20,21],[23,29],[32,33],[33,39]],"gates":"G#R.Y.","buses":["BB","YY","GGG","RR","RRR","RRRRR","BBBBBB","YY","YY","GGGG"],"variant":1,"inner":[[9,10,"Y"]],"hint":"H"},{"name":"Дружный рейс 7","seed":5800202,"w":6,"h":8,"pieces":{"A":{"cells":[39,45,44],"color":"B"},"B":{"cells":[19,20,21,22],"color":"Y"},"C":{"cells":[14,15,16,17],"color":"G"},"D":{"cells":[38,37,36,30],"color":"R"},"E":{"cells":[35,34,33,27,26],"color":"R"},"F":{"cells":[9,10],"color":"Y"},"G":{"cells":[13,12,6],"color":"B"},"H":{"cells":[3,2,1],"color":"G","sleep":true},"I":{"cells":[18,24,25,31],"color":"G"},"J":{"cells":[40,41,47],"color":"Y"}},"slots":3,"walls":[[8,9],[38,44],[14,20],[15,21],[16,22],[17,23],[21,27],[22,28],[24,30]],"gates":"GYR#B.","bonus":"C","buses":["RR","GGG","GGGGG","RR","YYY","YYYYYY","RR","RRR","GGG","BBB","BBB"],"variant":43,"inner":[[13,19,"R"]],"hint":"C"},{"name":"Дружный рейс 8","seed":8931747,"w":7,"h":8,"pieces":{"A":{"cells":[55,54,47],"color":"Y"},"B":{"cells":[32,25,18],"color":"B","leader":true},"C":{"cells":[24,23,22,21,28],"color":"R"},"D":{"cells":[37,36,35],"color":"G"},"E":{"cells":[52,51,50,43,42],"color":"Y"},"F":{"cells":[2,3],"color":"G"},"G":{"cells":[48,41,34],"color":"B","sleep":true},"H":{"cells":[38,45],"color":"R"},"I":{"cells":[8,9,10,11],"color":"Y"},"J":{"cells":[46,53],"color":"B"}},"slots":2,"walls":[[22,29],[23,30],[24,31],[47,48],[15,22],[16,23],[18,19],[25,26],[11,18]],"gates":"R##.GYB","bonus":"E","buses":["YY","GGGGG","RRR","BBBB","YY","YYYYYYYY","RRRR","BBBB"],"variant":9,"inner":[[17,18,"B"]],"doors":[[33,40,0],[0,7,1]],"hint":"J"},{"name":"Дружный рейс 9","seed":6008181,"w":7,"h":9,"pieces":{"A":{"cells":[30,29,36,35],"color":"R"},"B":{"cells":[5,12,19,26,33],"color":"Y"},"C":{"cells":[34,27,20,13,6],"color":"G"},"D":{"cells":[53,52,51,50,57],"color":"B"},"E":{"cells":[11,10],"color":"G"},"F":{"cells":[48,47,46,45,44],"color":"Y"},"G":{"cells":[58,59,60],"color":"R"},"H":{"cells":[9,16,23,24,17],"color":"B","bag":true},"I":{"cells":[1,2,3,4],"color":"R","leader":true},"J":{"cells":[62,55],"color":"G"},"K":{"cells":[39,32,25,18],"color":"R","sleep":true}},"slots":3,"walls":[[44,51],[45,52],[46,53],[47,54],[39,46],[40,47],[41,48],[56,57],[34,41]],"gates":".R#BYG#","bonus":"G","buses":["RR","BBB","YYYYYYYY","RRRRR","BBBBB","YY","RRR","BB","GGG","RRRRR","GGGG","GG"],"variant":94,"inner":[[54,55,"R"],[24,31,"B"]],"doors":[[8,9,0],[38,45,1]],"hint":"H"},{"name":"Дружный рейс 10","seed":6116066,"w":7,"h":9,"pieces":{"A":{"cells":[46,53,60],"color":"B"},"B":{"cells":[18,17,24,23],"color":"G"},"C":{"cells":[2,9,16],"color":"Y"},"D":{"cells":[11,12],"color":"R","bag":true},"E":{"cells":[51,50,49,42,43],"color":"R","sleep":true},"F":{"cells":[45,38,31],"color":"Y"},"G":{"cells":[41,48,55],"color":"B"},"H":{"cells":[13,20,27],"color":"G"},"I":{"cells":[61,54,47],"color":"Y"},"J":{"cells":[1,8,15],"color":"R"},"K":{"cells":[21,28,35,36],"color":"B","leader":true}},"slots":2,"walls":[[43,50],[44,51],[37,44],[55,62],[30,37],[8,9],[15,16],[10,17],[11,18],[27,34],[19,20],[26,27],[50,57],[51,58]],"gates":".GB##RY","bonus":"I","buses":["YY","RR","BBBBBB","RR","GGG","GG","GG","RR","YYYYYYY","RRRR","BBBB"],"variant":887,"inner":[[18,19,"G"],[25,32,"B"]],"doors":[[26,33,0],[39,46,1]]},{"name":"Дружный рейс 11","seed":6223077,"w":8,"h":10,"pieces":{"A":{"cells":[41,33,25,24,16],"color":"G","bag":true},"B":{"cells":[31,30,38,37],"color":"Y","leader":true},"C":{"cells":[10,18,19],"color":"R","express":true},"D":{"cells":[13,12],"color":"B"},"E":{"cells":[53,54,55],"color":"R"},"F":{"cells":[64,56,48],"color":"G"},"G":{"cells":[62,61,60,68,67],"color":"B"},"H":{"cells":[45,46,47],"color":"B","sleep":true},"I":{"cells":[6,14,22],"color":"G"},"J":{"cells":[52,51,50],"color":"Y"},"K":{"cells":[3,2,1],"color":"Y"},"L":{"cells":[44,36,28,29,21],"color":"R"},"M":{"cells":[40,32],"color":"Y","express":true}},"slots":2,"walls":[[44,45],[52,53],[68,76],[69,77],[70,78],[71,79],[48,49],[56,57],[64,65],[53,61],[54,62],[61,69],[62,70],[10,11]],"gates":".BGR##Y.","bonus":"G","buses":["RR","BB","YYYYY","BB","GGGGGGG","YYY","BBBB","BB","RRRRR","GG","YYYY","GG","RRRR"],"variant":99,"inner":[[47,55,"B"],[5,13,"R"]],"doors":[[27,35,0],[42,50,1],[62,63,1]],"hint":"C"},{"name":"Дружный рейс 12","seed":6312375,"w":8,"h":10,"pieces":{"A":{"cells":[26,25],"color":"Y","sleep":true},"B":{"cells":[19,18,17,16,24],"color":"B","express":true},"C":{"cells":[52,44,36,35,27],"color":"R","express":true},"D":{"cells":[70,69,68,60,61],"color":"G"},"E":{"cells":[66,74,73],"color":"B"},"F":{"cells":[15,7],"color":"R"},"G":{"cells":[22,30,38,46],"color":"G","leader":true},"H":{"cells":[53,54],"color":"Y"},"I":{"cells":[43,51],"color":"G"},"J":{"cells":[5,13,21,29,37],"color":"Y"},"K":{"cells":[11,10,2],"color":"R","bag":true},"L":{"cells":[31,39,47,55,63],"color":"B"},"M":{"cells":[56,48,40,41,49],"color":"G"},"N":{"cells":[58,50,42],"color":"R"}},"slots":2,"walls":[[59,67],[24,32],[25,33],[26,34],[54,62],[76,77],[28,36],[57,65],[58,66],[67,68],[75,76],[48,49],[56,57],[34,42]],"gates":"GR#BY#..","bonus":"J","buses":["BB","GGGG","RR","RRRR","BBBBBBB","YYY","GGG","RRRRRRR","BBBB","GGGGGGG","YYYYYY","GG"],"variant":162,"inner":[[37,45,"G"],[34,35,"B"]],"doors":[[62,63,0],[52,60,1],[58,59,1]]}];
+const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"slots":2,"pieces":{"A":{"color":"G","cells":[10,11,12,13,14]},"B":{"color":"B","cells":[15,16,21,26,25]},"C":{"color":"R","cells":[19,18,23,28,29]}},"buses":["GG","BBBBB","GGG","RR","RRR"],"hint":"A"},{"name":"Дружный рейс 2","seed":1642836,"w":5,"h":6,"pieces":{"A":{"cells":[3,2,1,0],"color":"G"},"B":{"cells":[22,21,20,25,26],"color":"R"},"C":{"cells":[14,13,12,11,10],"color":"Y"},"D":{"cells":[29,28,23],"color":"B"},"E":{"cells":[8,7],"color":"B"},"F":{"cells":[19,18,17],"color":"G"}},"slots":2,"buses":["GG","YY","YYY","GGGGG","BBB","RR","BB","RRR"]},{"name":"Дружный рейс 3","seed":5433707,"w":6,"h":7,"pieces":{"A":{"cells":[34,28,22,16,15],"color":"R"},"B":{"cells":[6,12,18],"color":"Y"},"C":{"cells":[39,33,32,26],"color":"G"},"D":{"cells":[29,23,17,11],"color":"B"},"E":{"cells":[37,31],"color":"B"},"F":{"cells":[21,20,19],"color":"B"},"G":{"cells":[2,8,14],"color":"G"}},"slots":2,"walls":[[13,14],[0,6],[1,7],[3,9]],"buses":["RR","BB","RRR","GG","BB","GG","BBBBB","GGG","YYY"],"hint":"A"},{"name":"Дружный рейс 4","seed":5512130,"w":6,"h":7,"pieces":{"A":{"cells":[33,27,21,15],"color":"Y"},"B":{"cells":[32,26,25,19],"color":"R"},"C":{"cells":[3,2,1,0],"color":"B"},"D":{"cells":[8,9,10],"color":"G"},"E":{"cells":[6,12,18],"color":"G"},"F":{"cells":[29,35,41],"color":"Y"},"G":{"cells":[36,30,24],"color":"B"},"H":{"cells":[11,17,16,22],"color":"R"},"I":{"cells":[39,38,37],"color":"G"}},"slots":3,"walls":[[9,15],[10,16],[18,24],[2,8]],"buses":["YY","GGGG","RRR","GG","RRRRR","YYYYY","BBBB","GGG","BBB"]},{"name":"Дружный рейс 5","seed":5604664,"w":6,"h":7,"pieces":{"A":{"cells":[15,21,27,26],"color":"G"},"B":{"cells":[33,34,35,29,28],"color":"Y"},"C":{"cells":[20,19,18,12,13],"color":"B"},"D":{"cells":[10,9,8],"color":"R"},"E":{"cells":[37,38],"color":"Y"},"F":{"cells":[3,2],"color":"B"},"G":{"cells":[36,30,31],"color":"G"},"H":{"cells":[23,22],"color":"R"},"I":{"cells":[16,17],"color":"Y"}},"slots":3,"walls":[[36,37],[19,25],[20,26],[6,7],[4,5],[10,11]],"gates":".BG.#R","buses":["GG","YYY","RRRRR","YYYYYY","BBBBBBB","GG","GGG"],"hint":"C"},{"name":"Дружный рейс 6","seed":8711446,"w":6,"h":7,"pieces":{"A":{"cells":[24,18,19],"color":"B"},"B":{"cells":[29,35,41],"color":"Y"},"C":{"cells":[8,14,20,26,27],"color":"R"},"D":{"cells":[3,2],"color":"G"},"E":{"cells":[25,31,32],"color":"G"},"F":{"cells":[34,28,22,16,17],"color":"B","sleep":true},"G":{"cells":[39,38,37,36,30],"color":"R"},"H":{"cells":[9,15,21],"color":"Y"},"I":{"cells":[12,6],"color":"G"}},"slots":3,"walls":[[21,27],[14,15],[20,21],[23,29],[32,33],[33,39]],"gates":"G#R.Y.","buses":["BB","YY","GGG","RR","RRR","GGGG","BBBBBB","YY","YY","RRRRR"],"variant":1,"inner":[[9,10,"Y"]],"hint":"H"},{"name":"Дружный рейс 7","seed":5800202,"w":6,"h":8,"pieces":{"A":{"cells":[39,45,44],"color":"B"},"B":{"cells":[19,20,21,22],"color":"Y"},"C":{"cells":[14,15,16,17],"color":"G"},"D":{"cells":[38,37,36,30],"color":"R"},"E":{"cells":[35,34,33,27,26],"color":"R"},"F":{"cells":[9,10],"color":"Y"},"G":{"cells":[13,12,6],"color":"B"},"H":{"cells":[3,2,1],"color":"G","sleep":true},"I":{"cells":[18,24,25,31],"color":"G"},"J":{"cells":[40,41,47],"color":"Y"}},"slots":3,"walls":[[8,9],[38,44],[14,20],[15,21],[16,22],[17,23],[21,27],[22,28],[24,30]],"gates":"GYR#B.","bonus":"C","buses":["RR","YYYYYY","BBB","YYY","BBB","GGG","RR","RRR","GGG","GGGGG","RR"],"variant":43,"inner":[[13,19,"R"]],"hint":"C"},{"name":"Дружный рейс 8","seed":8931747,"w":7,"h":8,"pieces":{"A":{"cells":[55,54,47],"color":"Y"},"B":{"cells":[32,25,18],"color":"B","leader":true},"C":{"cells":[24,23,22,21,28],"color":"R"},"D":{"cells":[37,36,35],"color":"G"},"E":{"cells":[52,51,50,43,42],"color":"Y"},"F":{"cells":[2,3],"color":"G"},"G":{"cells":[48,41,34],"color":"B","sleep":true},"H":{"cells":[38,45],"color":"R"},"I":{"cells":[8,9,10,11],"color":"Y"},"J":{"cells":[46,53],"color":"B"}},"slots":2,"walls":[[22,29],[23,30],[24,31],[47,48],[15,22],[16,23],[18,19],[25,26],[11,18]],"gates":"R##.GYB","bonus":"E","buses":["YY","BBBB","GGGGG","RRRR","YY","YYYYYYYY","RRR","BBBB"],"variant":9,"inner":[[17,18,"B"]],"doors":[[33,40,0],[0,7,1]],"hint":"J"},{"name":"Дружный рейс 9","seed":6008181,"w":7,"h":9,"pieces":{"A":{"cells":[30,29,36,35],"color":"R"},"B":{"cells":[5,12,19,26,33],"color":"Y"},"C":{"cells":[34,27,20,13,6],"color":"G"},"D":{"cells":[53,52,51,50,57],"color":"B"},"E":{"cells":[11,10],"color":"G"},"F":{"cells":[48,47,46,45,44],"color":"Y"},"G":{"cells":[58,59,60],"color":"R"},"H":{"cells":[9,16,23,24,17],"color":"B","bag":true},"I":{"cells":[1,2,3,4],"color":"R","leader":true},"J":{"cells":[62,55],"color":"G"},"K":{"cells":[39,32,25,18],"color":"R","sleep":true}},"slots":3,"walls":[[44,51],[45,52],[46,53],[47,54],[39,46],[40,47],[41,48],[56,57],[34,41]],"gates":".R#BYG#","bonus":"G","buses":["RR","BBB","YYYYYYYY","RRRRR","BBBBB","YY","RRR","BB","GGG","RRRRR","GGGG","GG"],"variant":94,"inner":[[54,55,"R"],[24,31,"B"]],"doors":[[8,9,0],[38,45,1]],"hint":"H"},{"name":"Дружный рейс 10","seed":6116066,"w":7,"h":9,"pieces":{"A":{"cells":[46,53,60],"color":"B"},"B":{"cells":[18,17,24,23],"color":"G"},"C":{"cells":[2,9,16],"color":"Y"},"D":{"cells":[11,12],"color":"R","bag":true},"E":{"cells":[51,50,49,42,43],"color":"R","sleep":true},"F":{"cells":[45,38,31],"color":"Y"},"G":{"cells":[41,48,55],"color":"B"},"H":{"cells":[13,20,27],"color":"G"},"I":{"cells":[61,54,47],"color":"Y"},"J":{"cells":[1,8,15],"color":"R"},"K":{"cells":[21,28,35,36],"color":"B","leader":true}},"slots":2,"walls":[[43,50],[44,51],[37,44],[55,62],[30,37],[8,9],[15,16],[10,17],[11,18],[27,34],[19,20],[26,27],[50,57],[51,58]],"gates":".GB##RY","bonus":"I","buses":["YY","RR","BBBBBB","GGG","RR","GG","GG","RR","YYYYYYY","RRRR","BBBB"],"variant":887,"inner":[[18,19,"G"],[25,32,"B"]],"doors":[[26,33,0],[39,46,1]]},{"name":"Дружный рейс 11","seed":6223077,"w":8,"h":10,"pieces":{"A":{"cells":[41,33,25,24,16],"color":"G","bag":true},"B":{"cells":[31,30,38,37],"color":"Y","leader":true},"C":{"cells":[10,18,19],"color":"R","express":true},"D":{"cells":[13,12],"color":"B"},"E":{"cells":[53,54,55],"color":"R"},"F":{"cells":[64,56,48],"color":"G"},"G":{"cells":[62,61,60,68,67],"color":"B"},"H":{"cells":[45,46,47],"color":"B","sleep":true},"I":{"cells":[6,14,22],"color":"G"},"J":{"cells":[52,51,50],"color":"Y"},"K":{"cells":[3,2,1],"color":"Y"},"L":{"cells":[44,36,28,29,21],"color":"R"},"M":{"cells":[40,32],"color":"Y","express":true}},"slots":2,"walls":[[44,45],[52,53],[68,76],[69,77],[70,78],[71,79],[48,49],[56,57],[64,65],[53,61],[54,62],[61,69],[62,70],[10,11]],"gates":".BGR##Y.","bonus":"G","buses":["RR","BB","YYYYY","GGGGGGG","BB","YYY","BBBB","BB","RRRRR","GG","YYYY","GG","RRRR"],"variant":99,"inner":[[47,55,"B"],[5,13,"R"]],"doors":[[27,35,0],[42,50,1],[62,63,1]],"hint":"C"},{"name":"Дружный рейс 12","seed":6312375,"w":8,"h":10,"pieces":{"A":{"cells":[26,25],"color":"Y","sleep":true},"B":{"cells":[19,18,17,16,24],"color":"B","express":true},"C":{"cells":[52,44,36,35,27],"color":"R","express":true},"D":{"cells":[70,69,68,60,61],"color":"G"},"E":{"cells":[66,74,73],"color":"B"},"F":{"cells":[15,7],"color":"R"},"G":{"cells":[22,30,38,46],"color":"G","leader":true},"H":{"cells":[53,54],"color":"Y"},"I":{"cells":[43,51],"color":"G"},"J":{"cells":[5,13,21,29,37],"color":"Y"},"K":{"cells":[11,10,2],"color":"R","bag":true},"L":{"cells":[31,39,47,55,63],"color":"B"},"M":{"cells":[56,48,40,41,49],"color":"G"},"N":{"cells":[58,50,42],"color":"R"}},"slots":2,"walls":[[59,67],[24,32],[25,33],[26,34],[54,62],[76,77],[28,36],[57,65],[58,66],[67,68],[75,76],[48,49],[56,57],[34,42]],"gates":"GR#BY#..","bonus":"J","buses":["BB","GGGG","RR","RRRR","GGG","RRRRRRR","BBBBBBB","YYY","BBBB","GGGGGGG","YYYYYY","GG"],"variant":162,"inner":[[37,45,"G"],[34,35,"B"]],"doors":[[62,63,0],[52,60,1],[58,59,1]]}];
 
 (function () {
 
@@ -837,14 +837,14 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
   const holds=new Map(),log=[];
   const clamp=x=>Math.max(0,Math.min(1,x));
   const tips=[
-    'Двое в автобус, трое на скамейку','Кому не хватит мест, тот подождёт',
-    'Обойдите забор по свободным клеткам','Ищите проходы между заборами',
+    'Двое в автобус, трое на скамейку','Две скамейки. Кто поедет следом?',
+    'Обойдите забор по свободным клеткам','Оставьте место для следующей группы',
     'Свой цвет или белая арка','Арка пропускает только свой цвет',
     'Плюс откроет скамейку','После хода двери меняются',
     'С багажом нужны две скамейки','Чемодан занимает скамейку',
     'С молнией сразу садится первый','С молнией сразу садится первый'
   ];
-  let farY,bend,radius,lane,atStop,progress,straight,benchSpan;
+  let farY,bend,radius,lane,atStop,stopFree,progress,straight,benchSpan;
   let roadY,roadH,benchH,tipY,tipH,boardY,unit,touch,tipBounds;
   const benches=()=>game.slots+Number(!!game.bonus);
   const rollMs=485;
@@ -876,7 +876,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
     roadY=document.getElementById('bar').offsetHeight+6;
     const headroom=game.gates ? .55 : .18,footroom=15.5/52;
     const stationMin=Math.max(102,W*.275);
-    dx=u=Math.min((W-32)/game.w,(H-roadY-stationMin)/(game.h+headroom+footroom));
+    dx=u=Math.min(104,(W-32)/game.w,(H-roadY-stationMin)/(game.h+headroom+footroom));
     margin=(W-game.w*dx)/2;
     touch=Math.max(44,dx);
     unit=dx/52;
@@ -893,7 +893,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
     benchH=station-roadH-tipH;
     tipY=boardY-2-tipH/2;
     trayY=roadY+roadH+benchH/2;
-    benchSpan=straight&&manual?W*.46:W;
+    benchSpan=straight?W*.46:W;
     slotW=Math.min(benchH*.88,dx*1.28,(benchSpan-14)/(benches()*1.14));
     if(straight){
       lane=roadH-12;
@@ -1195,6 +1195,14 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
   }
   function drawStop(pool,render=true,leaving=null) {
     const k=slotW;
+    const capacity=R.capacity(game,shown),used=R.used(game,pool);
+    const full=used>=capacity;
+    rect(5,tipY-9,54,18,8,full?'#bc4836':'#176755');
+    // A bench represents a group, even if only one friend remains.
+    rect(11,tipY-5,14,5,1.5,'#ffcf87');
+    rect(10,tipY+1,16,2,1,'#ffcf87');
+    for(const x of [12,22])rect(x,tipY+3,2,3,1,'#ffcf87');
+    label(used+'/'+capacity,42,tipY,12);
     for(let i=0;i<game.slots+Number(!!game.bonus);i++){
       const {x,y}=tray(i),locked=i>=R.capacity(game,shown);
       if(render) scene.bench(x,y,k,locked);
@@ -1357,7 +1365,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
     return {x:bend+radius*Math.sin(angle),y:farY+radius*(1+Math.cos(angle)),angle,w,distance:d};
   }
   function roadTraffic(id,free,roll){
-    atStop=id;progress=roll;
+    atStop=id;stopFree=free;progress=roll;
     for(let i=0;i<=5;i++){
       const bus=game.buses[id+i];
       if(!bus) break;
@@ -1392,11 +1400,6 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
           scene.person(a.x,a.y-8*Math.sin(Math.PI*phase),origin.size+12*Math.sin(Math.PI*phase),p.color,phase*9,0,false,phase>.72,48);
         }
         if(split(e) && !done){
-          const x=straight?W-29:busX(),y=straight?trayY:(busY+farY)/2;
-          if(!manual){
-            rect(x-19,y-10,38,20,10,'#185461');
-            label(boarded+' / '+e.count,x,y,12,'#fff9c9');
-          }
           if(i===0 && arrival>=e.count-1.5 && arrival<e.count-.5){
             const origin=point(q.route.path.at(-1)+game.w);
             const phase=arrival-e.count+1.5;
@@ -1528,26 +1531,27 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
     doors(now);
     for(const m of game.moves) if(m!==q?.move && R.present(game,shown,m)) marks(m);
     const e=pv?pv.events[0]:q?.events.find(x=>f*q.timeline<x.leave);
-    const normalTip=li===0 && st.mask!==(1<<game.moves.length)-1?'Остальные дождутся своего цвета':tips[li];
+    const normalTip=li===0 && st.mask!==(1<<game.moves.length)-1?(st.mask&game.bit.B?'Теперь в синий автобус':'Остались красные друзья'):tips[li];
     const tip=e && split(e) && !pv?.loss ? e.count+' в автобус   •   '+e.left+' на скамейку' : pv?(pv.route.door?'Дождитесь открытия двери':pv.route.sleep?'Сначала разбудите друзей':!pv.route.ok?'Путь закрыт':pv.loss?'Ходов нет':pv.events[0].b<0?'На скамейку':'В автобус'):normalTip;
     const done=endedAt&&!queue.length;
     const message=done?(status(st)==='win'?'Готово!':'Ходов нет'):
       manual&&!e ? manualHint() : manual&&e?.count===0?'Друзья подождут на скамейке':tip;
     const size=Math.min(16,Math.max(13,W*.04));
     ctx.font='750 '+size+'px '+FONT;
-    const fit=Math.min(size,size*(W-12)/ctx.measureText(message).width);
-    label(message,W/2,tipY,fit,done?'#ffda76':'#fff6d5');
+    const fit=Math.min(size,size*(W-72)/ctx.measureText(message).width);
+    label(message,W/2+30,tipY,fit,done?'#ffda76':'#fff6d5');
     const width=ctx.measureText(message).width;
-    tipBounds={x:(W-width)/2,y:tipY-fit*.65,w:width,h:fit*1.3};
-    if(manual){
-      const buses=game.buses.slice(shown.bus);
+    tipBounds={x:30+(W-width)/2,y:tipY-fit*.65,w:width,h:fit*1.3};
+    // The first chip follows the bus currently visible, even during transfers.
+    if(atStop<game.buses.length){
+      const buses=game.buses.slice(atStop);
       const start=straight?benchSpan:0;
       const w=Math.min(26,(bend-start-12)/Math.max(1,buses.length)),y=straight?trayY:(busY+farY)/2;
       for(const [i,car] of buses.entries()){
         const x=(start+bend-w*buses.length)/2+w*i;
         rect(x,y-10,w-1,20,5,i?'#164453':'#ffea72');
         rect(x+2,y-8,w-5,16,4,paint[car[0]]);
-        label(i?car.length:shown.free,x+(w-1)/2,y,12,car[0]==='Y'?'#173947':'#ffffff');
+        label(i?car.length:stopFree,x+(w-1)/2,y,12,car[0]==='Y'?'#173947':'#ffffff');
       }
     }
     const impact=q?.route.impact;
@@ -1557,10 +1561,12 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
       ring(b.x,b.y,10+8*Math.sin((t-.4)*Math.PI*5),'#f04432');
       label('×',b.x,b.y,22,'#ffede0');
     }
+    const hint=li===0 ? game.moves.find(m=>R.present(game,st,m)) :
+      st.mask===(1<<game.moves.length)-1 && game.hint;
     if(drag) dragOverlay();
     else if(pv) preview();
-    else if(!manual && !q && !st.positions && game.hint && st.mask===(1<<game.moves.length)-1) {
-      const {x,y:anchorY}=geo[game.hint].anchor;
+    else if(!manual && !q && !st.positions && hint) {
+      const {x,y:anchorY}=geo[hint].anchor;
       const y=Math.min(anchorY,bottom-40*unit);
       const offset=reduced?0:Math.sin(now/210)*3;
       ctx.save();ctx.translate(x,y);ctx.scale(unit,unit);
@@ -1828,7 +1834,14 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
     const ok=R.plan(game,st,move).ok;
     if (!queue.length) lastTime=performance.now();
     schedule(move);
-    log.push({move,result:ok?'applied':'blocked'});
+    const entry={move,result:ok?'applied':'blocked'};
+    // Keep the loss on the originating tap. A slow screenshot can finish
+    // after the automatic restart has already emptied the benches.
+    if(endedAt && status(st)==='loss') entry.loss={
+      pool:R.used(game,st.pool),capacity:R.capacity(game,st),
+      waiting:st.pool.map(p=>p.n),missed:!!st.missed
+    };
+    log.push(entry);
     refreshPreview();
   }
   restartBtn.addEventListener('click', () => { Sfx.play('tap');load(li); redraw(); });
