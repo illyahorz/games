@@ -643,14 +643,17 @@ function layout() {
   hintBand.textContent=spec.hint||'';
   const space=H-bar-hintBand.offsetHeight;
   const {cols,rows}=game;
-  const cell=Math.min((W-24)/cols,460/cols,(space-20)/rows);
-  const width=cols*cell,height=rows*cell,top=bar+(space-height)/2;
+  const shape=silhouette(level);
+  const units=(shape.bottom-shape.top)/10;
+  const cell=Math.min((W-24)/7.6,460/7.6,(space-20)/units);
+  const width=7.6*cell,height=units*cell,top=bar+(space-height)/2;
   const xs=Array.from({length:cols},(_,i)=>W/2+(i-(cols-1)/2)*cell);
-  const ys=Array.from({length:rows},(_,i)=>top+(i+.5)*cell);
+  const ys=Array.from({length:rows},(_,i)=>top+(i-shape.top/10)*cell);
   const ends=game.lines.map(line=>[line.points[0],line.points.at(-1)].map(({x,y})=>[xs[x],ys[y]]));
-  const kite=small?[[W/2,top+3],[W/2+width*.49,ys[2]],[W/2,ys[5]],[W/2-width*.49,ys[2]]]:null;
-  board={xs,ys,ends,kite,small,cell,top,width,height,bottom:ys[5],tailHeight:1.35*cell,
-    radius:.35*cell,nodeRadius:.27*cell,tap:Math.max(44,.91*cell),
+  const outline=new Path2D();
+  outline.addPath(new Path2D(shape.d),new DOMMatrix().translate(xs[0],ys[0]).scale(cell/10));
+  board={xs,ys,ends,small,cell,top,width,height,outline,ink:shape.ink,rim:cell*.15,
+    radius:.34*cell,nodeRadius:.265*cell,tap:Math.max(44,.92*cell),
     colors:palette.slice(0,game.lines.length)};
   particles = [];
 }
@@ -784,43 +787,15 @@ function label(text,x,y,size) {
   c.fillStyle=white; c.fillText(text,x,y);
 }
 
-function drawKite(time,win) {
-  const {kite,bottom,small} = board;
-  const height = board.tailHeight;
+function drawTail(time) {
+  const height=1.37*board.cell,bottom=board.ys[0]+7.6*board.cell;
   c.save();
-  const contour = [...kite,kite[0]];
-  c.globalAlpha=.75+.25*win;
-  path(contour,'#1388d880',9,'#ffffff40');
-  path(contour,'#f3ffff',6);
-  const middle=[W/2,small ? kite[1][1] : kite[2][1]];
-  for (let i=0;i<kite.length;i++) {
-    const a=kite[i],b=kite[(i+1)%kite.length];
-    path([middle,a,b,middle],'#ffffff38',1,i%2?'#ffffff22':'#a0ecff18');
-    const p=palette[[6,5,4,3,0,1,6,2][i]];
-    c.save(); c.globalAlpha*=1-win;
-    path([a,b],p[1],3.5);
-    const n=small ? (i===1||i===2?10:6) : 5;
-    for(let j=0;j<n;j++) {
-      const t=(j+.5)/n, x=mix(a[0],b[0],t),y=mix(a[1],b[1],t);
-      c.save(); c.translate(x,y); c.rotate(Math.PI/4);
-      c.fillStyle=p[2]; c.fillRect(-4,-4,8,8);
-      c.fillStyle=p[0]; c.fillRect(-3,-3,6,6);
-      c.fillStyle=white; c.fillRect(-2,-2,3,3); c.restore();
-    }
-    c.restore();
-  }
   const tailScale = height/84;
   const tail = Array.from({length:41},(_,i)=>{
     const t=i/40;
-    return [W/2 + tailScale*(t*15 - Math.sin(t*6)*28 + 7*t*Math.sin(time/630-3*t)),bottom+t*height];
+    return [board.xs[0]+3.9*board.cell + tailScale*(t*15 - Math.sin(t*6)*28 + 7*t*Math.sin(time/630-3*t)),bottom+t*height];
   });
   path(tail,'#1384cb',5); path(tail,'#eaffff',2);
-  for(const i of [0,kite.length/2]) {
-    c.save(); c.translate(...kite[i]); c.rotate(Math.PI/4);
-    c.fillStyle=white; c.fillRect(-8,-8,16,16);
-    c.fillStyle=win>.5 ? '#a7f8ff' : '#007ade'; c.fillRect(-6,-6,12,12);
-    c.restore();
-  }
   for(let i=0;i<4;i++){
     const j=7+i*10, [x,y]=tail[j], p=palette[[0,1,4,3][i]];
     c.save(); c.translate(x,y);
@@ -1096,8 +1071,8 @@ function frame(time) {
   cloud(-23-wind,H-136,.72); cloud(W+6-wind,H-93,-.7);
   cloud(17+wind,H+7,.68);
   const win=result?.kind==='win' && result.show ? clamp((time-result.show)/220) : 0;
-  if(board.small) drawKite(time,win);
-  else drawShape(time,win);
+  if(board.small)drawTail(time);
+  drawShape(time,win);
   c.fillStyle=gradient(c.createLinearGradient(0,0,0,bar),['#45bdff','#1c9dea']);
   c.fillRect(0,0,W,bar);
   path([[0,bar],[W,bar]],'#d0f7ff99',2);
@@ -1133,33 +1108,37 @@ try {resume=Number(localStorage.getItem('arrowKite.v5'));}catch{}
 go(Number.isInteger(resume) && levels[resume-1] ? resume : 1);
 requestAnimationFrame(frame);
 
-// Fields are drawn as enamel silhouettes. Shape details emerge as lines clear.
-const silhouettes=[
-  null,
-  [0,'M50 17 C29 -14 0 4 2 31 Q3 57 50 98 Q97 57 98 31 C100 4 71 -14 50 17Z'],
-  [5,'M5 41 L50 2 L72 20 V10 H84 V31 L98 42 H92 V97 H8 V42 H2Z'],
-  [6,'M50 2 L87 20 L98 48 L81 72 L50 98 L19 72 L2 48 L13 20Z'],
-  [7,'M50 2 L79 32 L68 30 L91 57 L77 55 L99 88 H58 V98 H42 V88 H1 L23 55 L9 57 L32 30 L21 32Z'],
-  [5,'M50 2 Q77 5 85 30 L99 23 L94 51 L85 47 Q75 69 60 76 Q90 81 90 98 L50 89 L10 98 Q10 81 40 76 Q25 69 15 47 L6 51 L1 23 L15 30 Q23 5 50 2Z'],
-  [3,'M50 1 Q73 10 98 11 L95 55 Q94 83 50 99 Q6 83 5 55 L2 11 Q27 10 50 1Z'],
-  [1,'M21 37 V24 C21 -5 79 -5 79 24 V37 H91 Q98 37 98 44 V91 Q98 98 90 98 H10 Q2 98 2 91 V44 Q2 37 9 37Z M33 37 H67 V24 C67 10 33 10 33 24Z'],
-  [5,'M5 3 L33 16 Q50 12 67 16 L95 3 L92 38 Q113 85 50 97 Q-13 85 8 38Z'],
-  [0,'M50 2 Q80 14 78 61 L98 77 V92 L75 85 L61 87 L50 99 L39 87 L25 85 L2 92 V77 L22 61 Q20 14 50 2Z'],
-  [1,'M2 15 L26 38 L50 2 L74 38 L98 15 L88 94 Q50 100 12 94Z'],
-  [10,'M41 39 Q-3 -8 3 27 L5 64 Q5 78 34 63 L14 98 L37 88 L50 65 L63 88 L86 98 L66 63 Q95 78 95 64 L97 27 Q103 -8 59 39Z'],
-  [1,'M50 2 L65 33 L99 38 L74 62 L81 96 L50 80 L19 96 L26 62 L1 38 L35 33Z'],
-  [3,'M15 74 Q-9 44 13 24 Q29 8 60 18 Q99 20 97 54 C97 87 53 86 37 77 Q25 96 3 93 L11 80 L1 68Z'],
-  [8,'M7 2 L25 12 Q50 7 75 12 L93 2 L90 24 Q105 63 86 75 Q65 99 50 95 Q35 99 14 75 Q-5 63 10 24Z'],
-  [2,'M50 44 C16 -23 -18 14 15 55 C-11 84 20 114 50 71 C80 114 111 84 85 55 C118 14 84 -23 50 44Z'],
-  [9,'M4 4 H23 V16 H40 V4 H60 V16 H77 V4 H96 V28 L86 33 V78 L98 88 V98 H2 V88 L14 78 V33 L4 28Z'],
-  [6,'M14 53 C-4 4 72 -10 85 34 Q94 27 98 31 Q102 37 87 48 C100 93 35 109 17 69 Q-12 81 14 53Z'],
-  [9,'M12 13 H88 Q94 13 94 21 V49 H98 V77 H85 V89 H75 V98 H55 V88 H45 V98 H25 V89 H15 V77 H2 V49 H6 V21 Q6 13 12 13Z'],
-  [1,'M15 3 H85 V13 H98 Q98 52 76 52 Q72 68 57 69 V84 L78 91 V98 H22 V91 L43 84 V69 Q28 68 24 52 Q2 52 2 13 H15Z M15 20 H9 Q10 38 21 45Z M85 20 L79 45 Q90 38 91 20Z']
-].map(entry=>entry && [palette[entry[0]],new Path2D(entry[1])]);
+// Drawing coordinates are tenths of one cell. Each contour shares the grid
+// origin with the paths, so resizing never changes the fit at corners.
+function silhouette(n) {
+  const [ink,top,bottom,d]=[
+    [6,-24,90,"M11 -24 Q37 -12 58 16 Q54 57 39 76 Q-4 55 -18 38 Q-13 5 11 -24Z"],
+    [0,-16,82,"M30 -1 C11 -30 -8 -13 -8 11 C-8 45 -1 55 30 82 C59 64 68 40 68 12 C68 -15 48 -29 30 -1Z"],
+    [5,-21,90,"M-8 16 L30 -21 L46 -4 V-12 H60 V9 L68 16 V90 H-8Z"],
+    [6,-18,90,"M-8 -5 L30 -18 L56 -7 L68 17 V51 L53 76 L34 90 L6 65 L-8 44Z"],
+    [7,-23,91,"M30 -23 L68 2 V32 L67.5 34 L68 36 V80 L60 87 H39 V91 H21 V87 H0 L-8 80 V38 L-3 32 L-8 32 V15Z"],
+    [5,-14,109,"M-8 6 Q-8 -14 9 -14 H40 Q68 -14 68 11 V43 L62 38 Q60 54 47 62 Q69 75 63 105 L31 99 L-5 108 Q-10 84 1 72 Q-8 71 -8 60Z"],
+    [3,-16,100,"M-8 -8 Q15 -9 30 -16 Q46 -9 68 -8 V57 Q68 84 33 100 Q-8 80 -8 57Z"],
+    [1,-16,98,"M-1 21 V4 C-1 -22 55 -24 59 7 V21 H61 Q68 21 68 28 V90 Q68 98 60 98 H0 Q-8 98 -8 90 V28 Q-8 21 -1 21Z"],
+    [5,-20,105,"M-8 -20 L17 -8 Q30 -10 43 -8 L68 -20 V67 Q68 104 15 104 Q-8 104 -8 86Z"],
+    [0,-16,109,"M30 -16 Q68 -9 68 20 V103 L48 98 L40 99 L30 109 L19 100 L0 109 H-8 V20 Q-8 -9 30 -16Z"],
+    [1,-21,103,"M-8 -10 L12 10 L36 -21 L54 10 L68 -9 V89 Q68 103 50 103 H15 Q-8 103 -8 84Z"],
+    [10,-15,99,"M30 -7 C3 -24 -8 -13 -8 8 V59 Q-8 69 1 69 L-8 99 L14 94 L30 89 L46 94 L68 99 L59 69 Q68 69 68 59 V8 C68 -13 57 -24 30 -7Z"],
+    [1,-24,101,"M23 -24 L50 10 L68 13 V29 L67.5 41 L68 50 V98 L32 83 L-8 101 V49 L-7.5 43 L-8 36 V13 L-2 12 L-1 3 L8 -14Z"],
+    [3,-19,105,"M-8 4 Q-8 -11 10 -11 H46 Q68 -11 68 8 V67 Q68 82 45 82 H32 Q15 101 -8 105 V72 L-5 64 L-8 58Z"],
+    [8,-18,104,"M-8 -18 L9 -9 Q30 -12 51 -9 L68 -18 V76 Q68 104 25 104 Q-8 104 -8 77Z"],
+    [2,-12,102,"M30 1 C16 -17 -8 -17 -8 -1 V37 Q-8 47 0 50 Q-8 53 -8 70 V81 C-8 106 21 104 30 99 C44 103 68 105 68 90 V65 Q68 52 60 50 Q68 48 68 36 V-1 C68 -17 45 -17 30 1Z"],
+    [9,-16,109,"M-8 -16 H10 V-8 H21 V-16 H39 V-8 H50 V-16 H68 V109 H-8Z"],
+    [6,-12,104,"M-8 49 V25 Q-8 -12 31 -12 Q61 -12 65 3 L68 2 V46 L67 51 Q68 57 68 73 Q68 103 40 103 Q15 103 4 89 L-8 95 V61 L-7 55Z"],
+    [9,-15,110,"M-8 5 Q-8 -8 6 -8 H56 Q68 -8 68 4 V99 H61 V110 H0 V99 H-8 V45 H-4 V37 H-8Z"],
+    [1,-11,114,"M0 -11 H60 V2 H68 V37 Q68 51 59 54 V77 Q59 90 39 91 V100 L56 105 V114 H4 V105 L21 100 V91 Q1 90 1 77 V54 Q-8 51 -8 36 V2 H0Z"]
+  ][n-1];
+  return {ink,top,bottom,d};
+}
 
 function drawShape(time,win){
-  const [p,outline]=silhouettes[level-1];
-  const {width,height,top}=board;
+  const p=palette[board.ink];
+  const {width,height,top,outline,rim}=board;
   const remaining=(state.mask>>>0).toString(2).replaceAll('0','').length;
   const clear=1-remaining/game.lines.length;
   c.save();
@@ -1173,19 +1152,22 @@ function drawShape(time,win){
     }
     c.restore();
   }
+  const bounce=1+.02*Math.sin(win*Math.PI);
   c.translate(W/2,top+height/2);
-  const bounce=1+.035*Math.sin(win*Math.PI);
-  c.scale(width/100*bounce,height/100*bounce);
-  c.translate(-50,-50);
+  c.scale(bounce,bounce);
+  c.translate(-W/2,-top-height/2);
   const stroke=(color,w)=>{c.strokeStyle=color;c.lineWidth=w;c.stroke(outline);};
-  c.save();c.translate(0,.8);stroke('#08619572',2.3);c.restore();
-  stroke('#ffffff',2.3);
+  c.save();c.translate(0,3);stroke('#08619572',rim);c.restore();
+  stroke('#ffffff',rim);
   c.fillStyle='#ffffff77';c.fill(outline,'evenodd');
-  c.fillStyle=gradient(c.createLinearGradient(12,0,88,100),[p[0],p[1],p[2]]);
-  c.globalAlpha=.32+.31*clear+.37*win;
+  c.fillStyle=gradient(c.createLinearGradient(0,top,W,top+height),[p[0],p[1],p[2]]);
+  c.globalAlpha=.38+.27*clear+.35*win;
   c.fill(outline,'evenodd');c.globalAlpha=1;
-  stroke(p[2],1.36);stroke(p[0],.78);
-  c.setLineDash([.5,2.8]);stroke(white,.74);c.setLineDash([]);
+  stroke(p[2],rim*.61);stroke(p[0],rim*.34);
+  c.setLineDash([2,10]);stroke(white,rim*.3);c.setLineDash([]);
+  c.clip(outline,'evenodd');
+  c.translate((W-width)/2,top);
+  c.scale(width/100,height/100);
   const detail=(points,col=white,w=1)=>path(points,col,w);
   function eye(x,y){
     circle(x,y,4.1,white);circle(x,y,2.9,'#0b4874');circle(x-1,y-1,1.15,white);
@@ -1201,36 +1183,82 @@ function drawShape(time,win){
     });
     path(points,'#dc941e',1,'#fff588');
   }
-  c.globalAlpha=.23+.77*clear;
+  // Keep the details legible as the puzzle peels away.
+  const panel=(points,fill)=>path(points,null,0,fill);
+  const light='#ffffff88',shade=p[3]+'66';
+  c.globalAlpha=.42+.58*clear;
   switch(level){
+    case 1:
+      for(const [i,a,b,d] of [[1,[38,0],[100,35],[100,0]],[0,[100,35],[75,88],[100,88]],
+          [4,[75,88],[0,54],[0,88]],[3,[0,54],[38,0],[0,0]]]){
+        path([a,[52,42],b,d,a],white,.8,palette[i][1]);
+      }
+      star(52,42,9);break;
     case 2: face(39);detail([[11,24],[15,17],[22,14]],white,3);break;
     case 3:
+      panel([[0,36],[0,0],[100,0],[100,36]],'#c74217');
+      detail([[3,35],[97,35]],white,2);
       path([[39,96],[39,66],[61,66],[61,96]],white,1,'#bb622e');
       circle(56,80,1.7,white);
       for(const x of [23,77]){c.fillStyle='#fff597';c.fillRect(x-7,50,14,14);detail([[x,50],[x,64]]);detail([[x-7,57],[x+7,57]]);}
       circle(50,28,6,white);circle(50,28,4,'#328fd8');break;
-    case 4: detail([[13,20],[35,34],[2,48],[35,60],[50,98],[65,60],[98,48],[65,34],[87,20]]);
-      detail([[50,2],[35,34],[35,60],[65,60],[65,34],[35,34],[50,2],[65,34]]);break;
+    case 4:{
+      const edge=[[0,12],[50,0],[84,10],[100,32],[100,64],[80,87],[55,100],[18,77],[0,57]];
+      const inner=[[28,32],[50,19],[74,30],[74,30],[71,60],[71,60],[52,77],[29,62],[29,62]];
+      for(let i=0;i<edge.length;i++){
+        const j=(i+1)%edge.length;
+        path([edge[i],inner[i],inner[j],edge[j]],white,.62,i%2?shade:light);
+      }
+      break;
+    }
     case 5:
+      panel([[0,47],[20,40],[1,42],[0,0],[100,0],[100,45],[82,40],[100,48],[100,67],[78,60],[100,75],[100,100],[0,100],[0,74],[22,60],[0,68]],'#0c995a');
+      for(const y of [38,60,83])detail([[1,y+2],[24,y],[50,y+5],[76,y],[99,y+2]],light,2);
       for(const y of [36,56,78])for(let i=-1;i<=1;i++)circle(50+i*y*.33,y-Math.abs(i)*6,3,palette[(i+1+y)%6][1]);
-      star(50,10,10);break;
-    case 6: face(28);for(let i=0;i<3;i++)detail([[29,44+i*8],[50,52+i*8],[71,44+i*8]]);break;
+      star(50,10,9);break;
+    case 6:
+      panel([[0,57],[23,37],[16,70],[52,77],[90,66],[100,100],[0,100]],'#ff9034');
+      panel([[74,28],[100,6],[100,50]],'#ed7b0b');
+      detail([[11,98],[38,77],[56,76],[86,98]],light,3);
+      face(28);for(let i=0;i<3;i++)detail([[29,44+i*8],[50,52+i*8],[71,44+i*8]]);break;
     case 7: star(50,47,32);break;
-    case 8: circle(50,59,10,'#915323');path([[46,61],[54,61],[57,80],[43,80]],null,0,'#915323');break;
+    case 8:
+      panel([[0,0],[100,0],[100,32],[0,32]],'#6487a8');
+      c.beginPath();c.arc(49,27,25,Math.PI,2*Math.PI);
+      c.strokeStyle='#ffffffae';c.lineWidth=7;c.stroke();
+      detail([[0,33],[100,33]],white,2);
+      circle(50,59,10,'#915323');path([[46,61],[54,61],[57,80],[43,80]],null,0,'#915323');break;
     case 9:
+      panel([[2,2],[23,10],[4,17]],'#fa6646');
+      panel([[98,2],[77,10],[96,17]],'#fa6646');
       face(49);path([[45,58],[55,58],[50,63]],null,0,'#b14c24');
       for(const x of [-1,1])for(let i=-1;i<=1;i++)detail([[50+x*19,62+i*3],[50+x*45,62+i*6]],'#fff',1.6);
       break;
     case 10:
+      panel([[50,0],[76,18],[85,50],[76,77],[67,89],[33,89],[24,77],[15,50],[24,18]],white);
+      panel([[0,100],[0,75],[21,59],[31,89]],'#f93816');
+      panel([[100,100],[100,75],[79,59],[69,89]],'#f93816');
+      panel([[21,22],[50,0],[79,22]],'#ff4d24');
       circle(50,38,18,white);circle(50,38,15,'#138fe5');circle(45,34,5,'#a9edff');
       for(const y of [64,71])detail([[32,y],[68,y]],white,3);
       path([[40,86],[50,100],[60,86]],null,0,'#ffd526');break;
     case 11:
       for(const x of [24,50,76])circle(x,67,x===50?9:6,palette[x===50?0:3][1]);
       detail([[17,84],[83,84]],white,2);break;
-    case 12: circle(50,51,14,white);circle(50,51,12,p[2]);star(50,51,9);break;
-    case 13: face(49);break;
-    case 14: eye(75,42);detail([[63,62],[72,65],[87,61]],'#0d477a',1.5);
+    case 12:
+      for(const sign of [-1,1]){
+        panel([[50,46],[50+sign*60,16],[50+sign*48,47]],shade);
+        panel([[50,49],[50+sign*50,80],[50+sign*50,60]],shade);
+      }
+      circle(50,51,14,white);circle(50,51,12,p[2]);star(50,51,9);break;
+    case 13:
+      panel([[0,35],[21,55],[0,96]],shade);
+      panel([[100,33],[80,55],[100,100]],shade);
+      detail([[0,32],[24,30],[40,1],[68,30],[99,32],[77,54],[96,97],[50,81],[4,98],[23,54],[0,32]],light,2);
+      face(49);break;
+    case 14:
+      panel([[0,60],[27,66],[59,70],[90,65],[100,58],[100,100],[0,100]],'#c4f6ff');
+      eye(75,42);detail([[63,62],[72,65],[87,61]],'#0d477a',1.5);
       detail([[47,18],[45,8],[35,4],[30,8]],white,2);detail([[47,18],[55,7],[61,9]],white,2);break;
     case 15:
       for(const x of [32,68]){circle(x,39,17,'#ffeba1');eye(x,39);}
@@ -1239,13 +1267,27 @@ function drawShape(time,win){
       detail([[40,19],[50,36],[60,19]],'#145d8c',1.7);detail([[50,34],[50,75]],'#12668c',6);
       for(const x of [24,76])for(const y of [32,72]){circle(x,y,10,white);circle(x,y,7,'#ffbf12');}break;
     case 17:
+      for(const y of [25,81]){
+        panel([[0,y],[100,y],[100,y+5],[0,y+5]],shade);
+        detail([[0,y],[100,y]],light,1.8);
+      }
       for(const x of [33,67])detail([[x,39],[x,52]],'#133f69',7);
       detail([[50,90],[50,76]],'#133f69',16);break;
-    case 18: detail([[8,70],[29,66],[75,47],[97,32]],'#ffed7d',6);star(25,34,6);break;
+    case 18:
+      c.beginPath();c.ellipse(50,50,47,39,0,0,tau);
+      c.fillStyle='#3086db';c.fill();
+      c.strokeStyle=light;c.lineWidth=2;c.stroke();
+      c.beginPath();c.ellipse(50,50,60,13,-.41,0,Math.PI);
+      c.strokeStyle='#ffde6c';c.lineWidth=7;c.stroke();
+      star(25,34,6);break;
     case 19:
+      panel([[0,13],[100,13],[100,39],[0,39]],'#b3e1fa');
+      detail([[0,44],[100,44]],light,2);
       detail([[50,14],[50,6]],'#125588',2);circle(50,5,3,'#ff572f');
       face(32);detail([[29,62],[71,62]],white,12);detail([[32,62],[54,62]],'#50d774',6);break;
-    case 20: star(50,34,24);detail([[31,94],[69,94]],'#fff5a9',2);break;
+    case 20:
+      for(const sign of [-1,1])detail([[50+38*sign,13],[50+39*sign,40],[50+26*sign,67],[50,78]],light,3);
+      star(50,40,23);detail([[31,95],[69,95]],'#fff5a9',2);break;
   }
   c.restore();
 }
