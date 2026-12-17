@@ -416,24 +416,20 @@
 
 'use strict';
 (function(R) {
-  // On level 10 the strict colour rule makes the original manifest
-  // impossible even ignoring the board. Transfer one blue seat from
-  // the last bus to the first blue one, without mutating the Auto level.
-  function compile(level) {
-    if(level.seed!==6116066) return R.compile(level);
-    const buses=level.buses.slice();
-    buses[2]='BBBBBBB';
-    buses[10]='BBB';
-    return R.compile({...level,buses});
-  }
-
   // A chain is always stored in original passenger order. Only the working
   // copy in a gesture is oriented leader first.
   const orient=(cells,tail)=>tail?cells.slice().reverse():cells;
   const tailAt=(g,s,m,i)=>i>(R.cells(g,s,m).length-1)/2;
   const ready=(g,s,m)=>R.present(g,s,m)&&!R.asleep(g,s,m)&&!R.trapped(g,s,m);
-  const exit=(g,s,m,tail,v)=>v>=0 && v<g.w && R.open(g,m,v) &&
-    (tail||!g.pieces[m].leader) && g.buses[s.bus]?.[0]===g.pieces[m].color;
+  const canPass=(g,m,tail,v)=>v>=0 && v<g.w && R.open(g,m,v) && (tail||!g.pieces[m].leader);
+  function departure(g,s,m,tail,v){
+    if(!canPass(g,m,tail,v)) return null;
+    // The pure Auto transfer reserves the incoming bench before any
+    // connection. Reject overflow here, before committing even one seat.
+    const result=R.boardGroup(g,s,m), t=result.state;
+    return R.used(g,t.pool)<=R.capacity(g,t)?result:null;
+  }
+  const exit=(g,s,m,tail,v)=>!!departure(g,s,m,tail,v);
 
   // null means blocked. A swipe upwards from the exit row crosses the
   // boundary without leaving a passenger parked outside the board.
@@ -470,9 +466,8 @@
   function finish(g,s,{m,tail,body,steps,boarding}) {
     if(!steps) return {state:s,events:[]};
     const cells=orient(body,tail);
-    if(boarding && exit(g,s,m,tail,body[0])) {
-      return {...R.boardGroup(g,s,m),route:{ok:true,tail,path:[body[0],body[0]-g.w]},cells};
-    }
+    const transfer=boarding && departure(g,s,m,tail,body[0]);
+    if(transfer) return {...transfer,route:{ok:true,tail,path:[body[0],body[0]-g.w]},cells};
     const state={...s,positions:{...s.positions,[m]:cells}};
     if(g.doors?.length) state.phase^=1;
     return {state,events:[],cells};
@@ -488,7 +483,7 @@
     }
     return 'loss';
   }
-  const manual={compile,orient,tailAt,ready,exit,step,begin,advance,finish,status};
+  const manual={compile:R.compile,orient,tailAt,ready,canPass,exit,step,begin,advance,finish,status};
   if(typeof module!=='undefined') module.exports=manual;
   else window.Manual=manual;
 })(typeof module!=='undefined'?require('./rules'):window.Rules);
@@ -862,7 +857,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
   function load(index) {
     li=(index+LEVELS.length)%LEVELS.length;
     document.getElementById('number').textContent=li+1;
-    game=(manual?M:R).compile(LEVELS[li]); st=shown=R.initial(game);
+    game=R.compile(LEVELS[li]); st=shown=R.initial(game);
     changedAt=-Infinity;
     queue=[];holds.clear();drag=null;endedAt=0;pv=flash=null;
     layout();
@@ -1537,9 +1532,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
     const tip=e && split(e) && !pv?.loss ? e.count+' в автобус   •   '+e.left+' на скамейку' : pv?(pv.route.door?'Дождитесь открытия двери':pv.route.sleep?'Сначала разбудите друзей':!pv.route.ok?'Путь закрыт':pv.loss?'Ходов нет':pv.events[0].b<0?'На скамейку':'В автобус'):normalTip;
     const done=endedAt&&!queue.length;
     const message=done?(status(st)==='win'?'Готово!':'Ходов нет'):
-      manual&&!e ? (drag?.bump?.wrongBus?'Дождись автобуса своего цвета':
-        drag?.body[0]<game.w && M.exit(game,st,drag.m,drag.tail,drag.body[0])?
-        'Тяни ещё вверх за край ↑':'Вытяни за край к автобусу своего цвета ↑') : tip;
+      manual&&!e ? manualHint() : manual&&e?.count===0?'Друзья подождут на скамейке':tip;
     const size=Math.min(16,Math.max(13,W*.04));
     ctx.font='750 '+size+'px '+FONT;
     const fit=Math.min(size,size*(W-12)/ctx.measureText(message).width);
@@ -1658,6 +1651,15 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
   }
   const pos = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const under = (h, p) => { const z = hit(p.x, p.y, 8); return z ? z.move : Math.hypot(p.x - h.x0, p.y - h.y0) < 26 ? h.start : null; };
+  function manualHint(){
+    if(!drag || !M.ready(game,st,drag.m) || !M.canPass(game,drag.m,drag.tail,drag.body[0]))
+      return 'Тяни за край к автобусу или на скамейку ↑';
+    if(!M.exit(game,st,drag.m,drag.tail,drag.body[0])) return 'Не хватает свободных скамеек';
+    const group=game.pieces[drag.m];
+    if(group.color!==game.buses[st.bus][0])
+      return group.express?'С молнией нужен свой автобус':'Тяни за край на скамейку ↑';
+    return 'Тяни за край к автобусу ↑';
+  }
   // Keep a fractional-cell remainder per axis. A fresh step snaps at .46
   // cells. The reverse threshold is slightly higher to suppress jitter.
   function dragTo(p) {
@@ -1689,8 +1691,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
           a[axis]=0;a.last[axis]=null;
           const door=R.trapped(game,st,a.m);
           if(!a.bump || now-a.bump.at>230) Sfx.play('bump');
-          const wrongBus=crossing && R.open(game,a.m,v) && game.pieces[a.m].color!==game.buses[st.bus][0];
-          a.bump={d,at:now,wrongBus,p:door?edgeFrame(door):{
+          a.bump={d,at:now,p:door?edgeFrame(door):{
             x:point(v).x+vector[d][0]*dx*.5,y:point(v).y+vector[d][1]*u*.5}};
         }
       }
@@ -1774,8 +1775,6 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":2700201,"w":6,"h":7,"
     if(drag || holds.size || endedAt) return;
     Sfx.play('tap');
     manual=btn.id==='manual';
-    // Keep a started departure sequence intact across mode switches.
-    if(st.mask===(1<<game.moves.length)-1) game=(manual?M:R).compile(LEVELS[li]);
     try {localStorage.setItem(modeKey,manual?'manual':'auto');} catch {}
     modeButtons(); layout(); redraw();
   });
