@@ -150,30 +150,74 @@ background:#118ad645;border-top:1px solid #ffffff66;text-shadow:0 2px 2px #07629
 'use strict';
 'use strict';
 
-// Each letter is a reversible arrow. A dot is outside the silhouette.
 const flips = {R:'>',L:'<',D:'v',U:'^'};
 const opposite = {'>':'<','<':'>',v:'^','^':'v'};
-function compile({arrows, lock=null}) {
-  const rows=arrows.length, cols=arrows[0].length;
-  const lines = Array.from({length:rows+cols}, (_,i)=>({
-    i, horizontal:i<rows, index:i<rows?i:i-rows, dirs:i<rows?'><':'v^', nodes:[]
-  }));
-  const positions=[];
-  arrows.forEach((row,y)=>[...row].forEach((ch,x)=>{
-    if(ch==='.') return;
-    const point={x,y,dir:flips[ch]||ch};
-    if(flips[ch]) point.flip=true;
-    positions.push(point);
-    lines[y].nodes.push({...point,other:rows+x});
-    lines[rows+x].nodes.push({...point,other:y});
-  }));
-  const starts = lines.flatMap(line=>[...line.dirs].map((dir,end)=>({
-    move:line.i+dir, line,dir,end,
-    nodes:end?line.nodes.slice().reverse():line.nodes,
-    x:line.horizontal ? (end?line.nodes.at(-1).x+1:line.nodes[0].x-1):line.index
+const horizontal = dir=>'><-'.includes(dir);
+function heading(a,b) {
+  if(a.x===b.x && a.y!==b.y) return a.y<b.y?'v':'^';
+  if(a.y===b.y && a.x!==b.x) return a.x<b.x?'>':'<';
+  throw Error('Ожидался прямой отрезок');
+}
+// A code lists the corners in order. Each xy pair is one grid vertex.
+function expand(code) {
+  const points=[];
+  for(const pair of code.split(' ')){
+    if(!/^[0-9a-f]{2}$/.test(pair))throw Error('Координаты '+pair);
+    const [x,y]=[...pair].map(s=>parseInt(s,16));
+    const a=points.at(-1);
+    if(a){
+      heading(a,{x,y});
+      const dx=Math.sign(x-a.x),dy=Math.sign(y-a.y);
+      for(let k=1;k<Math.abs(x-a.x)+Math.abs(y-a.y);k++)
+        points.push({x:a.x+k*dx,y:a.y+k*dy});
+    }
+    points.push({x,y});
+  }
+  return points;
+}
+function geometry(paths) {
+  const cells=new Map(),positions=[];
+  const lines=paths.map((code,i)=>{
+    const points=expand(code), length=points.length-1;
+    if(length<2 || length>12)throw Error('Длина пути '+code);
+    points.forEach(({x,y},step)=>{
+      const dir=step && step<length && (points[step-1].x===points[step+1].x || points[step-1].y===points[step+1].y) ? heading(points[step-1],points[step+1]) : null;
+      const key=x+','+y;
+      const other=cells.get(key);
+      const part={i,step,dir};
+      cells.set(key,part);
+      if(!other)return;
+      if(!dir || !other.dir || i===other.i || horizontal(dir)===horizontal(other.dir))
+        throw Error('Наложение в '+key+' на пути '+code);
+      const [h,v]=horizontal(dir)?[part,other]:[other,part];
+      positions.push({x,y,h,v});
+      cells.set(key,{dir:null});
+    });
+    return {i,points,length,nodes:[]};
+  });
+  const cols=1+Math.max(...lines.flatMap(l=>l.points.map(p=>p.x)));
+  const rows=1+Math.max(...lines.flatMap(l=>l.points.map(p=>p.y)));
+  return {lines,positions,cols,rows};
+}
+function compile({paths,arrows,lock=null}) {
+  const grid=geometry(paths);
+  const {lines,positions}=grid;
+  if(arrows.length!==positions.length)throw Error('Число стрелок');
+  positions.forEach((point,k)=>{
+    const {h,v}=point,ch=arrows[k];
+    if(!'RLUD<>^v+-|'.includes(ch))throw Error('Неизвестная стрелка '+ch);
+    point.dir=flips[ch]||ch;
+    point.flip=!!flips[ch];
+    for(const {i,dir,step} of [h,v])
+      lines[i].nodes.push({...point,step,travel:dir,other:i===h.i?v.i:h.i});
+  });
+  for(const line of lines)line.nodes.sort((a,b)=>a.step-b.step);
+  const starts=lines.flatMap(line=>[0,1].map(end=>({
+    move:line.i+(end?'b':'a'),line,end,
+    nodes:end?line.nodes.toReversed().map(n=>({...n,step:line.length-n.step,travel:opposite[n.travel]})):line.nodes,
+    x:line.points.at(end?-1:0).x
   }))).sort((a,b)=>a.x-b.x);
-  return {rows,cols,lines,starts,positions,lock,all:(1<<lines.length)-1,
-    byMove:new Map(starts.map(t=>[t.move,t]))};
+  return {...grid,starts,lock,all:(1<<lines.length)-1,byMove:new Map(starts.map(t=>[t.move,t]))};
 }
 function initial(g){return {mask:g.all,hearts:3};}
 function active(s,i){return !!(s.mask & (1<<i));}
@@ -185,13 +229,13 @@ function direction(g,s,n) {
   while(bits){bits&=bits-1; odd=!odd;}
   return odd?opposite[n.dir]:n.dir;
 }
-function allows(g,s,node,t) {
+function allows(g,s,node) {
   const dir=direction(g,s,node);
-  return dir==='+' || dir===t.dir || dir===(t.line.horizontal?'-':'|');
+  return dir==='+' || dir===node.travel || dir===(horizontal(node.travel)?'-':'|');
 }
 function available(g,s,t){return active(s,t.line.i) && !locked(g,s,t.line.i);}
 function clear(g,s,t) {
-  return available(g,s,t) && t.nodes.every(n=>!active(s,n.other)||allows(g,s,n,t));
+  return available(g,s,t) && t.nodes.every(n=>!active(s,n.other)||allows(g,s,n));
 }
 function status(g,s) {
   if(!s.mask) return 'win';
@@ -205,7 +249,7 @@ function trace(g,s,move) {
   const start=g.byMove.get(move);
   if(!start || !s.hearts || !available(g,s,start)) throw Error('Недоступный ход '+move);
   const nodes=start.nodes.filter(n=>active(s,n.other)&&n.dir!=='+');
-  const block=nodes.find(n=>!allows(g,s,n,start));
+  const block=nodes.find(n=>!allows(g,s,n));
   return {...start,nodes,block};
 }
 function apply(g,s,move) {
@@ -224,11 +268,11 @@ function mechanicsOf(g,s,move) {
     if(n.flip) types.add('flip');
     if(n.dir==='+') types.add('bridge');
     if('-|'.includes(n.dir)) types.add('twoWay');
-    if(!allows(g,s,n,t)) break;
+    if(!allows(g,s,n)) break;
   }
   return [...types];
 }
-const Rules={compile,initial,active,key,status,legal,trace,apply,score,mechanicsOf,
+const Rules={geometry,expand,opposite,compile,initial,active,key,status,legal,trace,apply,score,mechanicsOf,
   locked,direction,clear,fullyVisible:true};
 if(typeof module!=='undefined')module.exports=Rules;
 
@@ -237,281 +281,320 @@ const levels = [
     "name": "Змей",
     "hint": "Нажми на шарик по стрелке",
     "seed": 100000,
-    "arrows": [
-      ">>>",
-      "v<<",
-      "v^>"
-    ]
+    "paths": [
+      "02 32 35",
+      "10 14 04",
+      "24 44 46"
+    ],
+    "arrows": ">v"
   },
   {
     "name": "Сердце",
-    "hint": "Проверь все стрелки на пути",
-    "seed": 200000,
-    "arrows": [
-      "^v^",
-      "^v^",
-      ">>>",
-      ".v."
-    ]
+    "hint": "Следи за стрелками за поворотом",
+    "seed": 200003,
+    "paths": [
+      "03 01 21 23 43 41 61",
+      "10 14 24 26 36",
+      "50 54 44 46",
+      "62 32 35 15"
+    ],
+    "arrows": ">>v^>v"
   },
   {
     "name": "Домик",
-    "hint": "Без стрелок можно с любой стороны",
+    "hint": "Удерживай шарик, чтобы увидеть путь",
     "seed": 300000,
-    "arrows": [
-      ".^>.",
-      "^^<v",
-      "^^>v",
-      "^^vv"
-    ]
+    "paths": [
+      "05 15 12 52 55",
+      "20 24 44 47",
+      "31 33 63 66 26",
+      "57 58 38 35"
+    ],
+    "arrows": "<<^>v"
   },
   {
     "name": "Кристалл",
     "hint": "Стрелки в ободке меняются после пары",
     "seed": 400000,
-    "arrows": [
-      ".v.",
-      "R>v",
-      ">vv",
-      ".>."
-    ]
+    "paths": [
+      "30 32 52 55 15 14",
+      "01 21 26 46 47",
+      "03 63 64",
+      "37 34 44 41",
+      "00 10 12"
+    ],
+    "arrows": "^^Rvvvv^"
   },
   {
     "name": "Ёлка",
     "hint": "Проверь золотые кольца после хода",
     "seed": 500000,
-    "arrows": [
-      "..^..",
-      ".v^U.",
-      ".U^^.",
-      ">vD^^",
-      ">>>>>"
-    ]
+    "paths": [
+      "30 31 21 23 13 15 05 07 27",
+      "41 43 53 55 65 67 47",
+      "02 62 61",
+      "04 64 63",
+      "33 36 16 18",
+      "58 56 46 45 25"
+    ],
+    "arrows": "vDD^^^^^"
   },
   {
     "name": "Рыбка",
-    "seed": 600048,
-    "arrows": [
-      ".>^.",
-      "^D^v",
-      "^v^U",
-      ">>^v",
-      ".D^."
-    ]
+    "seed": 600108,
+    "paths": [
+      "20 10 15 55 54",
+      "40 50 53 33 37 17",
+      "06 26 28 48 49",
+      "62 42 44 04",
+      "22 02 03 23",
+      "00 01 61",
+      "30 32"
+    ],
+    "arrows": "^L<v<<<>RR^"
   },
   {
     "name": "Щит",
-    "seed": 700015,
-    "arrows": [
-      ">v^^v",
-      "Dv^^v",
-      ">>>>>",
-      "vv^^U",
-      ".v^^."
-    ]
+    "seed": 700064,
+    "paths": [
+      "00 06 36 38",
+      "60 66 46 48",
+      "11 51 54 14 13",
+      "20 25 15",
+      "27 57 55 45 43",
+      "42 40 30 32 12",
+      "35 33"
+    ],
+    "arrows": "vvv>DDL<v>"
   },
   {
     "name": "Замок",
     "hint": "Сними пару с ключом и открой замок",
-    "seed": 800001,
+    "seed": 800004,
+    "paths": [
+      "14 11 51 54",
+      "03 63 64",
+      "66 06 05",
+      "25 22 42 47 37",
+      "58 55 35",
+      "10 30 34",
+      "15 18 38 39",
+      "07 27 29"
+    ],
     "lock": {
-      "key": 0,
-      "line": 7
+      "key": 7,
+      "line": 2
     },
-    "arrows": [
-      ".>>.",
-      "Uv>v",
-      "^vvU",
-      "UU<v"
-    ]
+    "arrows": "DU^vR<D<>^<<^"
   },
   {
     "name": "Кот",
-    "seed": 901104,
+    "seed": 900012,
+    "paths": [
+      "01 00 20 22 42 40 60 61",
+      "11 15 05 07 27",
+      "51 55 65 67 47",
+      "03 63 64",
+      "04 34 31",
+      "19 16",
+      "56 58 08 09",
+      "29 39 36 26"
+    ],
     "lock": {
-      "key": 4,
-      "line": 1
+      "key": 7,
+      "line": 4
     },
-    "arrows": [
-      "<<<<<",
-      "<<<L<",
-      ">>>>>",
-      "vvDR^",
-      ".<<<."
-    ]
+    "arrows": ">>LD^vRv^"
   },
   {
     "name": "Ракета",
-    "seed": 1000098,
+    "seed": 1000051,
+    "paths": [
+      "10 15 05 08 28",
+      "50 55 65 68 48",
+      "21 41 47 27 26",
+      "30 33 03 02",
+      "04 24 22 62",
+      "59 56 36 38",
+      "64 34 35 25",
+      "0a 09 19 16"
+    ],
     "lock": {
       "key": 7,
-      "line": 6
+      "line": 5
     },
-    "arrows": [
-      "..>..",
-      ".v<L.",
-      ".vDv.",
-      ".v^D.",
-      ".v<<.",
-      "^v<Rv"
-    ]
+    "arrows": "<U>^>>Rv>D<D^"
   },
   {
     "name": "Корона",
-    "seed": 1100116,
-    "lock": {
-      "key": 9,
-      "line": 8
-    },
-    "arrows": [
-      "^^v^v",
-      ">>>>>",
-      "<<vUv",
-      "^DU^v",
-      "^^v^v",
-      ".>>>."
-    ]
-  },
-  {
-    "name": "Бант",
-    "hint": "Мост пропускает обе линии",
-    "seed": 1200004,
-    "arrows": [
-      ">RRv",
-      "<+<v",
-      "R<+v",
-      "<L^v"
-    ]
-  },
-  {
-    "name": "Звезда",
-    "seed": 1300056,
-    "lock": {
-      "key": 0,
-      "line": 8
-    },
-    "arrows": [
-      "..^..",
-      ".>>+.",
-      "^^D^^",
-      "+D^D^",
-      ".D^D."
-    ]
-  },
-  {
-    "name": "Кит",
-    "seed": 1400023,
+    "seed": 1100007,
+    "paths": [
+      "02 03 23 21 41 43 63 62",
+      "12 16 56 52",
+      "04 64 68 48",
+      "27 25 05 06",
+      "45 47 37 33",
+      "40 30 32",
+      "38 39 59 57"
+    ],
     "lock": {
       "key": 6,
       "line": 0
     },
-    "arrows": [
-      ".^<+.",
-      "^^L^+",
-      "U^^^U",
-      "^^U^v",
-      "^D^^v",
-      ".^>^."
-    ]
+    "arrows": "LLv^v>Uvv<v"
+  },
+  {
+    "name": "Бант",
+    "hint": "Мост пропускает обе линии",
+    "seed": 1200295,
+    "paths": [
+      "10 15 25 27 17",
+      "50 55 45 47 57",
+      "03 63 62",
+      "22 24 44",
+      "64 66 06 04",
+      "38 32 42 41",
+      "01 31 30"
+    ],
+    "arrows": "RvR+>><<D"
+  },
+  {
+    "name": "Звезда",
+    "seed": 1300007,
+    "paths": [
+      "30 33 63 65 45 47",
+      "10 12 02 05 25 27",
+      "21 41 44 14 18",
+      "23 22 52 54",
+      "66 06 07",
+      "35 37"
+    ],
+    "lock": {
+      "key": 5,
+      "line": 2
+    },
+    "arrows": "RvDL+v>>>>"
+  },
+  {
+    "name": "Кит",
+    "seed": 1400196,
+    "paths": [
+      "03 01 41 44 24 23",
+      "30 32 62 67 57",
+      "05 25 27 07 09",
+      "28 18 16 36 33",
+      "00 10 12",
+      "53 50 60 61",
+      "20 22"
+    ],
+    "arrows": "+U>U<^>>"
   },
   {
     "name": "Сова",
-    "seed": 1500031,
+    "seed": 1500022,
+    "paths": [
+      "30 32 02 06 26 27",
+      "40 42 62 66 46 47",
+      "10 14 54 50",
+      "23 33 38 28",
+      "60 61 01 00",
+      "25 45 43",
+      "67 68 58 55",
+      "29 19 18 08 07 17 15"
+    ],
     "lock": {
-      "key": 7,
-      "line": 10
+      "key": 6,
+      "line": 4
     },
-    "arrows": [
-      "^^^^^",
-      "^^U^^",
-      "^<<^^",
-      "ULU^+",
-      "<+<<<",
-      "+^+D^",
-      ".<<<."
-    ]
+    "arrows": "<vvL>>>U^+U"
   },
   {
     "name": "Бабочка",
     "hint": "Двойная стрелка пускает в обе стороны",
-    "seed": 1600272,
-    "arrows": [
-      "+->L",
-      "<+vL",
-      "^^D^",
-      "RR+-",
-      "--+-"
-    ]
+    "seed": 1610267,
+    "paths": [
+      "21 20 00 04 24 26",
+      "42 40 60 64 44 46",
+      "11 13 53 51",
+      "31 39 49",
+      "15 55 59 69",
+      "07 67 66",
+      "29 19 16",
+      "28 68"
+    ],
+    "arrows": "^+>LR<|R>"
   },
   {
     "name": "Башня",
-    "seed": 1700118,
+    "seed": 1700106,
+    "paths": [
+      "01 02 22 20 40 42 62 61",
+      "10 16 06 09 29",
+      "50 56 66 69 49",
+      "03 63 64",
+      "25 05 04 34 32",
+      "27 28 18 1a",
+      "48 58 5a",
+      "65 35 36 26",
+      "44 47 37 39"
+    ],
     "lock": {
-      "key": 5,
-      "line": 0
+      "key": 8,
+      "line": 2
     },
-    "arrows": [
-      ".--<.",
-      "<<<<+",
-      "-v<+v",
-      "<v+<v",
-      "<U<+v",
-      ">>>>>",
-      "R|RRD"
-    ]
+    "arrows": "|U+vU^R^->+"
   },
   {
     "name": "Сатурн",
-    "seed": 1800191,
-    "lock": {
-      "key": 1,
-      "line": 3
-    },
-    "arrows": [
-      ".L++.",
-      "<<<<+",
-      "vDv^U",
-      "L>->L",
-      "v^v||",
-      "<D<|+",
-      ".>>^."
-    ]
+    "seed": 1800493,
+    "paths": [
+      "21 23 63 65 25",
+      "40 44 34 37 07 08",
+      "02 12 16 56 59",
+      "67 47 48 68",
+      "31 51 54",
+      "32 62 61",
+      "24 04 05"
+    ],
+    "arrows": ">+<+-D-<RU"
   },
   {
     "name": "Робот",
-    "seed": 1900033,
+    "seed": 1900021,
+    "paths": [
+      "01 03 63 60 50",
+      "11 51 56 36 35",
+      "20 25 05 08 18",
+      "44 64 68 48",
+      "16 14 34 32 12",
+      "45 47 57 5a 4a",
+      "30 40 42",
+      "1a 2a 29 69",
+      "3a 38 28 27"
+    ],
     "lock": {
-      "key": 0,
-      "line": 7
+      "key": 8,
+      "line": 6
     },
-    "arrows": [
-      "-^>>>",
-      "L|<^<",
-      "R^<<+",
-      "<^-+<",
-      ">^R>R",
-      "<^v^<",
-      "<^v^-",
-      "++<R<"
-    ]
+    "arrows": "vLvU<+D|+vU-<"
   },
   {
     "name": "Кубок",
-    "seed": 2000063,
+    "seed": 2000034,
+    "paths": [
+      "10 16 46 48 58",
+      "50 55 25 28 18",
+      "02 62 64 44",
+      "30 33 03 04",
+      "24 21 61",
+      "17 37 34",
+      "40 43"
+    ],
     "lock": {
       "key": 5,
       "line": 4
     },
-    "arrows": [
-      "<R-<<",
-      "U<<D^",
-      ">+>>>",
-      "^>L||",
-      ">-+R>",
-      "<+RR<",
-      ".^vv.",
-      ".>+>."
-    ]
+    "arrows": "<+DDR^v+R^D<-->"
   }
 ]
 ;
@@ -541,6 +624,7 @@ Sfx.button(controls);
 const hintBand = document.querySelector('footer');
 const heartX = i => W*(W<355 ? .5 : .52) + (i-1)*Math.min(38,W*.094);
 let particles = [], log = [], wins = 0, idleSince;
+let combo, streak, lastClear;
 let checkpoint, solutions, nudge, lockFlash, flipTime;
 const now = () => performance.now();
 // Geometry and input both use CSS pixels. Only the bitmap uses the device pixel ratio.
@@ -558,30 +642,14 @@ function layout() {
   hintBand.hidden=!spec.hint;
   hintBand.textContent=spec.hint||'';
   const space=H-bar-hintBand.offsetHeight;
-  // Leave room for vertical endpoints between two rows when the outline steps.
-  const spans=game.lines.slice(0,game.rows).map(l=>l.nodes.length);
-  const offset=[0];
-  for(let i=1;i<game.rows;i++) offset.push(offset[i-1]+(spans[i]===spans[i-1]?1:2));
-  const units=small ? 5.4 : game.cols+2;
-  const height=small ? 7.66 : Math.max(units*(spec.hint?1.50:1.56), .96*(offset.at(-1)+2)+.88);
-  const cell=Math.min((W-24)/units,460/units,(space-20)/height);
-  const width=units*cell, top=bar+(space-height*cell)/2;
-  const x=u=>W/2+u*cell, y=v=>top+v*cell;
-  const pitch=(height-.88)/(offset.at(-1)+2);
-  const xs=Array.from({length:game.cols},(_,i)=>x(i-(game.cols-1)/2));
-  const ys=offset.map((n,i)=>y(small ? 2.02+1.2*i : .44+pitch*(1+n)));
-  const ends=game.lines.map(({horizontal,index:i,nodes})=>{
-    if(horizontal){
-      const edge=small ? 2.28-.15*i : (nodes.length-1)/2+1.06;
-      return [[x(-edge),ys[i]],[x(edge),ys[i]]];
-    }
-    const side=Math.abs(i-1);
-    return [[xs[i],small ? y(.65+.46*side) : ys[nodes[0].y]-pitch*cell],
-            [xs[i],small ? y(5.96-.6*side) : ys[nodes.at(-1).y]+pitch*cell]];
-  });
-  const kite=small?[[0,.2],[2.57,2.02],[0,6.48],[-2.57,2.02]].map(([u,v])=>[x(u),y(v)]):null;
-  board={xs,ys,ends,kite,small,cell,top,width,height:height*cell,
-    bottom:small?y(6.48):y(height),tailHeight:small ? .97*cell : 0,
+  const {cols,rows}=game;
+  const cell=Math.min((W-24)/cols,460/cols,(space-20)/rows);
+  const width=cols*cell,height=rows*cell,top=bar+(space-height)/2;
+  const xs=Array.from({length:cols},(_,i)=>W/2+(i-(cols-1)/2)*cell);
+  const ys=Array.from({length:rows},(_,i)=>top+(i+.5)*cell);
+  const ends=game.lines.map(line=>[line.points[0],line.points.at(-1)].map(({x,y})=>[xs[x],ys[y]]));
+  const kite=small?[[W/2,top+3],[W/2+width*.49,ys[2]],[W/2,ys[5]],[W/2-width*.49,ys[2]]]:null;
+  board={xs,ys,ends,kite,small,cell,top,width,height,bottom:ys[5],tailHeight:1.35*cell,
     radius:.35*cell,nodeRadius:.27*cell,tap:Math.max(44,.91*cell),
     colors:palette.slice(0,game.lines.length)};
   particles = [];
@@ -590,6 +658,7 @@ function go(n) {
   level = n;
   game = Rules.compile(levels[n-1]);
   state = Rules.initial(game);
+  combo=null; streak=0; lastClear=-Infinity;
   checkpoint=state.mask;
   solutions=new Map();
   lockFlash=flipTime=-Infinity;
@@ -769,13 +838,40 @@ function drawKite(time,win) {
   }
   c.restore();
 }
-function track(a,b,p,bright) {
-  const [x,y] = a, [u,v] = b, w = board.radius*.265;
-  if (bright) path([a,b],'#fff9',w*2+7);
-  path([[x,y+2],[u,v+2]],'#1563a344',w*2+3);
-  path([a,b],p[3],w*2+1);
-  const g = y===v ? c.createLinearGradient(x,y-w,x,y+w) : c.createLinearGradient(x-w,y,x+w,y);
-  path([a,b],gradient(g,[p[1],p[0],p[1],p[2]]),w*2);
+// Distances are measured along the wire in grid steps, from the selected end.
+// Round only the quarter-cell nearest a bend. Every crossing stays at an integer step.
+function onWire(line,dist,s){
+  const d=Math.max(0,Math.min(line.length,dist));
+  const k=Math.min(line.length-1,Math.floor(d));
+  const a=line.points[k],b=line.points[k+1];
+  let x=mix(a.x,b.x,d-k),y=mix(a.y,b.y,d-k);
+  const j=Math.round(d), q=Math.abs(d-j);
+  if(j>0 && j<line.length && q<.25){
+    const u=line.points[j-1],v=line.points[j],w=line.points[j+1];
+    const t=(.25-q)**2;
+    x+=(u.x+w.x-2*v.x)*t;
+    y+=(u.y+w.y-2*v.y)*t;
+  }
+  for(const n of line.nodes){
+    if(n.dir!=='+' || n.h.i!==line.i || !Rules.active(s,n.other))continue;
+    const dx=(d-n.step)/.28;
+    if(Math.abs(dx)<1)y-=.215*(1-dx*dx);
+  }
+  return [board.xs[0]+x*board.cell,board.ys[0]+y*board.cell];
+}
+function wireSegment(line,a,b,s){
+  const points=[onWire(line,a,s)],n=Math.ceil(Math.abs(b-a)*12);
+  for(let i=1;i<=n;i++)points.push(onWire(line,mix(a,b,i/n),s));
+  return points;
+}
+function track(points,p,bright) {
+  const w=board.radius*.54;
+  if(bright)path(points,'#fff9',w+8);
+  c.save();c.translate(0,2);path(points,'#1563a344',w+3);c.restore();
+  path(points,p[3],w+1.5);
+  path(points,p[2],w);
+  c.save();c.translate(-.6,-.8);path(points,p[1],w*.76);
+  c.translate(-.6,-.8);path(points,p[0],w*.25);c.restore();
 }
 function burst(x,y,p,count,time,spread=1) {
   for(let i=0;i<count;i++) {
@@ -831,6 +927,7 @@ function next(time) {
   if(flight) {
     Sfx.play('move');
     flight.last=time;
+    flight.distance=flight.end?flight.line.length:0;
     flight.pos=board.ends[flight.line.i][flight.end];
   }
   else if(result) {
@@ -838,7 +935,7 @@ function next(time) {
     if(result.kind==='win') {
       Sfx.play('win');
       wins++;
-      try { localStorage.setItem('arrowKite.v4',String(level%levels.length+1)); } catch {}
+      try { localStorage.setItem('arrowKite.v5',String(level%levels.length+1)); } catch {}
       for(let i=0;i<9;i++)burst(W*(.12+.76*Math.random()),board.top+Math.random()*board.height,palette[i],16,time+i*30,2);
     }
   }
@@ -846,20 +943,20 @@ function next(time) {
 function nodePoint(node) { return [board.xs[node.x],board.ys[node.y]]; }
 function advance(time) {
   if(!flight) return;
-  const f=flight, ends=board.ends[f.line.i],p=board.colors[f.line.i];
-  const a=ends[f.end], b=ends[1-f.end], axis=f.line.horizontal?0:1;
-  f.elapsed+=(time-f.last)*(1+queue.length*4);
+  const f=flight,p=board.colors[f.line.i];
+  f.elapsed+=Math.max(0,time-f.last)*(1+queue.length*4);
   f.last=time;
-  const stop=f.block ? (nodePoint(f.block)[axis]-a[axis])/(b[axis]-a[axis]) : 1;
-  const duration=f.block ? 130+300*stop : 470+35*f.nodes.length;
+  const stop=f.block?.step || f.line.length;
+  const duration=132+26*stop;
   const t=clamp(f.elapsed/duration);
   f.rebound=clamp((f.elapsed-duration)/300);
-  const u=stop*t*(1-f.rebound*f.rebound);
-  f.pos=[mix(a[0],b[0],u),mix(a[1],b[1],u)];
+  const d=stop*t*(1-f.rebound*f.rebound);
+  f.distance=f.end?f.line.length-d:d;
+  f.pos=onWire(f.line,f.distance,f.before);
   // Track the outward path even when a frame spans the impact and part of the return.
   while(f.passed<f.nodes.length) {
     const node=f.nodes[f.passed],pos=nodePoint(node);
-    if(node===f.block || (pos[axis]-a[axis])/(b[axis]-a[axis])>stop*t) break;
+    if(node===f.block || node.step>stop*t) break;
     burst(...pos,p,11,time);
     Sfx.play('pop',{combo:f.passed});
     f.passed++;
@@ -867,7 +964,16 @@ function advance(time) {
   if(t===1 && !f.impact) {
     f.impact=true;
     Sfx.play(f.block ? 'bump' : 'success');
-    if(!f.block){
+    if(f.block){
+      lastClear=-Infinity; combo=null;
+    }else{
+      streak=time-lastClear<1450 ? streak+1 : 1;
+      lastClear=time;
+      if(streak>=2){
+        combo={time,count:streak,x:f.pos[0],y:f.pos[1]};
+        Sfx.play('pop',{combo:streak+2});
+        burst(...f.pos,palette[1],20,time,1.65);
+      }
       flipTime=time;
       if(game.lock?.key===f.line.i) {
         for(const pos of board.ends[game.lock.line])burst(...pos,palette[1],16,time);
@@ -882,7 +988,7 @@ function advance(time) {
 function drawBoard(time) {
   const s=flight?.before || state, {ends,colors,small}=board;
   const {radius,nodeRadius:nr}=board;
-  const first=small && !flight && s.mask===63;
+  const first=small && !flight && s.mask===game.all;
   const teach=level<=5 || levels[level-1].hint || nudge;
   const hint=teach && !flight && !press && !result && time-idleSince>(nudge?250:3200)
     ? solution(s.mask) : null;
@@ -894,47 +1000,43 @@ function drawBoard(time) {
   for(const line of game.lines) {
     const i=line.i;
     if(!Rules.active(s,i)) continue;
-    const [a,b]=ends[i];
-    if(flight?.line.i===i && !flight.block) {
-      track(flight.pos,ends[i][1-flight.end],colors[i],true);
-    } else track(a,b,colors[i],focus===i);
+    const moving=flight?.line.i===i && !flight.block;
+    const a=moving?flight.distance:0;
+    const b=moving && flight.end?0:line.length;
+    track(wireSegment(line,a,b,s),colors[i],moving||focus===i);
   }
-  for(const line of game.lines.slice(0,game.rows)) {
-    if(!Rules.active(s,line.i))continue;
-    for(const node of line.nodes) {
-      if(!Rules.active(s,node.other))continue;
-      const [x,y]=nodePoint(node);
-      const dir=Rules.direction(game,s,node);
-      const owner='<>-'.includes(dir)?line.i:node.other;
-      if(dir==='+'){
-        if(flight && !flight.block && (flight.line.i===line.i||flight.line.i===node.other)){
-          const axis=flight.line.horizontal?0:1;
-          if((flight.pos[axis]-[x,y][axis])*(flight.end?-1:1)>0)continue;
-        }
-        bridge(x,y,nr,colors[line.i]);
-        continue;
-      }
-      const passed=flight?.nodes.some((n,i)=>i<flight.passed && n.x===node.x && n.y===node.y);
-      if(passed) {
-        const t=flight.rebound;
-        if(!t) continue;
-        c.save();
-        c.globalAlpha=clamp(t*2);
-        arrowGem(x,y,nr,colors[owner],dir,node.flip,time,1-.45*(1-t)**2+.2*Math.sin(Math.PI*t));
-        c.restore();
-        continue;
-      }
-      const collision=flight?.impact && flight.block.x===node.x && flight.block.y===node.y;
-      if(first && line.i===0) halo(x,y,29+5*pulse,'#fffddb');
-      if(collision) circle(x,y,nr+6,'#ff3822');
-      arrowGem(x,y,nr+(collision?2:0),colors[owner],dir,node.flip,time);
+  for(const node of game.positions) {
+    const {h,v}=node;
+    if(!Rules.active(s,h.i) || !Rules.active(s,v.i))continue;
+    const [x,y]=nodePoint(node);
+    const dir=Rules.direction(game,s,node);
+    const owner='<>-'.includes(dir)?h.i:v.i;
+    if(dir==='+'){
+      const part=flight?.line.i===h.i?h:flight?.line.i===v.i?v:null;
+      if(part && !flight.block && (flight.distance-part.step)*(flight.end?-1:1)>0)continue;
+      bridge(x,y,nr,colors[h.i]);
+      continue;
     }
+    const passed=flight?.nodes.some((n,i)=>i<flight.passed && n.x===node.x && n.y===node.y);
+    if(passed) {
+      const t=flight.rebound;
+      if(!t)continue;
+      c.save();
+      c.globalAlpha=clamp(t*2);
+      arrowGem(x,y,nr,colors[owner],dir,node.flip,time,1-.45*(1-t)**2+.2*Math.sin(Math.PI*t));
+      c.restore();
+      continue;
+    }
+    const collision=flight?.impact && flight.block.x===node.x && flight.block.y===node.y;
+    if(first && owner===0)halo(x,y,29+5*pulse,'#fffddb');
+    if(collision)circle(x,y,nr+6,'#ff3822');
+    arrowGem(x,y,nr+(collision?2:0),colors[owner],dir,node.flip,time);
   }
   for(const t of game.starts) {
     const i=t.line.i;
     if(!Rules.active(s,i) || flight?.move===t.move)continue;
     const [x,y]=ends[i][t.end];
-    if((first && t.move==='0>') || hint===t.move) {
+    if((first && t.move==='0a') || hint===t.move) {
       halo(x,y,radius*1.8,'#fffeba');
       c.lineWidth=3; c.strokeStyle=white;
       c.beginPath(); c.arc(x,y,radius+4+pulse*4,0,tau); c.stroke();
@@ -954,25 +1056,16 @@ function drawBoard(time) {
     if(locked || key)lockIcon(px,y,radius,key);
   }
   if(selected && time-press.time>180) {
-    const [a,b]=[ends[focus][selected.end],ends[focus][1-selected.end]];
-    const u=.13+.74*((time-press.time-180)%1100)/1100;
-    halo(mix(a[0],b[0],u),mix(a[1],b[1],u),12,'#ffffff');
+    const u=((time-press.time-180)%1150)/1150;
+    halo(...onWire(selected.line,(selected.end?1-u:u)*selected.line.length,s),15,'#ffffff');
   }
   if(flight?.pos) {
-    const {line,end,impact}=flight;
-    const pos=flight.pos.slice();
-    if(line.horizontal)for(const node of line.nodes) {
-      if(node.dir!=='+' || !Rules.active(s,node.other))continue;
-      const dx=(pos[0]-board.xs[node.x])/nr;
-      if(Math.abs(dx)<1)pos[1]-=.8*nr*(1-dx*dx);
-    }
-    const a=ends[line.i][end],b=ends[line.i][1-end];
+    const {line,end,impact,pos,distance}=flight;
     const p=colors[line.i];
-    const dx=Math.sign(b[0]-a[0]),dy=Math.sign(b[1]-a[1]);
     if(!impact) {
       for(let j=1;j<=4;j++) {
         c.save(); c.globalAlpha=.48/j;
-        path([pos,[pos[0]-dx*15*j,pos[1]-dy*15*j]],p[1],radius*(1.6-j*.28));
+        path(wireSegment(line,distance,distance+(end?1:-1)*.28*j,s),p[1],radius*(1.6-j*.28));
         c.restore();
       }
     }
@@ -1020,6 +1113,13 @@ function frame(time) {
   for(let i=0;i<3;i++) heart(heartX(i),bar/2,i<hearts,Math.min(1.06,W/350));
   drawBoard(time);
   sparks(time);
+  if(combo && time-combo.time<520){
+    const t=clamp((time-combo.time)/520);
+    const x=Math.max(65,Math.min(W-65,combo.x)),y=Math.max(bar+20,combo.y-16-t*40);
+    c.save();c.globalAlpha=1-t**3;
+    label('Серия ×'+combo.count,x,y,21+6*Math.sin(Math.PI*Math.sqrt(t)));
+    c.restore();
+  }
   if(result?.show && result.kind!=='win') {
     const mid=board.top+board.height/2;
     c.fillStyle='#164f81ee'; c.beginPath(); c.roundRect(W/2-120,mid-27,240,54,27); c.fill();
@@ -1029,7 +1129,7 @@ function frame(time) {
   requestAnimationFrame(frame);
 }
 let resume=1;
-try {resume=Number(localStorage.getItem('arrowKite.v4'));}catch{}
+try {resume=Number(localStorage.getItem('arrowKite.v5'));}catch{}
 go(Number.isInteger(resume) && levels[resume-1] ? resume : 1);
 requestAnimationFrame(frame);
 
@@ -1185,7 +1285,11 @@ function lockIcon(x,y,r,key) {
 function bridge(x,y,r,p){
   c.save();c.translate(x,y);c.scale(r/13,r/13);
   for(const [col,w] of [['#f7ffff',16],[p[3],12],[p[1],9],[p[0],4]]){
-    c.beginPath();c.moveTo(-13,0);c.bezierCurveTo(-9,-14,9,-14,13,0);
+    // Butt ends meet the straight rail without a white gap at its joints.
+    c.lineCap='butt';
+    c.beginPath();c.moveTo(-16,0);
+    c.bezierCurveTo(-11,0,-10,-10,0,-10);
+    c.bezierCurveTo(10,-10,11,0,16,0);
     c.lineWidth=w;c.strokeStyle=col;c.stroke();
   }
   c.restore();
