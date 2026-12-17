@@ -27,8 +27,8 @@
     justify-content:space-between; align-items:center; gap:8px;
   }
   #level {
-    display:grid; height:46px; align-content:center; justify-items:center; line-height:1; font-weight:750;
-    color:#b7e8e4; font-size:12px; gap:3px; min-width:64px;
+    display:flex; height:46px; align-items:center; line-height:1; font-weight:750;
+    color:#b7e8e4; font-size:16px; gap:7px; min-width:64px;
   }
   #level b {font-size:24px;color:#fff5c7;}
   #restart, .sfx {
@@ -41,8 +41,6 @@
   #level {margin-right:auto}
   .sfx {position:relative}
   .sfx svg {width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-  #mode[aria-pressed=true] {color:#113d50;background:#ffdb69;border-color:#fff2b2}
-  #mode[aria-pressed=false] .swipe,#mode[aria-pressed=true] .tap {display:none}
   #undo span {position:absolute;right:0;bottom:0;background:#ffdc75;color:#173849;
     font:800 12px/18px var(--font);width:18px;border-radius:50%}
   #undo:disabled {opacity:.55;cursor:default}
@@ -57,12 +55,6 @@
   <canvas id="board" aria-label="Игровое поле: друзья за руки, сверху автобусы и скамейки"></canvas>
   <header id="bar">
   <div id="level">Уровень<b id="number"></b></div>
-  <button class="sfx" id="mode" type="button" aria-pressed="false">
-    <svg viewBox="0 0 26 24" aria-hidden="true">
-      <path class="tap" d="M7 12a6 6 0 1 1 11-3M9 18l-3-4q1-3 5 0V7a2 2 0 0 1 4 0v5q8 0 6 6l-2 4h-7z"/>
-      <path class="swipe" d="M2 5h22M6 1 2 5l4 4M20 1l4 4-4 4M10 20l-4-5q1-3 5 0v-4a2 2 0 0 1 4 0v3q7 0 5 5l-1 3h-7z"/>
-    </svg>
-  </button>
   <button class="sfx" id="undo" type="button" aria-label="Отменить ход" disabled>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 10l6 6M4 10h10a7 7 0 0 1 7 7v2"/></svg>
     <span>2</span>
@@ -389,34 +381,6 @@
   else window.Rules=rules;
 })();
 
-'use strict';
-(function(R){
-  // A swipe chooses exactly one end. Never fall back to its partner.
-  function attempt(g,s,m,tail){
-    const route=R.ends(g,s,m)[+tail];
-    if(!route)return null;
-    if(!route.ok)return {route,state:s,events:[]};
-    const result=R.boardGroup(g,s,m);
-    if(R.used(g,result.state.pool)>R.capacity(g,result.state)){
-      return {route:{...route,ok:false,path:route.path.slice(0,-1),
-        impact:{dir:0,hit:null,full:true}},state:s,events:[]};
-    }
-    return {route,...result};
-  }
-  function status(g,s){
-    const outcome=R.outcome(g,s);
-    if(outcome)return outcome;
-    return R.legal(g,s).some(m=>{
-      const t=R.boardGroup(g,s,m).state;
-      return R.used(g,t.pool)<=R.capacity(g,t);
-    })?'play':'loss';
-  }
-  const pulled=(x,y)=>-y>=.45 && -y>Math.abs(x);
-  const manual={attempt,status,pulled};
-  if(typeof module!=='undefined')module.exports=manual;
-  else window.Manual=manual;
-})(typeof module!=='undefined'?require('./rules'):window.Rules);
-
 </script>
 <!--
 The MIT License
@@ -649,7 +613,18 @@ function toyScene(canvas) {
     put(balls,peach,join.x,join.y,z+s*.12,s*.089,s*.081,s*.083,0,0,0,s*.014);
     put(details,'#ffdfad',join.x-s*.032,join.y-s*.015,z+s*.17,s*.054,s*.059,s*.044);
   }
-  function freeHand(p,dir,s,c,z=0){
+  function freeHand(p,dir,s,c,z=0,raised=false){
+    if(raised){
+      // Elbow outside the cap. The other hand stays linked to the chain.
+      const elbow={x:p.x+dir*s*.332,y:p.y+s*.12};
+      const hand={x:p.x+dir*s*.402,y:p.y-s*.126};
+      stick({x:p.x+dir*s*.11,y:p.y+s*.16},elbow,s,paint[c],z+s*.07);
+      stick(elbow,hand,s,paint[c],z+s*.07);
+      put(details,cream,hand.x-dir*s*.022,hand.y+s*.078,z+s*.09,s*.073,s*.04,s*.075);
+      put(balls,peach,hand.x,hand.y,z+s*.13,s*.081,s*.098,s*.075,0,0,0,s*.014);
+      put(details,peach,hand.x-dir*s*.062,hand.y+s*.016,z+s*.16,s*.039,s*.048,s*.042);
+      return;
+    }
     stick({x:p.x+dir*s*.11,y:p.y+s*.16},{x:p.x+dir*s*.225,y:p.y+s*.263},s,paint[c],z+s*.05);
     put(details,peach,p.x+dir*s*.226,p.y+s*.273,z+s*.09,s*.064,s*.065,s*.057,0,0,0,s*.01);
   }
@@ -749,10 +724,9 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
 
 (function () {
 
-  const R=window.Rules,M=window.Manual;
-  const modeBtn=document.getElementById('mode'),modeKey='druzhny-reys.mode';
+  const R=window.Rules;
   const undoBtn=document.getElementById('undo'),rescue=document.getElementById('rescue');
-  let manual=false,drag=null,turns=[],undos=2,warning=false,shakeAt=-Infinity,shake=0;
+  let turns=[],undos=2,warning=false,shakeAt=-Infinity,shake=0;
   function controls(){
     undoBtn.disabled=!undos||!turns.length;
     undoBtn.querySelector('span').textContent=undos;
@@ -771,13 +745,13 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
     controls();
   }
   function restore(state){
-    queue=[];pv=drag=flash=null;holds.clear();
+    queue=[];pv=flash=null;holds.clear();
     endedAt=0;shown=st=state;
     changedAt=-Infinity;shakeAt=-Infinity;shake=0;
     layout();signal();redraw();
   }
   undoBtn.onclick=()=>{
-    if(!undos||!turns.length||drag||holds.size)return;
+    if(!undos||!turns.length||holds.size)return;
     undos--;Sfx.play('pick');restore(turns.pop().before);
   };
   rescue.onclick=()=>{
@@ -785,15 +759,13 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
     const {before,move}=turns.at(-1)||{before:R.initial(game)};
     // Rerun the transfer with the extra seat, including all connections
     // that were suppressed when the bench reservation overflowed.
-    const saved=manual && R.status(game,st)==='play'?
-      {game:{...game,slots:game.slots+1},state:st}:R.rescue(game,before,move,st);
+    const saved=R.rescue(game,before,move,st);
     game=saved.game;
     if(saved.rewound)turns.pop();
     Sfx.play('success');restore(saved.state);
     if(status(st)==='win'){endedAt=performance.now();resultCue();}
   };
-  try { manual=localStorage.getItem(modeKey)==='manual'; } catch {}
-  const status=state=>manual?M.status(game,state):R.status(game,state);
+  const status=state=>R.status(game,state);
   const canvas = document.getElementById('board'), restartBtn = document.getElementById('restart');
   const soundBtn=Sfx.button(document.getElementById('bar'));
   soundBtn.id='sound';
@@ -822,7 +794,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
     game=R.compile(LEVELS[li]); st=shown=R.initial(game);
     turns=[];undos=2;warning=false;shakeAt=-Infinity;shake=0;
     changedAt=-Infinity;
-    queue=[];holds.clear();drag=null;endedAt=0;pv=flash=null;
+    queue=[];holds.clear();lessonAt=performance.now();endedAt=0;pv=flash=null;
     controls();layout();
   }
   function layout(){
@@ -1214,8 +1186,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
   function group(m,q,t,now) {
     const p=game.pieces[m],moving=q?.move===m, r=moving?q.route:null;
     const asleep=R.asleep(game,shown,m),c=p.color;
-    const held=drag?.m===m;
-    let points=held?drag.points:moving&&q.cells?q.cells.map(point):geo[m].cells;
+    let points=geo[m].cells;
     const walk=moving && !r.sleep;
     if(walk) {
       const track=(r.tail?points.slice():points.slice().reverse()).concat(r.path.slice(1).map(point));
@@ -1253,7 +1224,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
     }
     const bump=q?.route.impact?.hit===m && t>.4&&t<.6;
     if(r?.sleep || bump) points=points.map(p=>({x:p.x+4*Math.sin(t*40),y:p.y}));
-    const size=s*(held||pv?.move===m?1.045:1);
+    const size=s*(pv?.move===m?1.045:1);
     // At a bend, reach around the hat with the arm opposite the horizontal neighbour.
     const arms=points.slice(1).map((b,i)=>{
       const a=points[i];
@@ -1278,19 +1249,22 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
       if(a.walking&&t===1) continue;
       if(b && !b.small) scene.link(a,b,Math.min(scale,b.step||size),c,arms[i],a.walking||b.walking?48:0,a.release||b.release||0);
       const dir=!prev?-arms[0]:Math.abs(prev.x-a.x)>Math.abs(prev.y-a.y)?arms[i-1]:-arms[i-1];
-      if(!prev || !b) scene.freeHand(a,dir,scale,c,depth);
+      if(!prev || !b){
+        const raised=!moving && leaders.some(end=>end.move===m && end.tail===!b);
+        scene.freeHand(a,dir,scale,c,depth,raised);
+      }
       // At the exact moment the next person lets go, show the freed hand.
       if(prev?.small || b?.small) scene.freeHand(a,prev?.small?-1:1,scale,c,depth);
       const turn=(!prev || !b)?dir*.76:.12*Math.sin(i*4+game.bit[m]);
       const phase=walk && !reduced?now*.025-i*.8:0;
-      scene.person(a.x,a.y,scale,c,phase,turn,asleep,false,depth,false,held?drag.squash:0);
+      scene.person(a.x,a.y,scale,c,phase,turn,asleep,false,depth);
     }
   }
   function marks(m){
     const p=game.pieces[m];
     const k=R.asleep(game,shown,m)?'sleep':p.leader?'leader':m===game.bonus?'bonus':p.express?'express':p.bag?'bag':null;
     if(!k) return;
-    const cells=drag?.m===m?drag.points:geo[m].cells;
+    const cells=geo[m].cells;
     const mid=cells[p.leader?cells.length-1:Math.floor(cells.length/2)];
     badge(mid.x+dx*.245,mid.y-dx*.245,k);
   }
@@ -1383,46 +1357,161 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
     const distance=q=>Math.hypot(q.x-p.x,q.y-p.y);
     return distance(a.at(-1))<distance(a[0]);
   }
+  // Only route endpoints can raise a hand. Keep cues aligned with the
+  // displayed door phase while earlier taps are still being animated.
+  let leaders=[],teaching=null,lessonAt=0,ghost=null;
+  function visibleEnds(){
+    if(endedAt)return [];
+    const list=[];
+    for(const move of game.moves){
+      if(!R.present(game,st,move))continue;
+      const state=(pv?.move===move)?st:shown;
+      for(const route of R.ends(game,state,move)){
+        if(!route.ok)continue;
+        list.push({move,tail:route.tail,v:route.path[0],color:game.pieces[move].color});
+      }
+    }
+    return list;
+  }
+  function lesson(now){
+    if(li>1 || !leaders.length || pv || queue.length || (li===1 && turns.length))return null;
+    const move=leaders[0].move,ends=leaders.filter(a=>a.move===move);
+    const elapsed=now-lessonAt;
+    // Demonstrate the two alternatives on the first chain, tracing
+    // along linked hands rather than cutting across a bend.
+    const both=li===0 && !turns.length && ends.length===2 && !reduced;
+    const cycle=elapsed%(both?3600:1800),tail=both&&cycle>=1800;
+    const t=cycle%1800,focus=ends[+tail],cells=geo[move].cells;
+    let p=point(focus.v);
+    if(both && t>1120){
+      const f=smooth((t-1120)/680)*(cells.length-1);
+      const pos=tail?cells.length-1-f:f,i=Math.floor(pos);
+      p=mixPoint(cells[i],cells[i+1]||cells[i],pos-i);
+    }
+    const tap=reduced?0:Math.sin(Math.PI*clamp((t-250)/740));
+    return {move,tail:focus.tail,v:focus.v,x:p.x,y:p.y,tap};
+  }
+  function finger(){
+    const {x,y,tap}=teaching;
+    ctx.save();ctx.translate(x,y);ctx.scale(unit,unit);
+    if(tap>.04)ring(0,0,9+tap*7,'#fff9c9');
+    ctx.translate(4,14-tap*5);ctx.rotate(-.35);
+    ctx.fillStyle='#ffdfad';ctx.strokeStyle='#754932';ctx.lineWidth=2;
+    const hand=new Path2D('M-4 16L-11 7Q-14 1 -9 3L-4 7V-7Q0 -13 4 -7V2Q15 2 16 8L14 20Q6 25 -4 20Z');
+    ctx.fill(hand);ctx.stroke(hand);ctx.restore();
+  }
+  function lightArch(x,color,active,shake=0){
+    ctx.save();ctx.translate(x+shake,top);ctx.scale(unit,unit);
+    ctx.beginPath();ctx.moveTo(-20,-3);ctx.lineTo(-20,-11);
+    ctx.arcTo(-20,-22,-9,-22,11);ctx.lineTo(9,-22);
+    ctx.arcTo(20,-22,20,-11,11);ctx.lineTo(20,-3);
+    ctx.lineCap='round';ctx.shadowColor=color;ctx.shadowBlur=(active?9:5)*unit;
+    ctx.strokeStyle=color;ctx.lineWidth=active?7:5;ctx.stroke();
+    ctx.shadowBlur=0;ctx.strokeStyle='#ffffff99';ctx.lineWidth=1.4;ctx.stroke();
+    for(const side of [-1,1]){
+      disc(side*20,-3,3.8,color);disc(side*20,-3,2.3,'#fffcd9');
+    }
+    ctx.restore();
+  }
+  function lanes(now){
+    const selected=pv?.route;
+    const chosen=selected?.path[0]??teaching?.v;
+    for(const {v,color} of leaders){
+      const p=point(v),tint=paint[color],active=v===chosen;
+      const h=p.y-top-s*.4;
+      ctx.save();
+      ctx.globalAlpha=active?.32:selected?.075:.16;
+      rect(p.x-dx*.34,top,dx*.68,h,dx*.14,tint);
+      ctx.globalAlpha*=1.35;
+      for(const k of [-1,1])rect(p.x+k*dx*.29-unit,top,2*unit,h*.98,unit,tint);
+      ctx.restore();
+      lightArch(p.x,tint,active);
+      if(v<game.w && game.gates[v]==='.')
+        rect(p.x-11*unit,top-16*unit,22*unit,14*unit,4*unit,'#183c48');
+    }
+    // A failed attempt flashes only its own gate. A blocked end does
+    // not distract the player with a continuous red warning at rest.
+    const impact=selected||queue[0]?.route;
+    if(impact?.impact?.gate){
+      const x=point(impact.path[0]).x;
+      lightArch(x,'#ff3327',true,reduced?0:Math.sin(now/27)*unit*2);
+    }
+  }
+  function chevrons(now){
+    const selected=pv?.route;
+    for(const {v,color} of leaders){
+      const p=point(v),active=v===(selected?.path[0]??teaching?.v);
+      const bounce=reduced?0:1.8*(1+Math.sin(now/170));
+      // On row zero the arrow sits in the arch's threshold.
+      let y=p.y-s*.56-(4+bounce)*unit;
+      if(active && ghost?.lead)y=Math.min(y,ghost.lead.y-s*.51);
+      if(v<game.w)y=top+((game.gates[v]==='.'?-9:0)-bounce*.42)*unit;
+      else y=Math.max(top,y);
+      const k=unit*(active?1.15:.94);
+      ctx.save();ctx.translate(p.x,y);ctx.scale(k,k);
+      ctx.globalAlpha=selected&&!active?.58:1;
+      ctx.beginPath();ctx.moveTo(-7,2);ctx.lineTo(0,-3.5);ctx.lineTo(7,2);
+      ctx.lineCap='round';ctx.lineJoin='round';
+      for(const [ink,w] of [['#14334b',8],['#fffdf3',6],[paint[color],3.4]]){
+        ctx.strokeStyle=ink;ctx.lineWidth=w;ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  // Render the same models in a short, silent second pass. Only this
+  // layer is translucent. The real group stays in place until release.
+  function procession(now){
+    ghost=null;
+    if(!pv?.route.ok)return;
+    const {move,route,started}=pv;
+    const track=geo[move].cells.slice();
+    if(!route.tail)track.reverse();
+    const n=track.length;
+    track.push(...route.path.slice(1).map(point));
+    const duration=Math.min(1200,track.length*125);
+    const t=reduced?.37:((now-started)%(duration+280))/duration;
+    if(t>=1)return;
+    const d=.28+t*(track.length-1.28);
+    const pts=[];
+    for(let j=0;j<n;j++){
+      const f=d+j,i=Math.floor(f);
+      if(i>=track.length-1)break;
+      pts.push(mixPoint(track[i],track[i+1],f-i));
+    }
+    const c=game.pieces[move].color,k=s*.73;
+    scene.start();
+    for(const [i,p] of pts.entries()){
+      const next=pts[i+1];
+      if(next)scene.link(p,next,k,c,1);
+      if(!i)scene.freeHand(p,-1,k,c);
+      if(!next)scene.freeHand(p,1,k,c,0,true);
+      scene.person(p.x,p.y,k,c,reduced?0:d*4-i,0);
+    }
+    scene.end();
+    const layer=document.getElementById('toys'),lead=point(route.path[0]);
+    const cutoff=Math.max(top,lead.y-s*.51),fade=clamp((1-t)*6);
+    function overlay(x,y,w,h,opacity){
+      if(h<=0)return;
+      ctx.globalAlpha=opacity*fade;
+      ctx.drawImage(layer,x*layer.width/W,y*layer.height/H,w*layer.width/W,h*layer.height/H,x,y,w,h);
+    }
+    ctx.save();
+    // Keep the original faces legible. Fade the moving chain in as
+    // each passenger clears the leader and enters the empty column.
+    overlay(lead.x-dx/2,top,dx,cutoff-top,.74);
+    overlay(margin,cutoff,dx*game.w,bottom-cutoff,route.path.length===2?.36:.13);
+    ctx.restore();
+    ghost={move,tail:route.tail,lead:pts.at(-1),count:pts.length};
+  }
   function preview(){
     const {move,route:r,events,loss}=pv;
-    const c=r.ok&&!loss?'#128567':'#e04d32';
-    const lead=point(r.path[0]),end=point(r.ok?r.path.at(-1)+game.w:r.path.at(-1));
-    const other=pv.options?.find(e=>e.ok&&e.tail!==r.tail);
-    if(other){
-      const a=point(other.path[0]);
-      ctx.save();ctx.strokeStyle='#128567';ctx.globalAlpha=.72;
-      ctx.lineWidth=3;ctx.setLineDash([2,7]);ctx.beginPath();
-      ctx.moveTo(a.x,a.y);ctx.lineTo(a.x,top);ctx.stroke();ctx.restore();
-      ring(a.x,top-13*unit,13*unit,'#fff9b3');
-    }
-    for(const p of [geo[move].cells[0],geo[move].cells.at(-1)]){
-      const active=p.x===lead.x&&p.y===lead.y;
-      ctx.save();ctx.translate(p.x,p.y+s*.38);ctx.scale(unit,unit);
-      ctx.beginPath();ctx.moveTo(-10,4);ctx.lineTo(0,-6);ctx.lineTo(10,4);
-      ctx.lineCap='round';ctx.lineJoin='round';
-      ctx.lineWidth=8;ctx.strokeStyle='#fff';ctx.stroke();
-      ctx.lineWidth=4;ctx.strokeStyle=active?c:other?'#53b9a0':'#87979e';ctx.stroke();ctx.restore();
-    }
-    ctx.beginPath();ctx.moveTo(lead.x,lead.y);
-    for(const v of r.path.slice(1)) if(v>=0) {
-      const p=point(v);ctx.lineTo(p.x,p.y);
-    }
-    if(r.ok) ctx.lineTo(end.x,top);
-    else if(r.impact?.gate) ctx.lineTo(end.x,top);
-    else if(r.impact?.wall){
-      const b=point(r.impact.wall[1]);
-      ctx.lineTo((b.x+end.x)/2,(b.y+end.y)/2);
-    }
-    ctx.setLineDash([3,7]);ctx.lineCap='round';ctx.lineWidth=4;ctx.strokeStyle=c;ctx.stroke();ctx.setLineDash([]);
-    if(r.ok && game.gates) {
-      ring(end.x,top-13*unit,15*unit,'#fff9b3');
-      ring(end.x,top-13*unit,18*unit,'#35e8ac');
-    }
-    for(const edge of game.inner||[]) if(R.crosses(r,edge)){
-      const a=edgeFrame(edge);ring(a.x,a.y,15*unit,'#ffe780');ring(a.x,a.y,18*unit,c);
-    }
-    if(!r.ok) {
-      const hit=r.impact?.gate?{x:end.x,y:top-12}:r.impact?.wall?mixPoint(end,point(r.impact.wall[1]),.5):end;
+    const lead=point(r.path[0]),end=point(r.ok?r.path.at(-2):r.path.at(-1));
+    if(!r.ok){
+      const c='#e04d32';
+      ctx.save();ctx.beginPath();ctx.moveTo(lead.x,lead.y-s*.5);
+      ctx.lineTo(end.x,end.y-u*.48);
+      ctx.setLineDash([3,7]);ctx.lineCap='round';ctx.lineWidth=4;ctx.strokeStyle=c;ctx.stroke();ctx.restore();
+      const hit=r.impact?.gate?{x:end.x,y:top-12}:r.impact?.wall?mixPoint(end,point(r.impact.wall[1]),.5):{x:end.x,y:end.y-u*.5};
       disc(hit.x,hit.y,12,c);label('×',hit.x,hit.y,22);
     }
     else {
@@ -1444,11 +1533,13 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
   }
   function refreshPreview(){
     const held=Array.from(holds.values()).at(-1),move=held?.move;
+    const previous=pv;
     pv=null;
     if(move && R.present(game,st,move)) {
       const route=R.plan(game,st,move,nearer(move,held.p));
       const {state,events}=R.depart(game,st,move);
-      pv={move,route,options:R.ends(game,st,move),events,phase:st.phase,willFlip:!!game.doors&&route.ok,loss:R.status(game,state)==='loss'};
+      const started=previous?.move===move&&previous.route.tail===route.tail?previous.started:performance.now();
+      pv={move,route,started,options:R.ends(game,st,move),events,phase:st.phase,willFlip:!!game.doors&&route.ok,loss:R.status(game,state)==='loss'};
     }
     redraw();
   }
@@ -1465,7 +1556,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
     }
     const duration=route.ok?timeline:route.sleep?410:Math.min(840,420+steps*47);
     const walkUnits=steps+1+(route.ok && split(events[0])?2:0);
-    queue.push({move,route,events,state,cells:action?.cells,timeline,walkUnits,
+    queue.push({move,route,events,state,timeline,walkUnits,
       duration:reduced?duration*.54:duration,elapsed:0});
     if(route.ok) remember(move);
     st=state;
@@ -1483,8 +1574,11 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
     const wave=clamp((now-shakeAt)/560);
     if(wave<1||shake)still=null;
     shake=reduced?0:Math.sin(wave*Math.PI*8)*(1-wave)*6;
-    dragFrame(now);
-    if(!drag && !q && !pv && still===shown) drawStop(shown.pool,false);
+    leaders=visibleEnds();
+    teaching=lesson(now);
+    lanes(now);
+    procession(now);
+    if(!q && !pv && still===shown) drawStop(shown.pool,false);
     else {
       scene.start();
       traffic(q,f,t);
@@ -1499,7 +1593,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
       }
       for(const m of game.moves) if(R.present(game,shown,m)) group(m,q,t,now);
       scene.end();
-      still=q||pv||drag?null:shown;
+      still=q||pv?null:shown;
     }
     doors(now);
     for(const m of game.moves) if(m!==q?.move && R.present(game,shown,m)) marks(m);
@@ -1517,20 +1611,9 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
       ring(b.x,b.y,10+8*Math.sin((t-.4)*Math.PI*5),'#f04432');
       label('×',b.x,b.y,22,'#ffede0');
     }
-    const hint=li===0 && game.moves.find(m=>R.present(game,st,m));
-    if(drag) dragOverlay();
-    else if(pv) preview();
-    else if(!manual && !q && hint) {
-      const {x,y:anchorY}=geo[hint].anchor;
-      const y=Math.min(anchorY,bottom-40*unit);
-      const offset=reduced?0:Math.sin(now/210)*3;
-      ctx.save();ctx.translate(x,y);ctx.scale(unit,unit);
-      ring(6,13,12+offset,'#fff9c9');
-      ctx.translate(6,offset+13);ctx.rotate(-.35);
-      ctx.fillStyle='#ffdfad';ctx.strokeStyle='#754932';ctx.lineWidth=2;
-      const hand=new Path2D('M-4 16L-11 7Q-14 1 -9 3L-4 7V-7Q0 -13 4 -7V2Q15 2 16 8L14 20Q6 25 -4 20Z');
-      ctx.fill(hand);ctx.stroke(hand);ctx.restore();
-    }
+    if(pv) preview();
+    chevrons(now);
+    if(teaching)finger();
     if(flash && now-flash.start<220) ring(flash.x,flash.y,5+(now-flash.start)/11,'#ffb684');
   }
   // Use the animation clock, including accelerated and skipped frames.
@@ -1598,7 +1681,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
     } else if(endedAt && status(st)==='win' && now-endedAt>1420){
       wins++; load(li+1);
     }
-    if(drag || queue.length || endedAt || now-changedAt<=240 || now-lastDraw>65) {redraw();lastDraw=now;}
+    if(still!==shown || pv || queue.length || endedAt || now-changedAt<=240 || now-lastDraw>65) {redraw();lastDraw=now;}
     requestAnimationFrame(frame);
   }
   function zones() {
@@ -1613,55 +1696,8 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
   }
   const pos = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const under = (h, p) => { const z = hit(p.x, p.y, 8); return z ? z.move : Math.hypot(p.x - h.x0, p.y - h.y0) < 26 ? h.start : null; };
-  // A short vertical pull selects one end. Pulling back cancels the
-  // gesture. No intermediate placement or lateral routing is possible.
-  function dragTo(p){
-    drag.armed=M.pulled((p.x-drag.x)/dx,(p.y-drag.y)/u);
-    redraw();
-  }
-  function dragFrame(){
-    if(!drag)return;
-    const {m,tail,armed,action}=drag;
-    const points=geo[m].cells.slice(),i=tail?points.length-1:0;
-    if(armed&&action.route.ok)points[i]={...points[i],y:points[i].y-u*.13};
-    drag.points=points;drag.lead=points[i];
-  }
-  function dragOverlay(){
-    const {lead:p,action,armed}=drag;
-    const r=action.route,ink=r.ok?'#008664':'#cf3923';
-    ring(p.x,p.y,s*.48,'#fff8da');ring(p.x,p.y,s*.51,ink);
-    const y=r.ok?top:r.impact?.full?top:point(r.path.at(-1)).y-u*.45;
-    ctx.save();ctx.setLineDash([3,6]);ctx.lineWidth=armed?5:3;ctx.strokeStyle=ink;
-    ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x,y);ctx.stroke();ctx.restore();
-    disc(p.x,y,12,'#fff7df');disc(p.x,y,10,ink);label(r.ok?'↑':'×',p.x,y,17);
-  }
-  function endDrag(cancelled){
-    const {m:move,action,armed}=drag;
-    drag=null;still=null;
-    if(cancelled||!armed)log.push({move,result:cancelled?'cancelled':'idle'});
-    else{
-      lastTime=performance.now();
-      schedule(move,action);
-      log.push({move,result:action.route.ok?'applied':'blocked',tail:action.route.tail,exit:action.route.ok});
-    }
-    redraw();
-  }
-  function syncMode(){
-    modeBtn.setAttribute('aria-pressed',String(manual));
-    modeBtn.title=manual?'Вручную. Переключить на авто':'Авто. Переключить на ручное управление';
-    modeBtn.setAttribute('aria-label',modeBtn.title);
-  }
-  modeBtn.onclick=()=>{
-    if(drag || holds.size || endedAt) return;
-    Sfx.play('tap');manual=!manual;
-    try {localStorage.setItem(modeKey,manual?'manual':'auto');} catch {}
-    if(status(st)==='loss') {endedAt=performance.now();if(!queue.length)resultCue();}
-    syncMode();signal();redraw();
-  };
-  syncMode();
   canvas.addEventListener('pointerdown', e => {
     e.preventDefault();
-    if(drag) return;
     const p = pos(e), z = hit(p.x, p.y);
     if (!z) {
       log.push({move:null,result:endedAt ? 'ended' : 'miss'});
@@ -1669,28 +1705,14 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
     }
     Sfx.play('tap');
     try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* отпускание всё равно придёт на холст */ }
-    if(manual){
-      // A fresh drag can catch up with the preceding boarding animation.
-      if(queue.length){queue=[];shown=st;changedAt=-Infinity;signal();}
-      const m=z.move,tail=nearer(m,p);
-      drag={m,tail,action:M.attempt(game,st,m,tail),id:e.pointerId,...p,armed:false,squash:0};
-      redraw();return;
-    }
     holds.set(e.pointerId, { move: z.move, start: z.move, p, x0: p.x, y0: p.y });
     refreshPreview();
   });
   canvas.addEventListener('pointermove', e => {
-    if(drag?.id===e.pointerId){
-      dragTo(pos(e));return;
-    }
     const h = holds.get(e.pointerId); if (!h) return;
     h.p=pos(e);h.move=under(h,h.p);refreshPreview();
   });
   function release(e, cancelled) {
-    if(drag?.id===e.pointerId){
-      endDrag(cancelled);
-      return;
-    }
     const h = holds.get(e.pointerId); if (!h) return;
     holds.delete(e.pointerId);
     const mv = cancelled ? null : under(h, pos(e));
@@ -1726,8 +1748,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1601002,"w":5,"h":6,"
   window.__game = {
     level: () => li+1,
     recovery:()=>({warning,undos,rescue:!rescue.hidden}),
-    mode: () => manual?'manual':'auto',
-    drag: () => drag && ({m:drag.m,tail:drag.tail,armed:drag.armed,blocked:!drag.action.route.ok}),
+    cues:()=>({leaders,teaching,ghost}),
     cells: m=>R.cells(game,st,m),
     goto: n => { load(n-1); redraw(); },
     wins: () => wins,
