@@ -17,13 +17,13 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 button{width:46px;height:46px;display:grid;place-items:center;color:white;
 background:linear-gradient(#8ee4ff,#259be9);border:2px solid #dcf9ff;border-radius:50%;box-shadow:0 3px 0 #1473b6,0 5px 7px #0369ae66;cursor:pointer}
 button:active{transform:translateY(2px)}
-footer{position:absolute;inset:auto 0 0;text-align:center;color:white;font:900 17px/48px "Arial Rounded MT Bold",Arial,sans-serif;
+footer{position:absolute;inset:auto 0 0;text-align:center;color:white;font:900 clamp(13px,4vw,17px)/48px "Arial Rounded MT Bold",Arial,sans-serif;
 background:#118ad645;border-top:1px solid #ffffff66;text-shadow:0 2px 2px #07629d;pointer-events:none}
 </style>
 </head>
 <body>
 <main id="kite-game">
-<canvas aria-label="Воздушный змей"></canvas>
+<canvas aria-label="Линии со стрелками"></canvas>
 <div id="controls">
 <button aria-label="Начать заново" id="restart">
 <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
@@ -150,55 +150,93 @@ background:#118ad645;border-top:1px solid #ffffff66;text-shadow:0 2px 2px #07629
 'use strict';
 'use strict';
 
-// Rows are numbered first, then columns. A move names the line and travel direction.
-function compile({ arrows }) {
-  const rows = arrows.length, cols = arrows[0].length;
-  const lines = Array.from({ length: rows + cols }, (_, i) => ({
-    i, horizontal: i < rows, index: i < rows ? i : i - rows,
-    dirs: i < rows ? '><' : 'v^', nodes: []
+// Each letter is a reversible arrow. A dot is outside the silhouette.
+const flips = {R:'>',L:'<',D:'v',U:'^'};
+const opposite = {'>':'<','<':'>',v:'^','^':'v'};
+function compile({arrows, lock=null}) {
+  const rows=arrows.length, cols=arrows[0].length;
+  const lines = Array.from({length:rows+cols}, (_,i)=>({
+    i, horizontal:i<rows, index:i<rows?i:i-rows, dirs:i<rows?'><':'v^', nodes:[]
   }));
-  arrows.forEach((row, y) => [...row].forEach((dir, x) => {
-    lines[y].nodes.push({ x, y, dir, other: rows + x });
-    lines[rows + x].nodes.push({ x, y, dir, other: y });
+  const positions=[];
+  arrows.forEach((row,y)=>[...row].forEach((ch,x)=>{
+    if(ch==='.') return;
+    const point={x,y,dir:flips[ch]||ch};
+    if(flips[ch]) point.flip=true;
+    positions.push(point);
+    lines[y].nodes.push({...point,other:rows+x});
+    lines[rows+x].nodes.push({...point,other:y});
   }));
-  const starts = lines.flatMap(line => [...line.dirs].map((dir, end) => ({
-    move: line.i + dir, line, dir, end,
-    nodes: end ? line.nodes.slice().reverse() : line.nodes,
-    x: line.horizontal ? (end ? cols : -1) : line.index
-  }))).sort((a,b) => a.x - b.x);
-  return { rows, cols, lines, starts };
+  const starts = lines.flatMap(line=>[...line.dirs].map((dir,end)=>({
+    move:line.i+dir, line,dir,end,
+    nodes:end?line.nodes.slice().reverse():line.nodes,
+    x:line.horizontal ? (end?line.nodes.at(-1).x+1:line.nodes[0].x-1):line.index
+  }))).sort((a,b)=>a.x-b.x);
+  return {rows,cols,lines,starts,positions,lock,all:(1<<lines.length)-1,
+    byMove:new Map(starts.map(t=>[t.move,t]))};
 }
-
-function initial(g) { return { mask: (1 << g.lines.length) - 1, hearts: 3 }; }
-function active(s, i) { return !!(s.mask & (1 << i)); }
-function key(s) { return s.mask + '/' + s.hearts; }
-function status(g, s) { return !s.hearts ? 'lose' : !s.mask ? 'win' : 'play'; }
-function legal(g, s) {
-  if (status(g, s) !== 'play') return [];
-  return g.starts.filter(t => active(s, t.line.i)).map(t => t.move);
+function initial(g){return {mask:g.all,hearts:3};}
+function active(s,i){return !!(s.mask & (1<<i));}
+function key(s){return s.mask+'/'+s.hearts;}
+function locked(g,s,i){return g.lock?.line===i && active(s,g.lock.key);}
+function direction(g,s,n) {
+  if(!n.flip) return n.dir;
+  let bits=g.all^s.mask, odd=false;
+  while(bits){bits&=bits-1; odd=!odd;}
+  return odd?opposite[n.dir]:n.dir;
 }
-
-function trace(g, s, move) {
-  const start = g.starts.find(t => t.move === move);
-  if (!start || !s.hearts || !active(s, start.line.i)) throw Error('Недоступный ход ' + move);
-  const nodes = start.nodes.filter(node => active(s, node.other));
-  const block = nodes.find(node => node.dir !== start.dir);
-  return { ...start, nodes, block };
+function allows(g,s,node,t) {
+  const dir=direction(g,s,node);
+  return dir==='+' || dir===t.dir || dir===(t.line.horizontal?'-':'|');
 }
-
-function apply(g, s, move) {
-  const { line, block } = trace(g, s, move);
-  return block ? { ...s, hearts: s.hearts - 1 } : { ...s, mask: s.mask ^ (1 << line.i) };
+function available(g,s,t){return active(s,t.line.i) && !locked(g,s,t.line.i);}
+function clear(g,s,t) {
+  return available(g,s,t) && t.nodes.every(n=>!active(s,n.other)||allows(g,s,n,t));
 }
-
-function score(g, s, move, child) { return Number(s.mask !== child.mask); }
-
-const Rules = { compile, initial, legal, apply, status, key, score, active, trace, fullyVisible: true };
-if (typeof module !== 'undefined') module.exports = Rules;
+function status(g,s) {
+  if(!s.mask) return 'win';
+  if(!s.hearts) return 'lose';
+  return g.starts.some(t=>clear(g,s,t))?'play':'stuck';
+}
+function legal(g,s) {
+  return status(g,s)==='play' ? g.starts.filter(t=>available(g,s,t)).map(t=>t.move) : [];
+}
+function trace(g,s,move) {
+  const start=g.byMove.get(move);
+  if(!start || !s.hearts || !available(g,s,start)) throw Error('Недоступный ход '+move);
+  const nodes=start.nodes.filter(n=>active(s,n.other)&&n.dir!=='+');
+  const block=nodes.find(n=>!allows(g,s,n,start));
+  return {...start,nodes,block};
+}
+function apply(g,s,move) {
+  const {line,block}=trace(g,s,move);
+  return block ? {...s,hearts:s.hearts-1} : {...s,mask:s.mask^(1<<line.i)};
+}
+// Immediate visible gain: one pair plus every arrow taken on the way.
+function score(g,s,move,child) {
+  if(s.mask===child.mask) return 0;
+  return 1+g.byMove.get(move).nodes.filter(n=>active(s,n.other)&&n.dir!=='+').length;
+}
+function mechanicsOf(g,s,move) {
+  const t=g.byMove.get(move), types=new Set(['launch']);
+  if(g.lock?.key===t.line.i) types.add('key');
+  for(const n of t.nodes) if(active(s,n.other)) {
+    if(n.flip) types.add('flip');
+    if(n.dir==='+') types.add('bridge');
+    if('-|'.includes(n.dir)) types.add('twoWay');
+    if(!allows(g,s,n,t)) break;
+  }
+  return [...types];
+}
+const Rules={compile,initial,active,key,status,legal,trace,apply,score,mechanicsOf,
+  locked,direction,clear,fullyVisible:true};
+if(typeof module!=='undefined')module.exports=Rules;
 
 const levels = [
   {
-    "seed": 12,
+    "name": "Змей",
+    "hint": "Нажми на шарик по стрелке",
+    "seed": 100000,
     "arrows": [
       ">>>",
       "v<<",
@@ -206,14 +244,273 @@ const levels = [
     ]
   },
   {
-    "seed": 10,
+    "name": "Сердце",
+    "hint": "Проверь все стрелки на пути",
+    "seed": 200000,
     "arrows": [
-      ">^>>>",
+      "^v^",
+      "^v^",
+      ">>>",
+      ".v."
+    ]
+  },
+  {
+    "name": "Домик",
+    "hint": "Без стрелок можно с любой стороны",
+    "seed": 300000,
+    "arrows": [
+      ".^>.",
+      "^^<v",
+      "^^>v",
+      "^^vv"
+    ]
+  },
+  {
+    "name": "Кристалл",
+    "hint": "Стрелки в ободке меняются после пары",
+    "seed": 400000,
+    "arrows": [
+      ".v.",
+      "R>v",
+      ">vv",
+      ".>."
+    ]
+  },
+  {
+    "name": "Ёлка",
+    "hint": "Проверь золотые кольца после хода",
+    "seed": 500000,
+    "arrows": [
+      "..^..",
+      ".v^U.",
+      ".U^^.",
+      ">vD^^",
+      ">>>>>"
+    ]
+  },
+  {
+    "name": "Рыбка",
+    "seed": 600048,
+    "arrows": [
+      ".>^.",
+      "^D^v",
+      "^v^U",
+      ">>^v",
+      ".D^."
+    ]
+  },
+  {
+    "name": "Щит",
+    "seed": 700015,
+    "arrows": [
+      ">v^^v",
+      "Dv^^v",
+      ">>>>>",
+      "vv^^U",
+      ".v^^."
+    ]
+  },
+  {
+    "name": "Замок",
+    "hint": "Сними пару с ключом и открой замок",
+    "seed": 800001,
+    "lock": {
+      "key": 0,
+      "line": 7
+    },
+    "arrows": [
+      ".>>.",
+      "Uv>v",
+      "^vvU",
+      "UU<v"
+    ]
+  },
+  {
+    "name": "Кот",
+    "seed": 901104,
+    "lock": {
+      "key": 4,
+      "line": 1
+    },
+    "arrows": [
       "<<<<<",
-      "<^<vv",
-      "v^^vv",
-      "v^<vv",
-      ">^>>v"
+      "<<<L<",
+      ">>>>>",
+      "vvDR^",
+      ".<<<."
+    ]
+  },
+  {
+    "name": "Ракета",
+    "seed": 1000098,
+    "lock": {
+      "key": 7,
+      "line": 6
+    },
+    "arrows": [
+      "..>..",
+      ".v<L.",
+      ".vDv.",
+      ".v^D.",
+      ".v<<.",
+      "^v<Rv"
+    ]
+  },
+  {
+    "name": "Корона",
+    "seed": 1100116,
+    "lock": {
+      "key": 9,
+      "line": 8
+    },
+    "arrows": [
+      "^^v^v",
+      ">>>>>",
+      "<<vUv",
+      "^DU^v",
+      "^^v^v",
+      ".>>>."
+    ]
+  },
+  {
+    "name": "Бант",
+    "hint": "Мост пропускает обе линии",
+    "seed": 1200004,
+    "arrows": [
+      ">RRv",
+      "<+<v",
+      "R<+v",
+      "<L^v"
+    ]
+  },
+  {
+    "name": "Звезда",
+    "seed": 1300056,
+    "lock": {
+      "key": 0,
+      "line": 8
+    },
+    "arrows": [
+      "..^..",
+      ".>>+.",
+      "^^D^^",
+      "+D^D^",
+      ".D^D."
+    ]
+  },
+  {
+    "name": "Кит",
+    "seed": 1400023,
+    "lock": {
+      "key": 6,
+      "line": 0
+    },
+    "arrows": [
+      ".^<+.",
+      "^^L^+",
+      "U^^^U",
+      "^^U^v",
+      "^D^^v",
+      ".^>^."
+    ]
+  },
+  {
+    "name": "Сова",
+    "seed": 1500031,
+    "lock": {
+      "key": 7,
+      "line": 10
+    },
+    "arrows": [
+      "^^^^^",
+      "^^U^^",
+      "^<<^^",
+      "ULU^+",
+      "<+<<<",
+      "+^+D^",
+      ".<<<."
+    ]
+  },
+  {
+    "name": "Бабочка",
+    "hint": "Двойная стрелка пускает в обе стороны",
+    "seed": 1600272,
+    "arrows": [
+      "+->L",
+      "<+vL",
+      "^^D^",
+      "RR+-",
+      "--+-"
+    ]
+  },
+  {
+    "name": "Башня",
+    "seed": 1700118,
+    "lock": {
+      "key": 5,
+      "line": 0
+    },
+    "arrows": [
+      ".--<.",
+      "<<<<+",
+      "-v<+v",
+      "<v+<v",
+      "<U<+v",
+      ">>>>>",
+      "R|RRD"
+    ]
+  },
+  {
+    "name": "Сатурн",
+    "seed": 1800191,
+    "lock": {
+      "key": 1,
+      "line": 3
+    },
+    "arrows": [
+      ".L++.",
+      "<<<<+",
+      "vDv^U",
+      "L>->L",
+      "v^v||",
+      "<D<|+",
+      ".>>^."
+    ]
+  },
+  {
+    "name": "Робот",
+    "seed": 1900033,
+    "lock": {
+      "key": 0,
+      "line": 7
+    },
+    "arrows": [
+      "-^>>>",
+      "L|<^<",
+      "R^<<+",
+      "<^-+<",
+      ">^R>R",
+      "<^v^<",
+      "<^v^-",
+      "++<R<"
+    ]
+  },
+  {
+    "name": "Кубок",
+    "seed": 2000063,
+    "lock": {
+      "key": 5,
+      "line": 4
+    },
+    "arrows": [
+      "<R-<<",
+      "U<<D^",
+      ">+>>>",
+      "^>L||",
+      ">-+R>",
+      "<+RR<",
+      ".^vv.",
+      ".>+>."
     ]
   }
 ]
@@ -233,7 +530,9 @@ const palette = [
   ['#b5ffd4','#13c676','#00844d','#045744'],
   ['#fff2ab','#c88844','#925433','#68321e'],
   ['#d1efff','#43678d','#194576','#0e335f'],
-  ['#ffecbb','#ff7963','#e53a22','#9f281b']
+  ['#ffecbb','#ff7963','#e53a22','#9f281b'],
+  ['#e9faff','#96b7cc','#527593','#294863'],
+  ['#fff5a9','#d4b639','#947217','#775516']
 ];
 let W, H, bar, board, game, state, level, press, flight, result;
 const restart = document.querySelector('#restart');
@@ -242,6 +541,7 @@ Sfx.button(controls);
 const hintBand = document.querySelector('footer');
 const heartX = i => W*(W<355 ? .5 : .52) + (i-1)*Math.min(38,W*.094);
 let particles = [], log = [], wins = 0, idleSince;
+let checkpoint, solutions, nudge, lockFlash, flipTime;
 const now = () => performance.now();
 // Geometry and input both use CSS pixels. Only the bitmap uses the device pixel ratio.
 function layout() {
@@ -254,44 +554,46 @@ function layout() {
   canvas.height = Math.round(H*d);
   c.setTransform(d,0,0,d,0,0);
 
-  const small = level === 1;
-  hintBand.hidden = !small;
-  // The bounding box includes the rim, the tip and the entire tail. All coordinates
-  // below are in cells, with the origin at the top centre of this box.
-  const units = small ? {w:5.4, h:8.8} : {w:7, h:11.7};
-  const space = H - bar - hintBand.offsetHeight;
-  const cell = Math.min((W-32)/units.w, 460/units.w, (space-24)/units.h);
-  const origin = bar + (space - cell*units.h)/2;
-  const x = u => W/2 + cell*u;
-  const y = v => origin + cell*v;
-  const xy = (u,v) => [x(u),y(v)];
-  const xs = Array.from({length:game.cols}, (_,i) => x(i-(game.cols-1)/2));
-  const ys = Array.from({length:game.rows}, (_,i) => y(small ? 2.45+1.38*i : 2.28+1.17*i));
-  const ends = game.lines.map(({horizontal,index:i}) => {
-    if (horizontal) {
-      const reach = small ? 2.27-.16*i : (i===0 || i===game.rows-1 ? 3 : 3.07);
-      return [[x(-reach),ys[i]], [x(reach),ys[i]]];
+  const small = level===1, spec=levels[level-1];
+  hintBand.hidden=!spec.hint;
+  hintBand.textContent=spec.hint||'';
+  const space=H-bar-hintBand.offsetHeight;
+  // Leave room for vertical endpoints between two rows when the outline steps.
+  const spans=game.lines.slice(0,game.rows).map(l=>l.nodes.length);
+  const offset=[0];
+  for(let i=1;i<game.rows;i++) offset.push(offset[i-1]+(spans[i]===spans[i-1]?1:2));
+  const units=small ? 5.4 : game.cols+2;
+  const height=small ? 7.66 : Math.max(units*(spec.hint?1.50:1.56), .96*(offset.at(-1)+2)+.88);
+  const cell=Math.min((W-24)/units,460/units,(space-20)/height);
+  const width=units*cell, top=bar+(space-height*cell)/2;
+  const x=u=>W/2+u*cell, y=v=>top+v*cell;
+  const pitch=(height-.88)/(offset.at(-1)+2);
+  const xs=Array.from({length:game.cols},(_,i)=>x(i-(game.cols-1)/2));
+  const ys=offset.map((n,i)=>y(small ? 2.02+1.2*i : .44+pitch*(1+n)));
+  const ends=game.lines.map(({horizontal,index:i,nodes})=>{
+    if(horizontal){
+      const edge=small ? 2.28-.15*i : (nodes.length-1)/2+1.06;
+      return [[x(-edge),ys[i]],[x(edge),ys[i]]];
     }
-    const offset = Math.abs(i-(game.cols-1)/2);
-    return [[xs[i],y(small ? .88+.56*offset : .86+.2*offset)],
-            [xs[i],y(small ? 6.86-.60*offset : 9.56-.2*offset)]];
+    const side=Math.abs(i-1);
+    return [[xs[i],small ? y(.65+.46*side) : ys[nodes[0].y]-pitch*cell],
+            [xs[i],small ? y(5.96-.6*side) : ys[nodes.at(-1).y]+pitch*cell]];
   });
-  const kite = (small ? [[0,.26],[2.55,2.45],[0,7.45],[-2.55,2.45]]
-    : [[0,.3],[3.17,1.94],[3.36,5.2],[3.17,8.48],[0,10.12],[-3.17,8.48],[-3.36,5.2],[-3.17,1.94]])
-    .map(([u,v]) => xy(u,v));
-  const top = kite[0][1], bottom = kite[kite.length/2][1];
-  // Mirror the tip's clearance below the tail so the whole kite is centred.
-  const tailEnd = bar + space - (top-bar);
-  board = { xs,ys,ends,kite,small,cell,top,bottom,height:bottom-top,
-    width:units.w*cell,tailHeight:tailEnd-bottom,
-    radius:.35*cell,nodeRadius:.265*cell,tap:Math.max(44,.91*cell),
-    colors:(small ? [0,1,2,3,4,5] : [0,1,2,10,6,7,3,4,5,9,8]).map(i => palette[i]) };
+  const kite=small?[[0,.2],[2.57,2.02],[0,6.48],[-2.57,2.02]].map(([u,v])=>[x(u),y(v)]):null;
+  board={xs,ys,ends,kite,small,cell,top,width,height:height*cell,
+    bottom:small?y(6.48):y(height),tailHeight:small ? .97*cell : 0,
+    radius:.35*cell,nodeRadius:.27*cell,tap:Math.max(44,.91*cell),
+    colors:palette.slice(0,game.lines.length)};
   particles = [];
 }
 function go(n) {
   level = n;
   game = Rules.compile(levels[n-1]);
   state = Rules.initial(game);
+  checkpoint=state.mask;
+  solutions=new Map();
+  lockFlash=flipTime=-Infinity;
+  nudge=false;
   idleSince = now();
   queue = [];
   press = flight = result = null;
@@ -305,8 +607,9 @@ function point(move, {fx=0, fy=0}={}) {
   return { x:rect.left+x+fx*board.tap, y:rect.top+y+fy*board.tap };
 }
 function targets() {
-  const size = board.tap;
-  return Rules.legal(game,state).map(move => ({move, ...point(move), w:size, h:size}));
+  const size=board.tap;
+  return result ? [] : game.starts.filter(t=>Rules.active(state,t.line.i))
+    .map(({move})=>({move,...point(move),w:size,h:size}));
 }
 function hit(e) {
   const distance = t => Math.hypot(t.x-e.clientX, t.y-e.clientY);
@@ -325,7 +628,9 @@ canvas.onpointerup = e => {
   if (press?.id !== e.pointerId) return;
   const {move} = press;
   press = null;
-  const action = result ? 'ended' : !move ? 'miss' : move!==hit(e) ? 'cancel' : 'applied';
+  const action = result ? 'ended' : !move ? 'miss' : move!==hit(e) ? 'cancel' :
+    Rules.locked(game,state,game.byMove.get(move).line.i) ? 'locked' : 'applied';
+  if(action==='locked'){lockFlash=now();Sfx.play('bump');}
   log.push({move:move || null,result:action});
   if (action==='applied') launch(move);
 };
@@ -372,10 +677,12 @@ function gem(x,y,r,p,arrow) {
   circle(0,0,r,gradient(gloss,arrow ? [p[1],p[1],p[2]] : [p[0],p[1],p[1],p[2],p[1]]));
   c.beginPath(); c.arc(0,0,r-1,3.68,5.25); c.strokeStyle='#ffffffa0'; c.lineWidth=1.5; c.stroke();
   if (arrow) {
-    c.rotate({'>':0, 'v':1, '<':2, '^':3}[arrow]*Math.PI/2);
+    c.rotate({'>':0, 'v':1, '<':2, '^':3, '-':0, '|':1}[arrow]*Math.PI/2);
     c.scale(r/16,r/16);
-    const tip=[[-8,0],[8,0],[1,-7],[8,0],[1,7]];
-    path(tip,p[3]+'a8',6); path(tip,white,4.3);
+    const dual=arrow==='-' || arrow==='|';
+    const tip=dual?[[-5,-5],[-10,0],[-5,5],[-10,0],[10,0],[5,-5],[10,0],[5,5]]:
+      [[-8,0],[8,0],[1,-7],[8,0],[1,7]];
+    path(tip,p[3]+'a8',dual?5:6); path(tip,white,dual?3.4:4.3);
   } else {
     c.rotate(-.38);
     c.beginPath(); c.ellipse(-r*.14,-r*.61,r*.4,r*.19,0,0,tau);
@@ -494,11 +801,24 @@ function sparks(time) {
 
 // State advances on release. Buffer the visual journeys separately and speed up
 // outstanding trips when more taps arrive, so the next board never has to wait.
+// A flip can leave two arrows opposing each other. Keep the latest solvable
+// checkpoint for recovery. A heart refill alone never rolls the board back.
+function solution(mask) {
+  if(!mask)return true;
+  if(!solutions.has(mask)){
+    const s={mask,hearts:3};
+    const start=game.starts.find(t=>Rules.clear(game,s,t) && solution(mask^(1<<t.line.i)));
+    solutions.set(mask,start?.move||false);
+  }
+  return solutions.get(mask);
+}
 let queue = [];
 function launch(move) {
   const trip=Rules.trace(game,state,move);
   const before=state;
   state=Rules.apply(game,state,move);
+  nudge=false;
+  if(!trip.block && solution(state.mask)) checkpoint=state.mask;
   const time=now();
   queue.push({...trip,before,after:state,elapsed:0,passed:0,impact:false});
   if(!flight) next(time);
@@ -518,6 +838,7 @@ function next(time) {
     if(result.kind==='win') {
       Sfx.play('win');
       wins++;
+      try { localStorage.setItem('arrowKite.v4',String(level%levels.length+1)); } catch {}
       for(let i=0;i<9;i++)burst(W*(.12+.76*Math.random()),board.top+Math.random()*board.height,palette[i],16,time+i*30,2);
     }
   }
@@ -546,6 +867,12 @@ function advance(time) {
   if(t===1 && !f.impact) {
     f.impact=true;
     Sfx.play(f.block ? 'bump' : 'success');
+    if(!f.block){
+      flipTime=time;
+      if(game.lock?.key===f.line.i) {
+        for(const pos of board.ends[game.lock.line])burst(...pos,palette[1],16,time);
+      }
+    }
     burst(...f.pos,f.block?palette[0]:p,22,time);
     if(f.block) burst(heartX(f.after.hearts),bar/2,palette[0],12,time,.7);
   }
@@ -556,8 +883,9 @@ function drawBoard(time) {
   const s=flight?.before || state, {ends,colors,small}=board;
   const {radius,nodeRadius:nr}=board;
   const first=small && !flight && s.mask===63;
-  const hint=small && !flight && !press && !result && time-idleSince>3000
-    ? Rules.legal(game,s).find(m=>!Rules.trace(game,s,m).block) : null;
+  const teach=level<=5 || levels[level-1].hint || nudge;
+  const hint=teach && !flight && !press && !result && time-idleSince>(nudge?250:3200)
+    ? solution(s.mask) : null;
   const selected=game.starts.find(t => press?.move===t.move);
   const focus=selected?.line.i;
   const pulse=(1+Math.sin(time/236))/2;
@@ -576,21 +904,30 @@ function drawBoard(time) {
     for(const node of line.nodes) {
       if(!Rules.active(s,node.other))continue;
       const [x,y]=nodePoint(node);
-      const owner='<>'.includes(node.dir)?line.i:node.other;
+      const dir=Rules.direction(game,s,node);
+      const owner='<>-'.includes(dir)?line.i:node.other;
+      if(dir==='+'){
+        if(flight && !flight.block && (flight.line.i===line.i||flight.line.i===node.other)){
+          const axis=flight.line.horizontal?0:1;
+          if((flight.pos[axis]-[x,y][axis])*(flight.end?-1:1)>0)continue;
+        }
+        bridge(x,y,nr,colors[line.i]);
+        continue;
+      }
       const passed=flight?.nodes.some((n,i)=>i<flight.passed && n.x===node.x && n.y===node.y);
       if(passed) {
         const t=flight.rebound;
         if(!t) continue;
         c.save();
         c.globalAlpha=clamp(t*2);
-        gem(x,y,nr*(1-.45*(1-t)**2 + .2*Math.sin(Math.PI*t)),colors[owner],node.dir);
+        arrowGem(x,y,nr,colors[owner],dir,node.flip,time,1-.45*(1-t)**2+.2*Math.sin(Math.PI*t));
         c.restore();
         continue;
       }
       const collision=flight?.impact && flight.block.x===node.x && flight.block.y===node.y;
       if(first && line.i===0) halo(x,y,29+5*pulse,'#fffddb');
       if(collision) circle(x,y,nr+6,'#ff3822');
-      gem(x,y,nr+(collision?2:0),colors[owner],node.dir);
+      arrowGem(x,y,nr+(collision?2:0),colors[owner],dir,node.flip,time);
     }
   }
   for(const t of game.starts) {
@@ -609,7 +946,12 @@ function drawBoard(time) {
     }
     const pressed=t.move===selected?.move;
     if(focus===i) halo(x,y,33,'#fffcec');
-    gem(x,y,radius*(pressed ? .88 : 1),colors[i]);
+    const locked=Rules.locked(game,s,i), key=game.lock?.key===i;
+    const flash=time-lockFlash<480;
+    if(flash && key)halo(x,y,2*radius,'#fff277');
+    const px=x+(locked && flash ? 3*Math.sin(time/22) : 0);
+    gem(px,y,radius*(pressed ? .88 : 1),colors[i]);
+    if(locked || key)lockIcon(px,y,radius,key);
   }
   if(selected && time-press.time>180) {
     const [a,b]=[ends[focus][selected.end],ends[focus][1-selected.end]];
@@ -617,7 +959,13 @@ function drawBoard(time) {
     halo(mix(a[0],b[0],u),mix(a[1],b[1],u),12,'#ffffff');
   }
   if(flight?.pos) {
-    const {line,pos,end,impact}=flight;
+    const {line,end,impact}=flight;
+    const pos=flight.pos.slice();
+    if(line.horizontal)for(const node of line.nodes) {
+      if(node.dir!=='+' || !Rules.active(s,node.other))continue;
+      const dx=(pos[0]-board.xs[node.x])/nr;
+      if(Math.abs(dx)<1)pos[1]-=.8*nr*(1-dx*dx);
+    }
     const a=ends[line.i][end],b=ends[line.i][1-end];
     const p=colors[line.i];
     const dx=Math.sign(b[0]-a[0]),dy=Math.sign(b[1]-a[1]);
@@ -638,7 +986,14 @@ function frame(time) {
     // Владелец 2026-12-17: «при фейле не начинай уровень сначала, а продолжай, но снимай жизнь» —
     // когда сердца кончились, поле остаётся как есть, сердца возвращаются.
     if(result.kind==='win') go(level%levels.length+1);
-    else { state={...state, hearts:3}; result=null; idleSince=time; Sfx.play('success'); }
+    else {
+      if(result.kind==='stuck'){
+        state={...state,mask:checkpoint};
+        nudge=true;
+        flipTime=time;
+      } else state={...state, hearts:3};
+      result=null; idleSince=time; Sfx.play('success');
+    }
   }
   advance(time);
   c.clearRect(0,0,W,H);
@@ -648,25 +1003,193 @@ function frame(time) {
   cloud(-23-wind,H-136,.72); cloud(W+6-wind,H-93,-.7);
   cloud(17+wind,H+7,.68);
   const win=result?.kind==='win' && result.show ? clamp((time-result.show)/220) : 0;
-  drawKite(time,win);
+  if(board.small) drawKite(time,win);
+  else drawShape(time,win);
   c.fillStyle=gradient(c.createLinearGradient(0,0,0,bar),['#45bdff','#1c9dea']);
   c.fillRect(0,0,W,bar);
   path([[0,bar],[W,bar]],'#d0f7ff99',2);
-  label('Уровень '+level, W<355 ? 59 : 73,bar/2, W<355 ? 17 : 23);
+  const hx=W<355?56:70;
+  label(levels[level-1].name,hx,bar/2-10,W<355?16:20);
+  label('Уровень '+level+' / '+levels.length,hx,bar/2+12,W<355?12:14);
+  const step=W/levels.length;
+  for(let i=0;i<levels.length;i++){
+    c.fillStyle=i<level-1 || (i===level-1 && win) ? '#ffdc34' : i===level-1 ? white : '#218bcc';
+    c.fillRect(i*step+1,bar-2,step-2,3);
+  }
   const hearts=flight ? (flight.impact ? flight.after : flight.before).hearts : state.hearts;
   for(let i=0;i<3;i++) heart(heartX(i),bar/2,i<hearts,Math.min(1.06,W/350));
   drawBoard(time);
   sparks(time);
-  if(result?.show && result.kind==='lose') {
+  if(result?.show && result.kind!=='win') {
     const mid=board.top+board.height/2;
     c.fillStyle='#164f81ee'; c.beginPath(); c.roundRect(W/2-120,mid-27,240,54,27); c.fill();
-    label('Сердца вернулись',W/2,mid,22);
+    label(result.kind==='stuck'?'Тупик · Возврат':'Сердца вернулись',W/2,mid,22);
   }
   hintBand.style.visibility = result ? 'hidden' : 'visible';
   requestAnimationFrame(frame);
 }
-go(1);
+let resume=1;
+try {resume=Number(localStorage.getItem('arrowKite.v4'));}catch{}
+go(Number.isInteger(resume) && levels[resume-1] ? resume : 1);
 requestAnimationFrame(frame);
+
+// Fields are drawn as enamel silhouettes. Shape details emerge as lines clear.
+const silhouettes=[
+  null,
+  [0,'M50 17 C29 -14 0 4 2 31 Q3 57 50 98 Q97 57 98 31 C100 4 71 -14 50 17Z'],
+  [5,'M5 41 L50 2 L72 20 V10 H84 V31 L98 42 H92 V97 H8 V42 H2Z'],
+  [6,'M50 2 L87 20 L98 48 L81 72 L50 98 L19 72 L2 48 L13 20Z'],
+  [7,'M50 2 L79 32 L68 30 L91 57 L77 55 L99 88 H58 V98 H42 V88 H1 L23 55 L9 57 L32 30 L21 32Z'],
+  [5,'M50 2 Q77 5 85 30 L99 23 L94 51 L85 47 Q75 69 60 76 Q90 81 90 98 L50 89 L10 98 Q10 81 40 76 Q25 69 15 47 L6 51 L1 23 L15 30 Q23 5 50 2Z'],
+  [3,'M50 1 Q73 10 98 11 L95 55 Q94 83 50 99 Q6 83 5 55 L2 11 Q27 10 50 1Z'],
+  [1,'M21 37 V24 C21 -5 79 -5 79 24 V37 H91 Q98 37 98 44 V91 Q98 98 90 98 H10 Q2 98 2 91 V44 Q2 37 9 37Z M33 37 H67 V24 C67 10 33 10 33 24Z'],
+  [5,'M5 3 L33 16 Q50 12 67 16 L95 3 L92 38 Q113 85 50 97 Q-13 85 8 38Z'],
+  [0,'M50 2 Q80 14 78 61 L98 77 V92 L75 85 L61 87 L50 99 L39 87 L25 85 L2 92 V77 L22 61 Q20 14 50 2Z'],
+  [1,'M2 15 L26 38 L50 2 L74 38 L98 15 L88 94 Q50 100 12 94Z'],
+  [10,'M41 39 Q-3 -8 3 27 L5 64 Q5 78 34 63 L14 98 L37 88 L50 65 L63 88 L86 98 L66 63 Q95 78 95 64 L97 27 Q103 -8 59 39Z'],
+  [1,'M50 2 L65 33 L99 38 L74 62 L81 96 L50 80 L19 96 L26 62 L1 38 L35 33Z'],
+  [3,'M15 74 Q-9 44 13 24 Q29 8 60 18 Q99 20 97 54 C97 87 53 86 37 77 Q25 96 3 93 L11 80 L1 68Z'],
+  [8,'M7 2 L25 12 Q50 7 75 12 L93 2 L90 24 Q105 63 86 75 Q65 99 50 95 Q35 99 14 75 Q-5 63 10 24Z'],
+  [2,'M50 44 C16 -23 -18 14 15 55 C-11 84 20 114 50 71 C80 114 111 84 85 55 C118 14 84 -23 50 44Z'],
+  [9,'M4 4 H23 V16 H40 V4 H60 V16 H77 V4 H96 V28 L86 33 V78 L98 88 V98 H2 V88 L14 78 V33 L4 28Z'],
+  [6,'M14 53 C-4 4 72 -10 85 34 Q94 27 98 31 Q102 37 87 48 C100 93 35 109 17 69 Q-12 81 14 53Z'],
+  [9,'M12 13 H88 Q94 13 94 21 V49 H98 V77 H85 V89 H75 V98 H55 V88 H45 V98 H25 V89 H15 V77 H2 V49 H6 V21 Q6 13 12 13Z'],
+  [1,'M15 3 H85 V13 H98 Q98 52 76 52 Q72 68 57 69 V84 L78 91 V98 H22 V91 L43 84 V69 Q28 68 24 52 Q2 52 2 13 H15Z M15 20 H9 Q10 38 21 45Z M85 20 L79 45 Q90 38 91 20Z']
+].map(entry=>entry && [palette[entry[0]],new Path2D(entry[1])]);
+
+function drawShape(time,win){
+  const [p,outline]=silhouettes[level-1];
+  const {width,height,top}=board;
+  const remaining=(state.mask>>>0).toString(2).replaceAll('0','').length;
+  const clear=1-remaining/game.lines.length;
+  c.save();
+  if(win){
+    c.save();
+    c.translate(W/2,top+height/2);c.rotate(time/2600);
+    c.globalAlpha=.3*win;
+    for(let i=0;i<16;i++){
+      c.rotate(Math.PI/8);
+      path([[0,0],[height,-height*.065],[height,height*.065]],null,0,white);
+    }
+    c.restore();
+  }
+  c.translate(W/2,top+height/2);
+  const bounce=1+.035*Math.sin(win*Math.PI);
+  c.scale(width/100*bounce,height/100*bounce);
+  c.translate(-50,-50);
+  const stroke=(color,w)=>{c.strokeStyle=color;c.lineWidth=w;c.stroke(outline);};
+  c.save();c.translate(0,.8);stroke('#08619572',2.3);c.restore();
+  stroke('#ffffff',2.3);
+  c.fillStyle='#ffffff77';c.fill(outline,'evenodd');
+  c.fillStyle=gradient(c.createLinearGradient(12,0,88,100),[p[0],p[1],p[2]]);
+  c.globalAlpha=.32+.31*clear+.37*win;
+  c.fill(outline,'evenodd');c.globalAlpha=1;
+  stroke(p[2],1.36);stroke(p[0],.78);
+  c.setLineDash([.5,2.8]);stroke(white,.74);c.setLineDash([]);
+  const detail=(points,col=white,w=1)=>path(points,col,w);
+  function eye(x,y){
+    circle(x,y,4.1,white);circle(x,y,2.9,'#0b4874');circle(x-1,y-1,1.15,white);
+  }
+  function face(y){
+    eye(34,y);eye(66,y);
+    detail([[45,y+6],[48,y+8],[52,y+8],[55,y+6]],'#0e5386',1.6);
+  }
+  function star(x,y,r){
+    const points=Array.from({length:10},(_,i)=>{
+      const a=tau*i/10-Math.PI/2, l=i%2?.48*r:r;
+      return [x+l*Math.cos(a),y+l*Math.sin(a)];
+    });
+    path(points,'#dc941e',1,'#fff588');
+  }
+  c.globalAlpha=.23+.77*clear;
+  switch(level){
+    case 2: face(39);detail([[11,24],[15,17],[22,14]],white,3);break;
+    case 3:
+      path([[39,96],[39,66],[61,66],[61,96]],white,1,'#bb622e');
+      circle(56,80,1.7,white);
+      for(const x of [23,77]){c.fillStyle='#fff597';c.fillRect(x-7,50,14,14);detail([[x,50],[x,64]]);detail([[x-7,57],[x+7,57]]);}
+      circle(50,28,6,white);circle(50,28,4,'#328fd8');break;
+    case 4: detail([[13,20],[35,34],[2,48],[35,60],[50,98],[65,60],[98,48],[65,34],[87,20]]);
+      detail([[50,2],[35,34],[35,60],[65,60],[65,34],[35,34],[50,2],[65,34]]);break;
+    case 5:
+      for(const y of [36,56,78])for(let i=-1;i<=1;i++)circle(50+i*y*.33,y-Math.abs(i)*6,3,palette[(i+1+y)%6][1]);
+      star(50,10,10);break;
+    case 6: face(28);for(let i=0;i<3;i++)detail([[29,44+i*8],[50,52+i*8],[71,44+i*8]]);break;
+    case 7: star(50,47,32);break;
+    case 8: circle(50,59,10,'#915323');path([[46,61],[54,61],[57,80],[43,80]],null,0,'#915323');break;
+    case 9:
+      face(49);path([[45,58],[55,58],[50,63]],null,0,'#b14c24');
+      for(const x of [-1,1])for(let i=-1;i<=1;i++)detail([[50+x*19,62+i*3],[50+x*45,62+i*6]],'#fff',1.6);
+      break;
+    case 10:
+      circle(50,38,18,white);circle(50,38,15,'#138fe5');circle(45,34,5,'#a9edff');
+      for(const y of [64,71])detail([[32,y],[68,y]],white,3);
+      path([[40,86],[50,100],[60,86]],null,0,'#ffd526');break;
+    case 11:
+      for(const x of [24,50,76])circle(x,67,x===50?9:6,palette[x===50?0:3][1]);
+      detail([[17,84],[83,84]],white,2);break;
+    case 12: circle(50,51,14,white);circle(50,51,12,p[2]);star(50,51,9);break;
+    case 13: face(49);break;
+    case 14: eye(75,42);detail([[63,62],[72,65],[87,61]],'#0d477a',1.5);
+      detail([[47,18],[45,8],[35,4],[30,8]],white,2);detail([[47,18],[55,7],[61,9]],white,2);break;
+    case 15:
+      for(const x of [32,68]){circle(x,39,17,'#ffeba1');eye(x,39);}
+      path([[42,52],[50,61],[58,52]],null,0,'#ffb10a');break;
+    case 16:
+      detail([[40,19],[50,36],[60,19]],'#145d8c',1.7);detail([[50,34],[50,75]],'#12668c',6);
+      for(const x of [24,76])for(const y of [32,72]){circle(x,y,10,white);circle(x,y,7,'#ffbf12');}break;
+    case 17:
+      for(const x of [33,67])detail([[x,39],[x,52]],'#133f69',7);
+      detail([[50,90],[50,76]],'#133f69',16);break;
+    case 18: detail([[8,70],[29,66],[75,47],[97,32]],'#ffed7d',6);star(25,34,6);break;
+    case 19:
+      detail([[50,14],[50,6]],'#125588',2);circle(50,5,3,'#ff572f');
+      face(32);detail([[29,62],[71,62]],white,12);detail([[32,62],[54,62]],'#50d774',6);break;
+    case 20: star(50,34,24);detail([[31,94],[69,94]],'#fff5a9',2);break;
+  }
+  c.restore();
+}
+
+function arrowGem(x,y,r,p,dir,flip,time,scale=1){
+  if(!flip){gem(x,y,r*scale,p,dir);return;}
+  c.save(); c.translate(x,y); c.scale(scale,scale);
+  circle(0,0,r+4,'#874513');
+  circle(0,0,r+3,'#ffda1a');
+  const t=clamp((time-flipTime)/235);
+  c.rotate(Math.PI*(1-t)**2);
+  gem(0,0,r-1,p,dir);
+  for(const sign of [-1,1]){
+    c.save();c.scale(sign,sign);
+    c.rotate(.36);
+    path([[-4,-r-7],[4,-r-2],[-4,-r+2],[-4,-r-7]],'#804306',1.5,'#ffe629');
+    c.restore();
+  }
+  c.restore();
+}
+function lockIcon(x,y,r,key) {
+  c.save();c.translate(x,y);c.scale(r/20,r/20);
+  if(key){
+    c.rotate(-.72);
+    for(const [color,w] of [['#914108',7],['#fff271',4]]){
+      path([[-2,0],[12,0],[12,5],[12,0],[7,0],[7,4]],color,w);
+      c.beginPath();c.arc(-7,0,5,0,tau);c.strokeStyle=color;c.lineWidth=w;c.stroke();
+    }
+  }else{
+    c.beginPath();c.arc(0,-3,7,Math.PI,2*Math.PI);c.strokeStyle='#214771';c.lineWidth=7;c.stroke();
+    c.lineWidth=3;c.strokeStyle=white;c.stroke();
+    c.beginPath();c.roundRect(-10,-4,20,15,3);c.fillStyle='#ffe74d';c.fill();c.lineWidth=2;c.strokeStyle='#865020';c.stroke();
+    circle(0,2,2.7,'#5b401d');path([[0,2],[0,7]],'#5b401d',2);
+  }
+  c.restore();
+}
+function bridge(x,y,r,p){
+  c.save();c.translate(x,y);c.scale(r/13,r/13);
+  for(const [col,w] of [['#f7ffff',16],[p[3],12],[p[1],9],[p[0],4]]){
+    c.beginPath();c.moveTo(-13,0);c.bezierCurveTo(-9,-14,9,-14,13,0);
+    c.lineWidth=w;c.strokeStyle=col;c.stroke();
+  }
+  c.restore();
+}
 
 </script>
 </body>
