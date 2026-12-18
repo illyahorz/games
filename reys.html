@@ -52,7 +52,7 @@
 </style></head><body>
 <div id="app">
   <canvas id="base"></canvas><canvas id="toys"></canvas>
-  <canvas id="board" aria-label="Игровое поле: друзья за руки, сверху автобусы и скамейки, снизу очередь у турникета"></canvas>
+  <canvas id="board" aria-label="Игровое поле: друзья за руки, сверху автобусы и скамейки"></canvas>
   <header id="bar">
   <div id="level">Уровень<b id="number"></b></div>
   <button class="sfx" id="undo" type="button" aria-label="Отменить ход" disabled>
@@ -181,21 +181,17 @@
 (function () {
   const directions = (w,i) => [i-w, i%w ? i-1 : null, i%w===w-1 ? null : i+1, i+w];
   const edge=(a,b)=>a<b?a+':'+b:b+':'+a;
-  const open=(g,m,col)=>!g.gates || g.gates[col]==='.' || g.gates[col]===g.pieces[m].color;
+  const colorBit=c=>1<<'RYGB'.indexOf(c);
+  const tied=(g,s,m)=>!!g.pieces[m].rope && !(s.released & colorBit(g.pieces[m].color));
+  const gateAt=(g,s,col)=>g.cycles?.[col]?.[s.tick] ?? g.gates?.[col] ?? '.';
+  const open=(g,m,col,s=initial(g))=>['.',g.pieces[m].color].includes(gateAt(g,s,col));
   function validate(level) {
     const {w,h,pieces,buses}=level, occupied=new Set(), errors=[];
     const portions=Object.values(pieces).map(p=>p.color.repeat(p.cells.length)).join('');
     const sorted=s=>[...s].sort().join('');
     if(sorted(portions)!==sorted(buses.join(''))) errors.push('Места в автобусах');
-    const {line=[],track=[]}=level;
-    if(line.length && (new Set(line).size!==line.length||line.some(m=>!pieces[m])||
-       track[0]<(h-1)*w||new Set(track).size!==track.length||
-       track.length!==Math.max(...line.map(m=>pieces[m].cells.length))))errors.push('Вход');
     for(const [m,p] of Object.entries(pieces)) {
-      if(line.includes(m)){
-        if(p.cells.some((v,i)=>v!==track[i]))errors.push('Очередь '+m);
-        continue;
-      }
+      if(p.rope && !Object.values(pieces).some(q=>q.color===p.color&&!q.rope))errors.push('Нет пары '+m);
       if(p.cells.length<2 || p.cells.length>5) errors.push('Длина '+m);
       p.cells.forEach((v,i)=>{
         if(!Number.isInteger(v)||v<0||v>=w*h||occupied.has(v)||
@@ -203,12 +199,18 @@
         occupied.add(v);
       });
     }
-    track.forEach((v,i)=>{
-      if(!Number.isInteger(v)||v<0||v>=w*h||occupied.has(v)||
-        i&&!directions(w,v).includes(track[i-1])) errors.push('Дорожка '+v);
-    });
-    if(line.some(m=>!pieces[m]||pieces[m].cells.length<2||pieces[m].cells.length>5))errors.push('Размер очереди');
-    if(level.gates!=null && (level.gates.length!==w || !/^[.RYGB#]+$/.test(level.gates))) errors.push('Ворота');
+    if(level.gates!=null && (level.gates.length!==w || !/^[.RYGB#-]+$/.test(level.gates))) errors.push('Ворота');
+    if(level.walk){
+      if(new Set(level.walk).size!==level.walk.length || level.walk.some(i=>!Number.isInteger(i)||i<0||i>=w*h) ||
+        [...occupied].some(i=>!level.walk.includes(i)) ||
+        [...level.gates].some((c,i)=>(c!=='-')!==level.walk.includes(i)))errors.push('Дорожки');
+    }
+    if(level.cycles){
+      for(const [i,list] of Object.entries(level.cycles)){
+        if(list.length!==level.period||list[0]!==level.gates[i]||!/^[RYGB]+$/.test(list)||
+          [...list].some((c,j)=>c===list[(j+1)%list.length]))errors.push('Цикл');
+      }
+    }
     const seen=new Set(),links=new Set();
     for(const {cells} of Object.values(pieces)) for(let i=1;i<cells.length;i++) links.add(edge(cells[i-1],cells[i]));
     for(const [,,color] of level.inner||[]) if(!['R','B','Y','G'].includes(color)) errors.push('Цвет арки');
@@ -225,7 +227,7 @@
     const {pieces,w,h}=level, moves=Object.keys(pieces), bit={}, owner=Array(w*h).fill(null);
     moves.forEach((m,i)=>{
       bit[m]=1<<i;
-      if(!level.line?.includes(m))for(const v of pieces[m].cells) owner[v]=m;
+      for(const v of pieces[m].cells) owner[v]=m;
     });
     // One bit per direction, symmetric across the edge.
     const fences=new Uint8Array(w*h);
@@ -246,21 +248,11 @@
       for(const v of pieces[m].cells) for(const i of directions(w,v))
         if(owner[i] && owner[i]!==m) near[m]|=bit[owner[i]];
     }
-    return {...level, moves,bit,owner,near,fences,passages,cache:new Map()};
+    return {...level, paths:level.walk?new Set(level.walk):null, moves,bit,owner,near,fences,passages,cache:new Map()};
   }
-  const initial=g=>({mask:(1<<g.moves.length)-1, bus:0, free:g.buses[0].length, pool:[],...(g.doors?.length?{phase:0}:{})});
-  // The line includes the group already inside. Only its first remaining
-  // entry occupies the track, so undo and rescue need no extra queue state.
-  const line=(g,s)=>(g.line||[]).filter(m=>s.mask & g.bit[m]);
-  const present=(g,s,m)=>!!(s.mask & g.bit[m]) &&
-    (!g.line?.includes(m)||line(g,s)[0]===m);
-  function owners(g,s){
-    const first=line(g,s)[0];
-    if(!first)return g.owner;
-    const map=g.owner.slice();
-    for(const i of g.pieces[first].cells)map[i]=first;
-    return map;
-  }
+  const initial=g=>({mask:(1<<g.moves.length)-1, bus:0, free:g.buses[0].length, pool:[],...(g.doors?.length?{phase:0}:{}),
+    ...(g.cycles?{tick:0,released:0}:{})});
+  const present=(g,s,m)=>!!(s.mask & g.bit[m]);
   const asleep=(g,s,m)=>!!g.pieces[m].sleep && !(g.near[m]&~s.mask);
   const capacity=(g,s)=>g.slots + (g.bonus && !present(g,s,g.bonus) ? 1 : 0);
 
@@ -269,8 +261,9 @@
     const pass=g.passages[v*4+d];
     return pass && pass[2]!==s.phase && pass[2]!==g.pieces[m].color;
   }
-  function ray(g,s,m,tail,ignoreLeader=false) {
-    const {w,h}=g, owner=owners(g,s), start=cells(g,s,m).at(tail?-1:0);
+  function search(g,s,m,tail,ignoreLeader=false) {
+    const {w,h,owner}=g, start=cells(g,s,m).at(tail?-1:0);
+    if(tied(g,s,m))return {ok:false,tail,path:[start],rope:true,impact:{dir:0,rope:m}};
     if(asleep(g,s,m)||(!ignoreLeader&&!tail&&g.pieces[m].leader))return {ok:false,tail,path:[start],sleep:true};
     const prev=[], queue=[start];
     prev[start]=-1;
@@ -283,22 +276,22 @@
     let best,rank=Infinity;
     for(let j=0;j<queue.length;j++) {
       const v=queue[j], row=Math.floor(v/w);
-      if(!row && open(g,m,v)) return route(v,true);
+      if(!row && open(g,m,v,s)) return route(v,true);
       const next=directions(w,v);
       for(let d=0;d<4;d++) {
         const i=next[d];
-        const wall=g.fences && (g.fences[v] & (1<<d));
+        const wall=(g.fences[v] & (1<<d)) || (g.paths && i!==null && i>=0 && i<w*h && !g.paths.has(i));
         const pass=g.passages[v*4+d];
         const closed=shut(g,s,m,v,d);
         const gate=i!==null && i<0;
-        if(gate || wall || closed || i===null || i>=w*h || present(g,s,owner[i])) {
+        if(gate || wall || closed || i===null || i>=w*h || (present(g,s,owner[i]) && (owner[i]===m || !g.overpass?.includes(i)))) {
           const score=row*10+(owner[i]===m?1000:0)+(d===0?0:d===3?2:1);
           if(score<rank) {
             rank=score;
             const impact={dir:d,hit:wall||closed?null:owner[i]||null};
             if(wall || closed) impact.wall=[v,i];
             if(closed) impact[typeof pass[2]==='number'?'door':'inner']=pass[2];
-            if(gate) impact.gate=g.gates[v];
+            if(gate)impact.gate=gateAt(g,s,v);
             best=route(v,false,impact);
           }
         } else if(prev[i]===undefined) {
@@ -310,8 +303,8 @@
   }
   function ends(g,s,m) {
     if(!present(g,s,m))return [];
-    const key=(s.mask*2+(s.phase||0))*32+Math.log2(g.bit[m]);
-    if(!g.cache.has(key))g.cache.set(key,[ray(g,s,m,false),ray(g,s,m,true)]);
+    const key=[s.mask,s.phase,s.tick,s.released,m].join('/');
+    if(!g.cache.has(key))g.cache.set(key,[search(g,s,m,false),search(g,s,m,true)]);
     return g.cache.get(key);
   }
   function plan(g,s,m,preferTail) {
@@ -333,7 +326,7 @@
     return outcome(g,s) || (available(g,s).length ? 'play':'loss');
   }
   const legal=(g,s)=>status(g,s)==='play'?available(g,s):[];
-  const key=(g,s)=>[s.mask,s.phase||0,s.bus,s.free,s.pool.map(p=>p.move+p.n).join(''),+!!s.missed].join('/');
+  const key=(g,s)=>[s.mask,s.phase||0,s.tick,s.released,s.bus,s.free,s.pool.map(p=>p.move+p.n).join(''),+!!s.missed].join('/');
   const baggage=(g,{move,n})=>!!g.pieces[move].bag && n===g.pieces[move].cells.length;
   const used=(g,pool)=>pool.reduce((sum,p)=>sum+(baggage(g,p)?2:1),0);
   function depart(g,s,m) {
@@ -354,10 +347,16 @@
       // passenger. Even an express remainder can wait after partial boarding.
       if(index>=0) t.pool.splice(index,1);
       if(left) t.pool.splice(index<0?t.pool.length:index,0,{move,n:left});
+      // One click of the dial per batch that really takes seats, including
+      // a split or automatic bench transfer. Walking to a bench is silent.
+      if(count && g.cycles){
+        t.released|=colorBit(car[0]);
+        t.tick=(t.tick+1)%g.period;
+      }
       t.free-=count;
       const closed=t.free===0;
       if(closed) t.free=g.buses[++t.bus]?.length||0;
-      events.push({move,from,b:count?0:-1,id,seat,n,count,left,slot,closed,next:t.bus,pool:t.pool.slice()});
+      events.push({...(g.cycles?{tick:t.tick,released:t.released}:{}),move,from,b:count?0:-1,id,seat,n,count,left,slot,closed,next:t.bus,pool:t.pool.slice()});
       return count;
     }
     const boarded=board(m,g.pieces[m].cells.length,-1);
@@ -375,8 +374,7 @@
     // The route belongs to s. Advance one phase per departing chain, not
     // per passenger, automatic transfer or wagon.
     if(g.doors?.length) t.phase^=1;
-    const arrival=g.line?.includes(m)&&line(g,t)[0];
-    return {state:t,events,...(arrival?{arrival}:{})};
+    return {state:t,events};
   }
   const apply=(g,s,m)=>depart(g,s,m).state;
   function crosses(route,[a,b]){
@@ -386,14 +384,15 @@
   function mechanicsOf(g,s,m) {
     const p=g.pieces[m], tags=['walk'];
     const r=plan(g,s,m);
-    if(g.line?.includes(m)&&line(g,s).length>1)tags.push('arrival');
+    if(g.paths)tags.push('walkway');
+    if(p.rope)tags.push('rope');
     if(g.inner?.some(entry=>crosses(r,entry))) tags.push('inner');
     if(g.doors?.some(entry=>crosses(r,entry))) tags.push('door');
     if(g.walls?.length && r.ok && ends(g,s,m).some(e=>e.impact?.wall && !g.passages[e.path.at(-1)*4]))tags.push('wall');
-    if(g.gates && r.ok && g.gates[r.path.at(-2)]===p.color) tags.push('gate');
+    if(g.gates && r.ok && gateAt(g,s,r.path.at(-2))===p.color) tags.push('gate');
     if(g.moves.some(k=>asleep(g,s,k) && (g.near[k]&g.bit[m]))) tags.push('wake');
     if(p.leader){
-      const head=ray(g,s,m,false,true);
+      const head=search(g,s,m,false,true);
       if(head.ok && head.path.length<=r.path.length)tags.push('leader');
     }
     if(m===g.bonus) tags.push('bonus');
@@ -420,7 +419,7 @@
     const rewound=!overflow||status(game,state)==='loss';
     return {game,state:rewound?before:state,rewound};
   }
-  const rules={line,owners,canFinish,rescue,cells,ends,outcome,boardGroup,directions,shut,open,crosses,baggage,used,validate,compile,initial,legal,status,key,apply,mechanicsOf,present,asleep,capacity,plan,depart};
+  const rules={gateAt,tied,canFinish,rescue,cells,ends,outcome,boardGroup,directions,shut,open,crosses,baggage,used,validate,compile,initial,legal,status,key,apply,mechanicsOf,present,asleep,capacity,plan,depart};
   if(typeof module!=='undefined') module.exports=rules;
   else window.Rules=rules;
 })();
@@ -764,7 +763,9 @@ function toyScene(canvas) {
 </script>
 <script>
 'use strict';
-const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"slots":2,"gates":"...#","walls":[[3,2]],"track":[13,9,5,1,2],"line":["B","C","D"],"pieces":{"B":{"color":"Y","cells":[13,9,5,1]},"C":{"color":"R","cells":[13,9,5,1]},"D":{"color":"Y","cells":[13,9,5,1,2]},"A":{"color":"G","cells":[14,15,11,7]}},"buses":["YY","RRRR","YYYYYYY","GGGG"],"hint":"B"},{"name":"Дружный рейс 2","seed":2000220,"w":5,"h":5,"slots":2,"gates":"#....","walls":[[0,1],[5,6],[10,11]],"track":[21,16,11,6,1],"line":["D","E","F","G"],"pieces":{"D":{"color":"B","cells":[21,16,11,6]},"E":{"color":"Y","cells":[21,16,11,6,1]},"F":{"color":"B","cells":[21,16,11]},"G":{"color":"Y","cells":[21,16,11,6,1]},"A":{"color":"G","cells":[20,15,10]},"B":{"color":"G","cells":[22,17,18,19]},"C":{"color":"B","cells":[2,3,4,9]}},"buses":["BBBB","YYYY","BBBBBBB","YYYYYY","GGGGGGG"]},{"name":"Дружный рейс 3","seed":3005719,"w":5,"h":5,"slots":2,"gates":"....#","walls":[[4,3]],"track":[22,17,12,7,2],"line":["D","E","F","G"],"pieces":{"D":{"color":"G","cells":[22,17]},"E":{"color":"G","cells":[22,17,12,7,2]},"F":{"color":"Y","cells":[22,17,12,7]},"G":{"color":"R","cells":[22,17,12,7,2]},"A":{"color":"G","cells":[19,14,9,4]},"B":{"color":"Y","cells":[20,15,10,5]},"C":{"color":"R","cells":[3,8,13,18]}},"buses":["GGGGG","RRRR","YYYYYYYY","GGGGGG","RRRRR"]},{"name":"Дружный рейс 4","seed":4120295,"w":5,"h":5,"slots":2,"gates":"#...Y","walls":[[0,1],[4,3]],"track":[21,16,11,6],"line":["D","E","F","G"],"pieces":{"D":{"color":"Y","cells":[21,16,11,6]},"E":{"color":"Y","cells":[21,16,11]},"F":{"color":"R","cells":[21,16,11,6]},"G":{"color":"R","cells":[21,16,11,6]},"A":{"color":"Y","cells":[24,19,14,9]},"B":{"color":"B","cells":[1,2,3,8]},"C":{"color":"B","cells":[20,15,10,5]}},"buses":["BBBBBBBB","YYYYY","RRRRRRRR","YYYYYY"]},{"name":"Дружный рейс 5","seed":4045932,"w":5,"h":5,"slots":2,"gates":"#...G","walls":[[0,1],[5,6],[4,3],[9,8],[14,13]],"track":[22,17,12,7],"line":["D","E","F","G"],"pieces":{"D":{"color":"G","cells":[22,17]},"E":{"color":"B","cells":[22,17,12]},"F":{"color":"Y","cells":[22,17,12,7]},"G":{"color":"Y","cells":[22,17,12,7]},"A":{"color":"G","cells":[15,10,5,0]},"B":{"color":"B","cells":[6,1,2,3]},"C":{"color":"G","cells":[4,9,14,19,24]}},"buses":["BBBBBBB","GGGGG","YYYYYYYY","GGGGGG"]},{"name":"Дружный рейс 6","seed":6086080,"w":5,"h":5,"slots":2,"gates":"#..B.","walls":[[0,1],[5,6],[4,3],[9,8],[3,2],[8,7]],"track":[23,18,13,8,3],"line":["D","E","F","G"],"pieces":{"D":{"color":"B","cells":[23,18]},"E":{"color":"B","cells":[23,18,13]},"F":{"color":"R","cells":[23,18,13]},"G":{"color":"R","cells":[23,18,13,8,3]},"A":{"color":"G","cells":[4,9,14,19,24]},"B":{"color":"G","cells":[22,17,16,11]},"C":{"color":"B","cells":[7,2,1,6]}},"buses":["GGGG","BBBBB","RRRRRRRR","BBBB","GGGGG"]},{"name":"Дружный рейс 7","seed":7534702,"w":6,"h":5,"slots":2,"gates":"..G..#","walls":[[5,4],[11,10],[17,16],[0,1],[2,1],[2,3],[8,7],[8,9]],"track":[26,20,14,8,2],"line":["E","F","G","H","I"],"pieces":{"E":{"color":"R","cells":[26,20]},"F":{"color":"G","cells":[26,20,14]},"G":{"color":"G","cells":[26,20,14,8,2]},"H":{"color":"G","cells":[26,20,14,8,2]},"I":{"color":"Y","cells":[26,20,14,8,2]},"A":{"color":"B","cells":[1,7,6,12]},"B":{"color":"Y","cells":[16,22,28,29]},"C":{"color":"B","cells":[11,17]},"D":{"color":"R","cells":[4,3,9]}},"buses":["RRRRR","GGGGGG","BBBBBB","YYYY","GGGGGGG","YYYYY"]},{"name":"Дружный рейс 8","seed":7685538,"w":6,"h":5,"slots":2,"gates":"..R..#","walls":[[5,4],[11,10],[0,1],[6,7],[2,1],[2,3],[8,7],[8,9]],"track":[26,20,14,8,2],"line":["E","F","G","H","I"],"pieces":{"E":{"color":"R","cells":[26,20]},"F":{"color":"R","cells":[26,20,14,8,2]},"G":{"color":"B","cells":[26,20,14,8,2]},"H":{"color":"G","cells":[26,20,14]},"I":{"color":"R","cells":[26,20,14]},"A":{"color":"Y","cells":[21,22,16,15]},"B":{"color":"B","cells":[29,23,17,11,5]},"C":{"color":"G","cells":[9,10,4,3]},"D":{"color":"Y","cells":[7,13,19,18]}},"buses":["BBBBB","YYYYYYYY","RRRRR","GGGGGGG","BBBBB","RRRRR"]},{"name":"Дружный рейс 9","seed":9017240,"w":6,"h":5,"slots":2,"gates":"#...Y.","walls":[[0,1],[6,7],[12,13],[5,4],[4,3]],"track":[28,22,16,10,4],"line":["E","F","G","H","I"],"pieces":{"E":{"color":"B","cells":[28,22,16]},"F":{"color":"Y","cells":[28,22,16,10,4]},"G":{"color":"Y","cells":[28,22,16,10,4]},"H":{"color":"Y","cells":[28,22,16,10]},"I":{"color":"G","cells":[28,22,16,10,4]},"A":{"color":"R","cells":[25,19,20,26,27]},"B":{"color":"B","cells":[13,7,1,2,3]},"C":{"color":"R","cells":[23,17,11]},"D":{"color":"G","cells":[0,6,12,18,24]}},"buses":["YYYYY","BBBBBBBB","YYY","RRRRRRRR","GGG","YYYYYY","GGGGGGG"],"doors":[[9,15,1]]},{"name":"Дружный рейс 10","seed":9513949,"w":6,"h":5,"slots":2,"gates":".R...#","walls":[[5,4],[11,10],[0,1],[6,7],[12,13],[1,2]],"track":[25,19,13,7,1],"line":["E","F","G","H","I"],"pieces":{"E":{"color":"R","cells":[25,19,13]},"F":{"color":"G","cells":[25,19,13,7,1]},"G":{"color":"Y","cells":[25,19,13]},"H":{"color":"B","cells":[25,19,13,7]},"I":{"color":"R","cells":[25,19,13,7]},"A":{"color":"R","cells":[27,28,22]},"B":{"color":"G","cells":[5,11,17,23]},"C":{"color":"Y","cells":[9,10,16,15]},"D":{"color":"B","cells":[2,3]}},"buses":["GGGGG","RRRRRR","BBBBBB","YYYYYYY","GGGG","RRRR"],"doors":[[18,24,0]]},{"name":"Дружный рейс 11","seed":9610914,"w":6,"h":5,"slots":2,"gates":"#.R...","walls":[[0,1],[6,7],[5,4],[11,10],[2,1],[2,3]],"track":[26,20,14,8,2],"line":["E","F","G","H","I"],"pieces":{"E":{"color":"B","cells":[26,20]},"F":{"color":"R","cells":[26,20,14,8,2]},"G":{"color":"G","cells":[26,20,14,8,2]},"H":{"color":"B","cells":[26,20,14,8]},"I":{"color":"Y","cells":[26,20,14]},"A":{"color":"R","cells":[28,22,16,17,23]},"B":{"color":"G","cells":[12,18,24]},"C":{"color":"Y","cells":[27,21,15,9,3]},"D":{"color":"R","cells":[6,0]}},"buses":["RRRRRRR","GGGGGGGG","RRRRR","BBBBBB","YYYYYYYY"],"doors":[[1,7,0]]},{"name":"Дружный рейс 12","seed":9711008,"w":6,"h":5,"slots":2,"gates":"#...G.","walls":[[0,1],[6,7],[5,4],[11,10],[17,16],[4,3]],"track":[28,22,16,10],"line":["E","F","G","H","I"],"pieces":{"E":{"color":"B","cells":[28,22]},"F":{"color":"B","cells":[28,22,16,10]},"G":{"color":"G","cells":[28,22,16]},"H":{"color":"G","cells":[28,22,16,10]},"I":{"color":"R","cells":[28,22,16,10]},"A":{"color":"Y","cells":[13,19,25,26]},"B":{"color":"R","cells":[8,2,3]},"C":{"color":"Y","cells":[5,11,17]},"D":{"color":"G","cells":[18,12,6,0]}},"buses":["YYYYYYY","GGGGGGG","BBBBBB","RRRRRRR","GGGG"],"doors":[[7,13,1]]}];
+const VARIANT=new URLSearchParams(location.search).get('v')==='B'?'B':'A';
+const LEVELS = ({"A":[{"variant":"A","name":"Дорожки 1","seed":1000322,"w":5,"h":6,"pieces":{"A":{"color":"Y","cells":[28,23,18]},"B":{"color":"R","cells":[15,20]},"C":{"color":"Y","cells":[8,9,4]},"D":{"color":"B","cells":[26,21]}},"walls":[],"walk":[0,4,5,8,9,10,13,15,16,17,18,20,21,23,26,28],"gates":".---.","buses":["YYY","BB","RR","YYY"],"slots":2,"hint":"C"},{"variant":"A","name":"Дорожки 2","seed":2000066,"w":6,"h":7,"pieces":{"A":{"color":"G","cells":[30,31,25]},"B":{"color":"R","cells":[28,34,40]},"C":{"color":"G","cells":[18,12]},"D":{"color":"Y","cells":[6,0]},"E":{"color":"Y","cells":[29,23,17,11]},"F":{"color":"R","cells":[20,26]}},"walls":[],"walk":[0,5,6,8,11,12,14,17,18,20,23,24,25,26,27,28,29,30,31,34,35,37,40],"gates":".----.","buses":["GG","YYYYYY","GGG","RRRRR"],"slots":2},{"variant":"A","name":"Дорожки 3","seed":2009726,"w":6,"h":7,"pieces":{"A":{"color":"Y","cells":[22,28,34]},"B":{"color":"R","cells":[13,7,1]},"C":{"color":"Y","cells":[19,25]},"D":{"color":"R","cells":[10,16]},"E":{"color":"G","cells":[37,31]},"F":{"color":"G","cells":[21,20]}},"walls":[],"walk":[1,4,7,10,13,16,19,20,21,22,25,28,31,34,37,40],"gates":"-.--.-","buses":["YY","RR","GGGG","YYY","RRR"],"slots":2},{"variant":"A","name":"Дорожки 4","seed":4001518,"w":6,"h":7,"pieces":{"A":{"color":"B","cells":[25,31,37]},"B":{"color":"R","cells":[5,11]},"C":{"color":"B","cells":[14,13]},"D":{"color":"R","cells":[15,16]},"E":{"color":"Y","cells":[40,34,28]},"F":{"color":"Y","cells":[0,6,7]}},"walls":[],"walk":[0,5,6,7,10,11,13,14,15,16,19,22,25,28,31,34,37,40],"gates":".----.","buses":["YYY","RRRR","BB","YYY","BBB"],"slots":1},{"variant":"A","name":"Дорожки 5","seed":4007192,"w":6,"h":7,"pieces":{"A":{"color":"B","cells":[34,28,22]},"B":{"color":"G","cells":[37,31]},"C":{"color":"G","cells":[16,10]},"D":{"color":"B","cells":[25,19]},"E":{"color":"Y","cells":[20,14]},"F":{"color":"Y","cells":[41,35]}},"walls":[],"walk":[1,4,7,10,13,14,16,19,20,21,22,25,28,31,34,35,37,41],"gates":"-.--Y-","buses":["BB","GGGG","BBB","YYYY"],"slots":2},{"variant":"A","name":"Дорожки 6","seed":6108957,"w":6,"h":7,"pieces":{"A":{"color":"R","cells":[27,21]},"B":{"color":"B","cells":[6,12,18,24]},"C":{"color":"Y","cells":[4,10,16,22]},"D":{"color":"Y","cells":[8,14,20]},"E":{"color":"R","cells":[36,30]},"F":{"color":"B","cells":[28,34,40]}},"walls":[],"walk":[0,4,6,8,10,12,14,16,18,20,21,22,24,25,26,27,28,30,34,36,40],"gates":"R---.-","buses":["YYYY","RRRR","BBBBBBB","YYY"],"slots":2},{"variant":"A","name":"Дорожки 7","seed":7099709,"w":7,"h":8,"pieces":{"A":{"color":"G","cells":[27,34,41]},"B":{"color":"R","cells":[1,8]},"C":{"color":"R","cells":[49,42]},"D":{"color":"B","cells":[39,46]},"E":{"color":"B","cells":[13,20]},"F":{"color":"Y","cells":[43,36]},"G":{"color":"G","cells":[32,25]},"H":{"color":"Y","cells":[15,16,17]}},"walls":[],"walk":[1,5,8,12,13,15,16,17,18,19,20,22,25,27,29,32,34,36,39,41,42,43,46,48,49,53,55],"gates":"-.---B-","buses":["RRRR","YYYYY","BBBB","GGGGG"],"slots":2},{"variant":"A","name":"Дорожки 8","seed":7080326,"w":7,"h":8,"pieces":{"A":{"color":"R","cells":[48,41]},"B":{"color":"G","cells":[25,18,19]},"C":{"color":"R","cells":[36,29,22]},"D":{"color":"G","cells":[16,15]},"E":{"color":"B","cells":[43,42]},"F":{"color":"B","cells":[27,26]},"G":{"color":"Y","cells":[6,13,20]},"H":{"color":"Y","cells":[32,39]}},"walls":[],"walk":[1,6,8,13,15,16,17,18,19,20,22,25,26,27,29,32,34,36,39,41,42,43,46,48,49,53,55],"gates":"-R----.","buses":["YYYYY","RRR","GGGGG","BBBB","RR"],"slots":2},{"variant":"A","name":"Дорожки 9","seed":7077558,"w":7,"h":8,"pieces":{"A":{"color":"G","cells":[1,8]},"B":{"color":"Y","cells":[40,33,26,19]},"C":{"color":"B","cells":[17,16]},"D":{"color":"B","cells":[43,42]},"E":{"color":"G","cells":[55,48,47]},"F":{"color":"R","cells":[36,29]},"G":{"color":"Y","cells":[22,23]},"H":{"color":"R","cells":[12,5]}},"walls":[],"walk":[1,5,8,12,15,16,17,18,19,22,23,24,26,29,31,33,36,38,40,42,43,45,47,48,49,52,55],"gates":"-.---.-","buses":["YYYY","RRRR","YY","GGGGG","BBBB"],"slots":2},{"variant":"A","name":"Дорожки 10","seed":7136436,"w":7,"h":8,"pieces":{"A":{"color":"Y","cells":[1,8,15]},"B":{"color":"R","cells":[27,34]},"C":{"color":"R","cells":[30,29]},"D":{"color":"B","cells":[31,24,23]},"E":{"color":"B","cells":[36,43]},"F":{"color":"Y","cells":[41,48]},"G":{"color":"G","cells":[6,13,20]},"H":{"color":"G","cells":[33,32]}},"walls":[],"walk":[1,6,8,10,13,15,17,20,22,23,24,27,29,30,31,32,33,34,36,41,43,47,48,50,54],"gates":"-.----G","buses":["GGGGG","BBBBB","YYYYY","RRRR"],"slots":2},{"variant":"A","name":"Дорожки 11","seed":7097386,"w":7,"h":8,"pieces":{"A":{"color":"G","cells":[38,31,24]},"B":{"color":"R","cells":[9,16]},"C":{"color":"Y","cells":[5,12,19]},"D":{"color":"Y","cells":[40,47]},"E":{"color":"B","cells":[29,36]},"F":{"color":"G","cells":[22,15,8,1]},"G":{"color":"R","cells":[33,26]},"H":{"color":"B","cells":[52,45]}},"walls":[],"walk":[1,5,8,9,12,15,16,17,18,19,22,24,26,29,31,33,36,38,40,43,45,47,50,52,54],"gates":"-.---R-","buses":["GGGGGGG","RRRR","YYYYY","BBBB"],"slots":1},{"variant":"A","name":"Дорожки 12","seed":7162805,"w":7,"h":8,"pieces":{"A":{"color":"R","cells":[8,15]},"B":{"color":"Y","cells":[50,43]},"C":{"color":"G","cells":[6,13]},"D":{"color":"G","cells":[27,34]},"E":{"color":"B","cells":[39,32,33,26]},"F":{"color":"Y","cells":[25,24,23,22]},"G":{"color":"R","cells":[29,36]},"H":{"color":"B","cells":[41,48]}},"walls":[],"walk":[1,6,8,13,15,20,22,23,24,25,26,27,29,32,33,34,36,39,41,43,46,48,50,53,55],"gates":"-.----G","buses":["YYYYYY","RRRR","GGGG","BBBBBB"],"slots":2}],"B":[{"variant":"B","name":"Привязанные 1","seed":1000118,"w":5,"h":6,"pieces":{"A":{"color":"Y","cells":[15,20,21,16]},"B":{"color":"R","cells":[26,25]},"C":{"color":"G","cells":[2,3,8,13]},"D":{"color":"G","cells":[29,28,23],"rope":true}},"walls":[[1,2],[6,7],[20,25],[21,26]],"cycles":{"1":"GRY","3":"RYG"},"period":3,"gates":"-G-R-","buses":["RR","GGGG","YYYY","GGG"],"slots":2,"hint":"C"},{"variant":"B","name":"Привязанные 2","seed":2017765,"w":5,"h":6,"pieces":{"A":{"color":"Y","cells":[16,21,20]},"B":{"color":"G","cells":[3,2,7]},"C":{"color":"R","cells":[28,27,26]},"D":{"color":"G","cells":[14,9]},"E":{"color":"Y","cells":[18,23],"rope":true},"F":{"color":"R","cells":[10,11,6]}},"walls":[[1,2],[6,7],[20,25],[21,26]],"cycles":{"1":"YRG","4":"GYR"},"period":3,"gates":"-Y--G","buses":["GGG","RRR","GG","YYYYY","RRR"],"slots":1},{"variant":"B","name":"Привязанные 3","seed":2043077,"w":5,"h":6,"pieces":{"A":{"color":"R","cells":[22,27,28]},"B":{"color":"B","cells":[11,12,7]},"C":{"color":"Y","cells":[9,14]},"D":{"color":"R","cells":[0,1,6]},"E":{"color":"Y","cells":[16,17,18]},"F":{"color":"B","cells":[15,20,21,26,25],"rope":true}},"walls":[[1,2],[6,7],[20,25]],"cycles":{"0":"RBY","1":"YRB"},"period":3,"gates":"RY---","buses":["RR","BBBBBBBB","RRRR","YYYYY"],"slots":1},{"variant":"B","name":"Привязанные 4","seed":2056351,"w":5,"h":6,"pieces":{"A":{"color":"Y","cells":[24,29,28,27]},"B":{"color":"G","cells":[16,17],"rope":true},"C":{"color":"B","cells":[1,2,7]},"D":{"color":"B","cells":[23,18,13]},"E":{"color":"G","cells":[10,5]},"F":{"color":"Y","cells":[21,20]}},"walls":[[2,3],[7,8],[20,25]],"cycles":{"0":"BGY","3":"YBG"},"period":3,"gates":"B--Y-","buses":["YY","GGGG","BBBBBB","YYYY"],"slots":2},{"variant":"B","name":"Привязанные 5","seed":2060482,"w":5,"h":6,"pieces":{"A":{"color":"G","cells":[20,21,22]},"B":{"color":"R","cells":[8,9]},"C":{"color":"G","cells":[29,24]},"D":{"color":"Y","cells":[11,6,1,0],"rope":true},"E":{"color":"R","cells":[26,25]},"F":{"color":"Y","cells":[14,13,18]}},"walls":[[2,3],[7,8],[12,13],[20,25],[21,26],[22,27]],"cycles":{"0":"RGY","2":"GYR"},"period":3,"gates":"R-G--","buses":["GG","YYYYYYY","GGG","RRRR"],"slots":1},{"variant":"B","name":"Привязанные 6","seed":3298999,"w":5,"h":6,"pieces":{"A":{"color":"B","cells":[23,22]},"B":{"color":"Y","cells":[29,28,27,26]},"C":{"color":"Y","cells":[14,13,8]},"D":{"color":"R","cells":[1,2,3,4]},"E":{"color":"B","cells":[11,16,15,20],"rope":true},"F":{"color":"R","cells":[12,17,18,19]}},"walls":[[0,1],[5,6],[10,11],[20,25],[21,26]],"cycles":{"1":"RBY","3":"YRB"},"period":3,"gates":"-R-Y-","buses":["RRRRRRRR","YYYY","BBBBBB","YYY"],"slots":1},{"variant":"B","name":"Привязанные 7","seed":8504527,"w":6,"h":7,"pieces":{"A":{"color":"Y","cells":[16,10,9]},"B":{"color":"G","cells":[40,41,35,29],"rope":true},"C":{"color":"R","cells":[38,32]},"D":{"color":"G","cells":[37,36]},"E":{"color":"B","cells":[15,21]},"F":{"color":"R","cells":[23,22,28],"rope":true},"G":{"color":"Y","cells":[7,13,12,18]},"H":{"color":"B","cells":[24,30,31]}},"walls":[[0,1],[6,7],[30,36],[31,37]],"cycles":{"0":"GBYR","2":"BYRG"},"period":4,"gates":"G-B---","buses":["BBB","RRRRR","YYYYYYY","BB","GGGGGG"],"slots":2},{"variant":"B","name":"Привязанные 8","seed":10332826,"w":6,"h":7,"pieces":{"A":{"color":"B","cells":[26,27,33,32]},"B":{"color":"R","cells":[6,7,13]},"C":{"color":"R","cells":[40,41,35,29]},"D":{"color":"Y","cells":[19,20,21,15]},"E":{"color":"Y","cells":[4,10],"rope":true},"F":{"color":"B","cells":[22,23]},"G":{"color":"G","cells":[24,18,12]},"H":{"color":"G","cells":[37,38,39],"rope":true}},"walls":[[1,2],[7,8],[30,36],[31,37],[32,38]],"cycles":{"0":"BYGR","2":"RBYG","3":"YGRB"},"period":4,"gates":"B-RY--","buses":["RRR","YYYYYY","RRRR","BBBB","GGGGGG","BB"],"slots":1},{"variant":"B","name":"Привязанные 9","seed":8907132,"w":6,"h":7,"pieces":{"A":{"color":"R","cells":[25,31,32,33]},"B":{"color":"B","cells":[17,23]},"C":{"color":"G","cells":[15,14,20,21]},"D":{"color":"Y","cells":[6,12,13]},"E":{"color":"Y","cells":[41,40],"rope":true},"F":{"color":"R","cells":[11,5]},"G":{"color":"B","cells":[24,18,19]},"H":{"color":"G","cells":[39,38]}},"walls":[[0,1],[6,7],[30,36]],"cycles":{"1":"GRYB","3":"RYBG"},"period":4,"gates":"-G-R--","buses":["RRRR","BBB","RR","YYYYY","GGGGGG","BB"],"slots":2},{"variant":"B","name":"Привязанные 10","seed":10403407,"w":6,"h":7,"pieces":{"A":{"color":"G","cells":[3,4,5,11]},"B":{"color":"R","cells":[33,32,31]},"C":{"color":"B","cells":[12,13]},"D":{"color":"Y","cells":[18,24,30]},"E":{"color":"B","cells":[36,37,38,39]},"F":{"color":"G","cells":[28,27,26,20]},"G":{"color":"Y","cells":[9,10,16],"rope":true},"H":{"color":"R","cells":[22,21,15]}},"walls":[[1,2],[7,8],[13,14],[30,36],[31,37]],"cycles":{"0":"BGYR","2":"YRBG","4":"RBGY"},"period":4,"gates":"B-Y-R-","buses":["BBBBBB","GGGGGG","RRRRRR","GG","YYYYYY"],"slots":2},{"variant":"B","name":"Привязанные 11","seed":10427533,"w":6,"h":7,"pieces":{"A":{"color":"R","cells":[24,18,19],"rope":true},"B":{"color":"B","cells":[11,17,23],"rope":true},"C":{"color":"R","cells":[38,39,33,32,31]},"D":{"color":"G","cells":[10,9]},"E":{"color":"G","cells":[12,13,7]},"F":{"color":"B","cells":[25,26]},"G":{"color":"Y","cells":[27,21,22]},"H":{"color":"Y","cells":[8,2,1]}},"walls":[[0,1],[6,7],[30,36]],"cycles":{"1":"YGBR","3":"BRYG","4":"GBRY"},"period":4,"gates":"-Y-BG-","buses":["YY","RRRRRRRR","YYYY","BBBBB","GGGGG"],"slots":2},{"variant":"B","name":"Привязанные 12","seed":10727913,"w":6,"h":7,"pieces":{"A":{"color":"R","cells":[33,39]},"B":{"color":"B","cells":[7,13,19]},"C":{"color":"R","cells":[5,11,10]},"D":{"color":"Y","cells":[37,36]},"E":{"color":"G","cells":[31,30],"rope":true},"F":{"color":"B","cells":[26,32,38],"rope":true},"G":{"color":"G","cells":[40,41]},"H":{"color":"Y","cells":[22,23,29]}},"walls":[[3,4],[9,10],[30,36],[31,37]],"cycles":{"0":"RBGY","3":"BGYR","5":"GYRB"},"period":4,"gates":"R--B-G","buses":["GGGG","RRRRR","BBBBBB","YYYYY"],"slots":1}]})[VARIANT];
+document.title+=' · '+(VARIANT==='A'?'Дорожки':'Привязанные');
 
 (function () {
 
@@ -822,7 +823,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
   const holds=new Map(),log=[];
   const clamp=x=>Math.max(0,Math.min(1,x));
   let farY,bend,radius,lane,atStop,stopFree,progress,straight,benchSpan;
-  let roadY,roadH,benchH,streetH,boardY,unit,touch;
+  let roadY,roadH,benchH,boardY,unit,touch;
   const benches=()=>game.slots+Number(!!game.bonus);
   const rollMs=485;
   let game,st,li,W,H,margin,dx,u,top,bottom,s,busY,busW,trayY,slotW,geo,pv;
@@ -850,17 +851,14 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
       c.getContext('2d').setTransform(dpr,0,0,dpr,0,0);
     }
     scene.resize(W,H);
-    // Reserve a sidewalk for the visible queue beneath the playfield.
     roadY=document.getElementById('bar').offsetHeight+6;
-    const headroom=game.gates ? .55 : .18,footroom=15.5/52;
+    const headroom=game.cycles ? 1 : .55,footroom=15.5/52;
     const stationMin=Math.max(102,W*.275);
-    dx=u=Math.min(104,(W-32)/game.w,(H-roadY-stationMin-56)/(game.h+headroom+footroom));
+    dx=u=Math.min(104,(W-32)/game.w,(H-roadY-stationMin)/(game.h+headroom+footroom));
     margin=(W-game.w*dx)/2;
     touch=Math.max(44,dx);
     unit=dx/52;
-    const spare=H-roadY-dx*(game.h+headroom+footroom);
-    streetH=Math.min(spare-stationMin,Math.max(58,Math.min(124,spare*.32)));
-    bottom=H-footroom*dx-streetH;
+    bottom=H-footroom*dx;
     top=bottom-game.h*dx;
     boardY=top-headroom*dx;
     s=dx*(game.walls ? .79 : .91);
@@ -888,13 +886,37 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
       busW=Math.min(W*.299,lane*1.72,dx*2.64);
     }
     geometry();
+    repaint(shown);
+  }
+  let paintedTick,displayed,lastTurn=-Infinity;
+  function repaint(state){
+    displayed=state;
+    paintedTick=state.tick;
     const old=ctx;ctx=floor.getContext('2d');backdrop();ctx=old;
   }
   function geometry(){
-    geo={};
+    geo={};lastTurn=-Infinity;
+    const posts=new Set();
     for(const m of game.moves) {
       const cells=R.cells(game,st,m).map(point);
       geo[m]={cells,anchor:cells[Math.floor(cells.length/2)]};
+      if(!game.pieces[m].rope)continue;
+      // Put the post at a free corner beside an end, out of the faces.
+      const options=[];
+      for(const i of [0,cells.length-1]){
+        const v=game.pieces[m].cells[i],near=cells[i?i-1:1];
+        for(const [d,k] of R.directions(game.w,v).entries()){
+          if(k==null||k<0||k>=game.w*game.h||game.owner[k]||posts.has(k))continue;
+          const p=point(k),a=cells[i],dir=Math.sign(p.x-a.x)||Math.sign(a.x-near.x)||1;
+          const penalty=(near.x-a.x)*dir>1?4:0;
+          options.push({k,i,dir,p,rank:penalty+[1,0,0,3][d]+(game.fences[v]&(1<<d)?3:0)});
+        }
+      }
+      const post=options.sort((a,b)=>a.rank-b.rank)[0];
+      if(!post)throw Error('Нет места для шарика '+m);
+      posts.add(post.k);
+      if(!R.tied(game,shown,m))geo[m].untiedAt=-Infinity;
+      geo[m].post=post;
     }
   }
   function rect(x,y,w,h,r,color) {
@@ -1119,20 +1141,13 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
     street();
     const rail=margin-Math.min(5*unit,margin-7.5*unit-1);
     rect(rail,top,W-2*rail,bottom-top+8*unit,8*unit,'#c8b8a2');
-    for(let i=0;i<game.w*game.h;i++) {
-      const p=point(i);
-      const x=p.x-dx/2,y=p.y-u/2;
+    if(game.paths)park();
+    else for(let i=0;i<game.w*game.h;i++) {
+      const p=point(i),x=p.x-dx/2,y=p.y-u/2;
       rect(x,y,dx-.8,u-.8,5,'#e4d7be');
       rect(x,y,dx-.8,u-2.4,5,(i+Math.floor(i/game.w))%2?'#fff3d9':'#f9ebcf');
       disc(p.x,p.y,2.5,'#d8cbb1');
     }
-    // Follow this strip from the turnstile. Each friend occupies one tile.
-    ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
-    ctx.beginPath();ctx.moveTo(point(game.track[0]).x,bottom);
-    for(const v of game.track){const a=point(v);ctx.lineTo(a.x,a.y);}
-    ctx.strokeStyle='#7dc9b855';ctx.lineWidth=dx*.62;ctx.stroke();
-    ctx.strokeStyle='#318f8470';ctx.lineWidth=dx*.07;ctx.setLineDash([3,7]);ctx.stroke();
-    ctx.restore();
     for(const [width,offset,c] of [[15,3,'#164453'],[14,0,'#a25a28'],[11,0,'#f39d34'],[6,-1,'#ffd16a'],[2,-3,'#fff2b1']]) {
       ctx.beginPath();ctx.moveTo(rail,top+offset*unit);ctx.lineTo(rail,bottom+(5+offset)*unit);
       ctx.lineTo(W-rail,bottom+(5+offset)*unit);ctx.lineTo(W-rail,top+offset*unit);
@@ -1141,16 +1156,6 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
     for(const x of [rail,W-rail]) for(const y of [top,bottom+5*unit]) {
       disc(x,y,6*unit,'#a85a2d');disc(x,y-unit,4.7*unit,'#ffda83');disc(x-unit,y-2*unit,2*unit,'#fff5bc');
     }
-    const x=point(game.track[0]).x;
-    rect(0,bottom+15*unit,W,streetH+unit,0,gradient(bottom,streetH,'#87c9bf','#468988'));
-    for(let i=0;i<W;i+=36)rect(i,bottom+17*unit,22,3,1.5,'#c0efe2');
-    rect(x-dx*.41,bottom-1,dx*.82,19*unit,2,'#aadcd0');
-    for(const side of [-1,1]){
-      const a=x+side*dx*.43;
-      rect(a-6*unit,bottom-4*unit,12*unit,23*unit,4*unit,'#194050');
-      rect(a-4*unit,bottom-3*unit,8*unit,18*unit,3*unit,'#2d9089');
-      disc(a,bottom+unit,3*unit,'#acff98');
-    }
     for(const [a,b] of game.walls||[]){
       const p=point(a),q=point(b);
       barrier((p.x+q.x)/2,(p.y+q.y)/2,p.x===q.x?dx:u,p.x!==q.x);
@@ -1158,11 +1163,63 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
     for(const edge of game.inner||[])innerArch(edge);
     for(let i=0;i<game.w;i++){
       const x=point(i).x;
-      if(game.gates){arch(x,game.gates[i]);continue;}
-      ctx.beginPath();ctx.moveTo(x-6*unit,top-2*unit);ctx.lineTo(x,top-7*unit);ctx.lineTo(x+6*unit,top-2*unit);
-      ctx.strokeStyle='#38a39a';ctx.lineWidth=2.6;ctx.stroke();
+      const gate=R.gateAt(game,displayed,i);
+      if(gate==='-'){
+        rect(x-dx*.51,top-5*unit,dx*1.02,7*unit,2,'#264952');
+        rect(x-dx*.50,top-6*unit,dx,4*unit,2,'#a8dcca');
+      }else arch(x,gate);
     }
-
+  }
+  function park(){
+    rect(margin,top,W-2*margin,bottom-top,0,gradient(top,bottom-top,'#89cf7e','#65b975'));
+    for(let v=0;v<game.w*game.h;v++){
+      if(game.paths.has(v))continue;
+      const {x,y}=point(v);
+      ctx.save();ctx.translate(x,y);ctx.scale(unit,unit);
+      const j=(v*37+li*17)%13;
+      if(j<6){
+        disc(-2,7,15,'#489a63');disc(-4,2,14,'#328663');
+        disc(-7,0,11,'#46ad65');disc(5,2,11,'#31865c');
+        disc(5,0,10,'#42a55c');disc(-2,-6,11,'#59b751');
+        disc(-4,-8,8,'#98d953');
+        if(j<4)for(const [a,b] of [[7,-3],[2,5],[-9,-7]]){
+          disc(a,b,2.8,'#fffde3');disc(a,b,1.4,'#ffac2d');
+        }
+      }else{
+        for(const k of [-1,1]){
+          ctx.beginPath();ctx.moveTo(-6*k,j-15);ctx.lineTo(-4*k,j-11);ctx.lineTo(-2*k,j-15);
+          ctx.lineWidth=2;ctx.strokeStyle='#43985c88';ctx.stroke();
+        }
+        if(j===7||j===11){disc(7,8,3,'#fff9cd');disc(7,8,1.7,'#ffbd40');}
+      }
+      ctx.restore();
+    }
+    ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+    for(const [thick,ink,y] of [[.99,'#468b58',2],[.96,'#ceac72',0],[.88,'#fff2c8',0],[.75,'#f9dfa6',0]]){
+      ctx.beginPath();
+      for(const v of game.walk){
+        const a=point(v);
+        for(const k of R.directions(game.w,v)){
+          if(!game.paths.has(k)&&!(k<0&&k!=null))continue;
+          const b=point(k);
+          ctx.moveTo(a.x,a.y+y);ctx.lineTo(b.x,k<0?top+dx*.44:b.y+y);
+        }
+      }
+      ctx.lineWidth=dx*thick;ctx.strokeStyle=ink;ctx.stroke();
+    }
+    for(const v of game.walk){
+      const a=point(v);
+      for(const k of R.directions(game.w,v))if(k>v&&game.paths.has(k)){
+        const b=point(k),p=mixPoint(a,b,.5);
+        rect(p.x-(a.x===b.x?dx*.24:1),p.y-(a.y===b.y?dx*.24:1),
+             a.x===b.x?dx*.48:2,a.y===b.y?dx*.48:2,1,'#ddbd87aa');
+      }
+      if(v%game.w<game.w-1&&[v+1,v+game.w,v+game.w+1].every(k=>game.paths.has(k))){
+        rect(a.x+dx*.2,a.y+dx*.2,dx*.6,dx*.6,0,'#f9dfa6');
+      }
+      disc(a.x,a.y,2*unit,'#d9b579');
+    }
+    ctx.restore();
   }
   function badge(x,y,kind) {
     const bg={sleep:'#274692',bonus:'#0c9955',express:'#f34a1c',leader:'#f29900',bag:'#8b5127'}[kind];
@@ -1245,83 +1302,62 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
     a.y-=Math.sin(Math.PI*walk)*13;
     return {...a,walking:true,step:s*.56+(target.size-s*.56)*walk};
   }
-  function queueSlot(j){
-    const gate=point(game.track[0]),dir=gate.x<W/2?1:-1;
-    const pitch=Math.min((W-28)/17,streetH*.34);
-    return {x:W/2+dir*(j-8)*pitch,y:H-streetH*.39,dir,pitch};
-  }
-  function turnstile(t,now){
-    const {x}=point(game.track[0]);
-    const {x:a,y:b,pitch,dir}=queueSlot(2);
-    const pending=R.line(game,shown).slice(1);
-    if(pending.length){
-      ctx.save();
-      // Footprints lead from the nearest batch to the actual entrance.
-      ctx.beginPath();ctx.moveTo(a,b-pitch*.82);ctx.quadraticCurveTo(a,bottom+21*unit,x,bottom+15*unit);
-      ctx.setLineDash([1,7]);ctx.lineDashOffset=reduced?0:-(now/65)%8;
-      ctx.strokeStyle='#fff2ac';ctx.lineWidth=4;ctx.lineCap='round';ctx.stroke();
-      ctx.restore();
-      for(let i=0;i<Math.min(3,pending.length);i++){
-        const k=pitch*5.6,cx=a+dir*6*pitch*i;
-        ctx.save();ctx.beginPath();ctx.roundRect(cx-k/2,b-pitch*.82,k,pitch*1.65,pitch*.42);
-        ctx.strokeStyle=i?'#24575180':'#fff4a7';ctx.lineWidth=i?1.5:2.5;
-        ctx.stroke();ctx.restore();
+  function dials(state,now){
+    for(const [i,seq] of Object.entries(game.cycles||{})){
+      const x=point(+i).x,step=Math.PI*2/seq.length;
+      ctx.save();ctx.translate(x,top-36*unit);ctx.scale(unit,unit);
+      disc(0,0,13,'#153846');
+      for(let j=0;j<seq.length;j++){
+        const turn=reduced?1:smooth(clamp((now-lastTurn)/200));
+        const angle=(j+1-turn)*step-Math.PI/2;
+        ctx.beginPath();ctx.arc(0,0,8,angle-step*.46,angle+step*.46);
+        ctx.strokeStyle=paint[seq[(j+state.tick)%seq.length]];ctx.lineWidth=8;ctx.stroke();
       }
-    }
-    ctx.save();ctx.translate(x,bottom+unit*8);ctx.scale(unit,unit);
-    for(const d of [-1,1]){
-      ctx.save();ctx.translate(d*21,0);
-      ctx.rotate(d*Math.PI*.47*Math.sin(t*Math.PI));
-      rect(d<0?0:-18,-3,18,7,2,'#1f5161');
-      rect(d<0?0:-18,-2,18,4,2,'#aee6d3');
-      disc(0,0,4.5,'#183847');disc(0,-1,3,'#91ff97');
+      disc(0,0,4.3,'#153846');
+      ctx.beginPath();ctx.moveTo(-3,1);ctx.lineTo(0,-10);ctx.lineTo(3,1);
+      ctx.closePath();ctx.fillStyle='#fff8db';ctx.fill();
       ctx.restore();
     }
+  }
+  function tether(m,now,q,releasing){
+    const {p,i,dir}=geo[m].post,a=geo[m].cells[i];
+    const hit=pv?.move===m || (q?.move===m && q.route.rope);
+    const color=paint[game.pieces[m].color];
+    const fly=releasing?clamp((now-geo[m].untiedAt)/420):0;
+    if(fly===1)return;
+    const x=p.x,y=p.y+dx*.18;
+    const hand={x:a.x+dir*s*.402,y:a.y-.126*s};
+    const wiggle=reduced?0:Math.sin(now/(hit?28:340))*unit*(hit?3:1.5);
+    const bx=x+wiggle,by=p.y-dx*(.19+fly*.92);
+    ctx.save();ctx.lineCap='round';
+    const rope=(a,b)=>{
+      ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.quadraticCurveTo((a.x+b.x)/2,(a.y+b.y)/2+6*unit,b.x,b.y);
+      for(const [w,c] of [[4.6,'#623d2e'],[2.4,hit?'#ff6543':'#ffd777']]){
+        ctx.lineWidth=unit*w;ctx.strokeStyle=c;ctx.stroke();
+      }
+    };
+    ctx.globalAlpha=1-fly;
+    rope({x:bx,y:by+dx*.13},mixPoint(hand,{x:bx,y:by+dx*.46},fly));
+    rope(mixPoint(hand,{x,y},clamp(fly*3)),{x,y});
+    ctx.translate(x,y);ctx.scale(unit,unit);
+    rect(-10,5,20,6,3,'#3c4950');rect(-6,-7,12,15,2,'#734226');
+    rect(-4,-6,8,12,1,'#ce7c3e');rect(-8,-9,16,5,2,'#ffb34a');
+    for(const j of [-2,1])rect(-7,j,14,2.5,1,'#ffde87');
+    if(hit)ring(0,0,12,'#f34733');
+    ctx.translate((bx-x)/unit,(by-y)/unit);
+    const gloss=ctx.createRadialGradient(-4,-6,1,0,0,15);
+    gloss.addColorStop(0,'#fff3ce');gloss.addColorStop(.35,color);gloss.addColorStop(1,color);
+    ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(0,10);ctx.lineTo(-4,17);ctx.lineTo(4,17);ctx.fill();
+    ctx.beginPath();ctx.ellipse(0,0,11,13,0,0,Math.PI*2);
+    ctx.fillStyle=gloss;ctx.fill();ctx.lineWidth=1.8;ctx.strokeStyle='#263e4d';ctx.stroke();
+    disc(-4,-6,2.3,'#fff');
     ctx.restore();
-  }
-  // At most three batches are visible. The front batch peels off from the
-  // pavement, walks through the turnstile and fans out along the dotted tiles.
-  function sidewalk(q,t,now){
-    const pending=R.line(game,shown).slice(1),gate=point(game.track[0]);
-    const {dir,pitch}=queueSlot(0),scale=pitch*1.33;
-    const gatePoint={x:gate.x,y:bottom+15*unit};
-    for(const [index,m] of pending.slice(0,3+(t>0)).entries()){
-      const {color,cells}=game.pieces[m],n=cells.length;
-      const first=index*6+(5-n)/2,phase=t>0&&t<1?now*.024:0;
-      if(index || !q?.arrival){
-        const shift=index?6*smooth(t):0;
-        for(let j=0;j<n;j++){
-          const p=queueSlot(first+j-shift);
-          if(p.x<scale*.45||p.x>W-scale*.45)continue;
-          scene.person(p.x,p.y,scale,color,phase?phase+j:0,-dir*.45);
-        }
-        continue;
-      }
-      const points=[];
-      for(let j=0;j<n;j++){
-        const d=t*(n+1)-j;
-        const start=queueSlot(first+j);
-        if(d<1){
-          const f=clamp((d+.5*j)/(1+.5*j));
-          points.push({...mixPoint(start,gatePoint,f),step:scale});
-        }else{
-          const k=Math.floor(d)-1,from=k?point(cells[k-1]):gatePoint;
-          const p=mixPoint(from,point(cells[k]??cells.at(-1)),d-1-k);
-          points.push({...p,step:scale+(s-scale)*clamp(d-1)});
-        }
-      }
-      for(const [i,p] of points.entries()){
-        const b=points[i+1];
-        if(b && p.y<bottom)scene.link(p,b,Math.min(p.step,b.step),color,i%2?1:-1);
-        scene.person(p.x,p.y,p.step,color,phase?phase-i:0,0);
-      }
-    }
   }
   function group(m,q,t,now) {
     const p=game.pieces[m],moving=q?.move===m, r=moving?q.route:null;
     const asleep=R.asleep(game,shown,m),c=p.color;
     let points=geo[m].cells;
-    const walk=moving && !r.sleep;
+    const walk=moving && !r.sleep && !r.rope;
     if(walk) {
       const track=(r.tail?points.slice():points.slice().reverse()).concat(r.path.slice(1).map(point));
       const n=points.length-1;
@@ -1357,7 +1393,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
       if(!r.tail) points.reverse();
     }
     const bump=q?.route.impact?.hit===m && t>.4&&t<.6;
-    if(r?.sleep || bump) points=points.map(p=>({x:p.x+4*Math.sin(t*40),y:p.y}));
+    if(r?.sleep || r?.rope || bump) points=points.map(p=>({x:p.x+4*Math.sin(t*40),y:p.y}));
     const size=s*(pv?.move===m?1.045:1);
     // At a bend, reach around the hat with the arm opposite the horizontal neighbour.
     const arms=points.slice(1).map((b,i)=>{
@@ -1384,7 +1420,9 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
       if(b && !b.small) scene.link(a,b,Math.min(scale,b.step||size),c,arms[i],a.walking||b.walking?48:0,a.release||b.release||0);
       const dir=!prev?-arms[0]:Math.abs(prev.x-a.x)>Math.abs(prev.y-a.y)?arms[i-1]:-arms[i-1];
       if(!prev || !b){
-        scene.freeHand(a,dir,scale,c,depth);
+        const post=geo[m].post;
+        const raised=post?.i===i&&R.tied(game,displayed,m);
+        scene.freeHand(a,raised?post.dir:dir,scale,c,depth,raised);
       }
       // At the exact moment the next person lets go, show the freed hand.
       if(prev?.small || b?.small) scene.freeHand(a,prev?.small?-1:1,scale,c,depth);
@@ -1523,8 +1561,9 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
   function lanes(now){
     const {route:r,move}=pv||queue[0]||{};
     if(!r)return;
+    if(!pv && queue[0]?.events[0]?.end<=queue[0]?.elapsed)return;
     if(r.ok)lightArch(point(r.path.at(-2)).x,paint[game.pieces[move].color],true);
-    else if(r.impact?.gate)lightArch(point(r.path.at(-1)).x,'#ff3327',true,reduced?0:Math.sin(now/27)*unit*2);
+    else if(r.impact?.gate&&r.impact.gate!=='-')lightArch(point(r.path.at(-1)).x,'#ff3327',true,reduced?0:Math.sin(now/27)*unit*2);
     if(!pv)return;
     ctx.save();
     ctx.lineJoin='round';ctx.lineCap='round';
@@ -1577,7 +1616,8 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
   }
   function preview(){
     const {move,route:r,events,loss}=pv;
-    const lead=point(r.path[0]),end=point(r.ok?r.path.at(-2):r.path.at(-1));
+    if(r.rope)return;
+    const end=point(r.ok?r.path.at(-2):r.path.at(-1));
     if(!r.ok){
       const c='#e04d32';
       const [vx,vy]=vector[r.impact?.dir||0];
@@ -1616,7 +1656,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
   function schedule(move,action) {
     const route=action?.route||R.plan(game,st,move);
     if(!route || endedAt) return;
-    const {state,events,arrival}=action||R.depart(game,st,move);
+    const {state,events}=action||R.depart(game,st,move);
     const steps=route.path.length+game.pieces[move].cells.length-2;
     let timeline=0;
     for(const [i,e] of events.entries()) {
@@ -1624,13 +1664,9 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
       e.end=e.start+(i===0?Math.min(1050,360+steps*62)+(split(e)?390:0):150+e.count*66);
       timeline=e.leave=e.end+(e.closed?rollMs:0);
     }
-    // The last friend has vacated the entrance before the next group steps in.
-    const entryStart=arrival?events[0].end*.71:0;
-    const entryTime=arrival?200+game.pieces[arrival].cells.length*92:0;
-    if(arrival)timeline=Math.max(timeline,entryStart+entryTime);
     const duration=route.ok?timeline:route.sleep?410:Math.min(840,420+steps*47);
     const walkUnits=steps+1+(route.ok && split(events[0])?2:0);
-    queue.push({move,route,events,state,timeline,walkUnits,arrival,entryStart,entryTime,
+    queue.push({move,route,events,state,timeline,walkUnits,
       duration:reduced?duration*.54:duration,elapsed:0});
     if(route.ok) remember(move);
     st=state;
@@ -1648,19 +1684,28 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
     const wave=clamp((now-shakeAt)/560);
     if(wave<1||shake)still=null;
     shake=reduced?0:Math.sin(wave*Math.PI*8)*(1-wave)*6;
+    displayed=shown;
+    if(game.cycles){
+      // Match each automatic transfer to the animation, including cascades.
+      for(const event of q?.events||[])if(event.count&&event.end<=f*q.timeline)displayed=event;
+      if(pv)displayed=st;
+      if(paintedTick!==displayed.tick){
+        lastTurn=now;
+        repaint(displayed);
+      }
+      dials(displayed,now);
+    }
     teaching=lesson(now);
     lanes(now);
     procession(now);
-    const entry=q?.arrival?clamp((f*q.timeline-q.entryStart)/q.entryTime):0;
-    turnstile(entry,now);
     if(!q && !pv && still===shown) drawStop(shown.pool,false);
     else {
       scene.start();
       traffic(q,f,t);
-      sidewalk(q,entry,now);
+
       // Reuse the actual toy heads, including the four cap silhouettes.
       if(game.gates) for(let i=0;i<game.w;i++){
-        const c=game.gates[i];
+        const c=R.gateAt(game,displayed,i);
         if(paint[c]) scene.person(point(i).x,top-11*unit,27*unit,c,0,0,false,true);
       }
       for(const edge of game.inner||[]){
@@ -1672,6 +1717,12 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
       still=q||pv?null:shown;
     }
     doors(now);
+    for(const m of game.moves)if(geo[m].post&&R.present(game,shown,m)){
+      const tied=R.tied(game,displayed,m);
+      if(tied)geo[m].untiedAt=null;
+      else geo[m].untiedAt??=now;
+      if(tied||!reduced)tether(m,now,q,!tied);
+    }
     for(const m of game.moves) if(m!==q?.move && R.present(game,shown,m)) marks(m);
     // A number plate travels with its bus, even when the WebGL layer is cached.
     for(let i=0;i<4+Number(progress>0) && game.buses[atStop+i];i++){
@@ -1706,7 +1757,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
       if(f>=.4 && !q.bumped){q.bumped=true;Sfx.play('bump');}
       return;
     }
-    if(q.arrival && f*q.timeline>=q.entryStart && f*q.timeline<q.entryStart+q.entryTime)footstep(q,now);
+
     const elapsed=f*q.timeline,t=clamp(elapsed/q.events[0].end);
     if(t<1 && walkDistance(q,t)<q.route.path.length) footstep(q,now);
     for(const e of q.events){
@@ -1721,6 +1772,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
       if(elapsed<e.end) break;
       if(!e.landed){
         e.landed=true;
+        if(e.count && game.cycles)Sfx.play('tap');
         if(e.left) Sfx.play('place');
         if(e.closed) Sfx.play('success');
       }
@@ -1825,8 +1877,9 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
     level: () => li+1,
     recovery:()=>({warning,undos,rescue:!rescue.hidden}),
     cues:()=>({teaching,ghost}),
-    line:()=>R.line(game,st),
-    entering:()=>queue[0]?.arrival||null,
+    variant:()=>VARIANT,
+    locks:()=>({tick:st.tick,arches:[...game.gates].map((_,i)=>R.gateAt(game,st,i)).join(''),
+      tied:game.moves.filter(m=>R.tied(game,st,m))}),
     cells: m=>R.cells(game,st,m),
     goto: n => { load(n-1); redraw(); },
     wins: () => wins,
@@ -1843,7 +1896,7 @@ const LEVELS = [{"name":"Дружный рейс 1","seed":1001415,"w":4,"h":4,"
     preview: () => pv,
     renderer: () => "three", stats: scene.stats,
     layout: () => ({W,H,cols:game.w,rows:game.h,cell:dx,person:s,margin,top,bottom,
-      boardY,streetH,roadY,roadH,lane,bend,benchH,slotW,straight,benchSpan,
+      boardY,roadY,roadH,lane,bend,benchH,slotW,straight,benchSpan,
       benches:Array.from({length:benches()},(_,i)=>tray(i)),gates:game.gates||null}),
     road: () => ({top,roadY,roadH,benches:trayY,active:atStop,progress,rollMs,
       queue:game.buses.slice(atStop+1,atStop+4),
