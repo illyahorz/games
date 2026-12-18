@@ -227,6 +227,129 @@ const Rules=(()=>{
 if(typeof module!=='undefined')module.exports=Rules;
 
 'use strict';
+const defaultLook='B';
+function isStudyLook(value){return /^[ABCD]$/.test(value)}
+
+// Radius (cell = 1) and corner fillet. All four finishes share the
+// original live and built geometry from round 3, treatment 02.
+const studyShapes={A:[.481,.23],B:[.48,.073],C:[.35,.21],D:[.489,.15]};
+const availableShape=[.447,.24],builtShape=[.5,.09];
+
+function cubeStages(count,ready,done){
+  const state=new Uint8Array(count);
+  for(const i of ready)state[i]=1;
+  for(let i=0;i<count;i++)if(done[i])state[i]=2;
+  return state;
+}
+
+function cubePalette(){return {...paint,W:'#fff0c5',D:'#51362a',O:'#f47819'}}
+function studySurface(style,{T,renderer,batch,put,surfaceData,pulse}){
+  const cubePaint=cubePalette();
+  const geometry=new T.BoxGeometry(2,2,2,8,8,8);
+  const params=surfaceData('params',3,geometry);
+  const dotSide=surfaceData('dotSide',3,geometry);
+  const material=new T.ShaderMaterial({
+    defines:{['FUTURE_'+style]:1},blending:T.NoBlending,depthWrite:true,extensions:{derivatives:true},
+    uniforms:{dpi:{value:renderer.getPixelRatio()},pulse},
+    vertexShader:`
+      attribute vec3 params,dotSide;
+      varying vec3 tint,n;
+      varying vec2 f;
+      varying float stage,showDot,held,faceEdge;
+      void main(){
+        stage=params.x;
+        float r=params.y;
+        // On a fillet, adjacent faces meet at 45 degrees, inside the
+        // original box. Measure the trim from that seam even on soft clay.
+        faceEdge=.5*(1.-r*(1.-sqrt(.5)));
+        held=params.z;
+        tint=instanceColor;
+        showDot=dot(dotSide,normal);
+        vec3 box=sign(position)*(1.-pow(1.-abs(position),vec3(1.75)));
+        vec3 core=clamp(box,r-1.,1.-r);
+        vec3 outward=normalize(box-core+.00001*normal);
+        vec3 local=core+r*outward;
+        f=.5*(abs(normal.x)>.5?local.zy:abs(normal.y)>.5?local.xz:local.xy);
+        n=normalMatrix*mat3(instanceMatrix)*outward;
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(local,1.);
+      }`,
+    fragmentShader:`
+      uniform float dpi,pulse;
+      varying vec3 tint,n;
+      varying vec2 f;
+      varying float stage,showDot,held,faceEdge;
+      const vec3 ink=vec3(.065,.128,.17),white=vec3(1.);
+      float edgeAt(float d,float w){return 1.-smoothstep(w-.4,w+.4,d);}
+      vec3 dotOn(vec3 base,float radius){
+        if(showDot<.5)return base;
+        float d=length(f),aa=max(.002,.58*fwidth(d));
+        base=mix(base,ink,1.-smoothstep(radius+.051-aa,radius+.051+aa,d));
+        return mix(base,tint,1.-smoothstep(radius-aa,radius+aa,d));
+      }
+      void main(){
+        bool future=stage<.5,live=stage<1.5;
+        vec3 N=normalize(n);
+        float light=dot(N,normalize(vec3(-.45,.81,.56)));
+        float t=smoothstep(-.52,1.,light);
+        float rim=pow(1.-max(0.,N.z),2.);
+        float spec=pow(max(0.,dot(N,normalize(vec3(-.38,.62,.82)))),22.);
+        vec2 dist=(faceEdge-abs(f))/max(vec2(.00001),dpi*sqrt(dFdx(f)*dFdx(f)+dFdy(f)*dFdy(f)));
+        float edge=min(dist.x,dist.y);
+        vec3 porcelain=mix(vec3(.73,.81,.85),vec3(1.,.997,.968),t);
+        vec3 pigment=tint*(.70+.30*t);
+        vec3 rgb=pigment*.77+.33*spec+.09*rim;
+        float alpha=1.;
+        if(future){
+          #ifdef FUTURE_A
+            rgb=mix(porcelain,pigment,.125)+.32*spec+.21*rim;
+            rgb=mix(rgb,white,.58*edgeAt(edge,.93));
+            alpha=.84+.14*edgeAt(edge,1.25);
+          #elif defined(FUTURE_B)
+            rgb=mix(porcelain,white,.64);
+            vec3 border=mix(tint,vec3(.72,.78,.81),.42);
+            rgb=mix(rgb,border*.88,edgeAt(edge,1.15));
+          #elif defined(FUTURE_C)
+            rgb=mix(mix(vec3(.52,.6,.64),vec3(.84,.87,.87),t),pigment,.19);
+          #else
+            rgb=mix(white,pigment,.55);
+            float border=edgeAt(edge,.85);
+            rgb=mix(rgb,mix(vec3(.36,.50,.57),tint,.21),border);
+            alpha=.31+.24*border;
+          #endif
+        }else if(live){
+          rgb=dotOn(mix(porcelain,white,.69),.339);
+        }
+        if(held>.5){rgb=mix(tint,white,.23+.48*pulse)+.22*rim;alpha=1.;}
+        // Depth writes select the nearest surface. Only the landscape
+        // behind the WebGL canvas shows through, never a built wall.
+        gl_FragColor=vec4(rgb*alpha,alpha);
+      }`
+  });
+  const mesh=batch(geometry,material,500),color=new T.Color();
+  mesh.setColorAt(0,color);
+  return function draw(blocks,points,done,ready,preview,size,tilt,yaw,pitch,shell,dir,time,pops){
+    const stages=cubeStages(blocks.length,ready,done),selected=new Set(preview);
+    for(const p of points){
+      const i=p.i,stage=stages[i],held=selected.has(i);
+      const [width,radius]=stage===2?builtShape:stage===1?availableShape:studyShapes[style];
+      const ageOfSupport=time-(pops[blocks[i].below]??-Infinity);
+      const grow=style==='C'&&stage===1?Math.max(0,1-ageOfSupport/170)**2:0;
+      const side=stage===1?shell.markerFace(i,dir):-1;
+      p.hidden=stage===1&&side<0;
+      const age=time-(pops[i]??-Infinity);
+      const bounce=stage===2&&age<200?.11*Math.sin(age*Math.PI/200):0;
+      const half=size*(held?.48:width-grow*(width-studyShapes.C[0]))*(1+bounce);
+      params.setXYZ(i,stage,radius,+held);
+      dotSide.setXYZ(i,...(shell.dirs[side]||[0,0,0]));
+      mesh.setColorAt(i,color.set(cubePaint[blocks[i].c]));
+      put(mesh,null,p.x,p.y,p.z,half,half,half,tilt,yaw,pitch);
+    }
+    params.needsUpdate=dotSide.needsUpdate=true;
+  };
+}
+if(typeof module!=='undefined')module.exports={cubeStages,studyShapes,isStudyLook,defaultLook,availableShape,builtShape};
+
+'use strict';
 const paint={R:'#ff5140',Y:'#ffce0a',O:'#ed791d',W:'#fff3d5',B:'#1685fd',G:'#00c283',D:'#372932','?':'#879da5'};
 // Flood from outside the entire target, including already-built cells. The
 // flood excludes any enclosed cavities during partial builds. Cache the
@@ -326,11 +449,7 @@ function glassSize(age){
     paint:Math.min(1,t*1.45),join:Math.max(0,t*2-1)};
 }
 function toyScene(canvas,requestedLook) {
-  const looks=['v20',...'ABCDEFGHIJ'];
-  const look=looks.includes(requestedLook)?requestedLook:'v20';
-  const classic=look==='v20';
-  const matte=look==='B'||look==='C';
-  const phase={value:0},breath={value:0};
+  const look=isStudyLook(requestedLook)?requestedLook:defaultLook;
   const T=THREE;
   const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'low-power'});
   renderer.outputEncoding=T.sRGBEncoding;
@@ -507,489 +626,32 @@ function toyScene(canvas,requestedLook) {
       o(details,cream,shift,hy-.216,.31,.075,.05,.024);
     }
   }
-  // Flush faces share a plane. The shader rounds only exposed corners and
-  // strokes only silhouettes, changes of pigment and the paint frontier.
-  const segments=classic?3:1;
-  const block=new T.BoxGeometry(2,2,2,segments,segments,segments),shade=new T.Color(),rotation=new T.Matrix3();
-  function surfaceData(name,width,geometry=block){
+  function surfaceData(name,width,geometry){
     const data=new T.InstancedBufferAttribute(new Float32Array(500*width),width);
     data.setUsage(T.DynamicDrawUsage);geometry.setAttribute(name,data);
     return data;
   }
-  // Unpack the six bits in JS. Dividing by exp2(side) then flooring in
-  // GLSL can flip the low bit at exact integer boundaries on mobile GPUs.
-  function faceFlags(geometry){
-    const pos=surfaceData('facePos',3,geometry),neg=surfaceData('faceNeg',3,geometry);
-    return {
-      set(i,mask){
-        pos.setXYZ(i,mask&1,(mask>>2)&1,(mask>>4)&1);
-        neg.setXYZ(i,(mask>>1)&1,(mask>>3)&1,(mask>>5)&1);
-      },
-      update(){pos.needsUpdate=neg.needsUpdate=true}
-    };
-  }
-  const faceShader=`
-    attribute vec3 facePos,faceNeg;
-    float exposed(vec3 axis){
-      return dot(max(axis,0.),facePos)+dot(max(-axis,0.),faceNeg);
-    }
-  `;
-  const solidFaces=faceFlags(block);
-  const finishState=surfaceData('finishState',3);
-  const plus=surfaceData('positive',3),minus=surfaceData('negative',3);
-  const front=surfaceData('frontLight',4),back=surfaceData('backLight',4);
-  let litShell;
-  // Painted toy and A–J comparison materials. Empty cubes render separately.
-  const enamel=lit.clone();
-  // Compile a single variant, leaving v20 in use for missing/unknown values.
-  enamel.defines.LOOK=looks.indexOf(look);
-  if(matte||look==='J')enamel.roughness=.27;
-  if(classic)enamel.roughness=.28;
-  enamel.depthWrite=true;
-  enamel.blending=T.NoBlending;
-  enamel.premultipliedAlpha=true;
-
-  // Relief atlas for the earlier comparison looks.
-  const colors=Object.keys(symbols);
-  const relief=texture(128*colors.length,128,c=>{
-    c.fillStyle='black';c.fillRect(0,0,c.canvas.width,c.canvas.height);
-    c.font='900 90px Arial,sans-serif';c.textAlign='center';c.textBaseline='middle';
-    colors.forEach((key,i)=>{
-      const x=128*i+64;
-      c.fillStyle='#00ff00';c.fillText(symbols[key],x+3,73);
-      c.fillStyle='#ff0000';c.fillText(symbols[key],x,65);
-    });
-  });
-  relief.encoding=T.LinearEncoding;
-  relief.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
-  enamel.onBeforeCompile=shader=>{
-    shader.uniforms.phase=phase;
-    shader.uniforms.breath=breath;
-    shader.uniforms.toyRotation={value:rotation};
-    shader.uniforms.dpi={value:renderer.getPixelRatio()};
-    shader.uniforms.icons={value:relief};
-    shader.uniforms.columns={value:colors.length};
-    const varyings='varying vec3 vLocal,vPlus,vMinus,vFinish; varying vec2 faceUV; varying float vAmbient;\n';
-    shader.vertexShader=varyings+faceShader+`
-      attribute vec3 positive,negative;
-      attribute vec3 finishState;
-      attribute vec4 frontLight,backLight;
-    `+shader.vertexShader.replace('#include <begin_vertex>',`
-      #include <begin_vertex>
-      vLocal=position;
-      faceUV=uv-.5;
-      vFinish=finishState;
-      vec4 light=position.z>0.?frontLight:backLight;
-      vec2 row=position.y>0.?light.zw:light.xy;
-      vAmbient=position.x>0.?row.y:row.x;
-      vPlus=positive*(1.-abs(normal));
-      vMinus=negative*(1.-abs(normal));
-      #if LOOK == 0
-        // Move the two inner vertex rows out to the start of the bevel.
-        // Project only glass corners onto a rounded box. Painted sides
-        // return to the exact cell boundary to meet the next instance.
-        vLocal=sign(position)*mix(vec3(.76),vec3(1.),step(.9,abs(position)));
-        vec3 core=clamp(vLocal,-.76,.76);
-        transformed=mix(core+.24*normalize(vLocal-core),vLocal,vFinish.z);
-        vec4 corners=mix(backLight,frontLight,.5+.5*vLocal.z);
-        vec2 pair=mix(corners.xy,corners.zw,.5+.5*vLocal.y);
-        vAmbient=mix(pair.x,pair.y,.5+.5*vLocal.x);
-      #endif
-    `).replace('#include <project_vertex>',`
-      #include <project_vertex>
-      // Cull every vertex of a face which the exterior flood cannot reach.
-      if(exposed(normal)<.5)gl_Position=vec4(2.,2.,2.,1.);
-    `);
-    shader.fragmentShader=varyings+`
-      uniform mat3 toyRotation;
-      uniform float dpi,columns,phase,breath;
-      uniform sampler2D icons;
-    `+shader.fragmentShader.replace('#include <normal_fragment_begin>',`
-      #include <normal_fragment_begin>
-      vec3 kind=mix(vMinus,vPlus,step(vec3(0.),vLocal));
-      vec3 p=abs(vLocal);
-      vec3 bevel=step(vec3(1.5),kind)*smoothstep(.8,1.,p);
-      normal=normalize(normal+.68*toyRotation*(bevel*sign(vLocal)));
-      #if LOOK == 0
-        vec3 curved=normalize(vLocal-clamp(vLocal,-.76,.76));
-        normal=normalize(mix(toyRotation*curved,normal,vFinish.z));
-      #endif
-      vec3 dx=dFdx(vLocal),dy=dFdy(vLocal);
-      vec3 dist=(1.-p)/max(vec3(.00001),dpi*sqrt(dx*dx+dy*dy));
-    `)
-    .replace('#include <tonemapping_fragment>',`
-      float light=dot(normal,normalize(vec3(-.42,.82,.5)));
-      float live=step(.5,vFinish.y),focus=step(1.5,vFinish.y);
-      float fresnel=pow(1.-clamp(normal.z,0.,1.),2.);
-      float edge=max(abs(faceUV.x),abs(faceUV.y))*2.;
-      float rim=max(max(bevel.x,bevel.y),bevel.z);
-      #if LOOK == 0
-        float shine=pow(max(0.,dot(normal,normalize(vec3(-.34,.62,.8)))),17.);
-        // The 200 ms pop starts in tinted glass and ends in solid enamel.
-        vec3 frost=gl_FragColor.rgb;
-        float opacity=.62;
-      #else
-      // Face distances in CSS pixels stay constant under foreshortening.
-      vec2 dp=dFdx(faceUV),dq=dFdy(faceUV);
-      vec2 px=(.5-abs(faceUV))/max(vec2(.00001),dpi*sqrt(dp*dp+dq*dq));
-      float inset=min(px.x,px.y);
-      vec3 pigment=pow(vColor.rgb,vec3(1./2.2));
-      float illumination=smoothstep(-.65,.91,light);
-      vec3 dark=vec3(.008,.025,.049);
-      float opacity=1.;
-      vec3 frost;
-      #if LOOK == 1
-        // Tinted glass, with a narrow highlight and a moving glint.
-        // The sky seen through the glass supplies the neutral component.
-        // Retain about 63% of the pigment after compositing, only once.
-        vec3 tint=pow(pigment,vec3(2.2));
-        frost=tint*(.50+.59*illumination);
-        frost=mix(frost,vec3(.96,1.,1.),.15*fresnel+.19*rim);
-        opacity=.63+.015*fresnel;
-        float lineWidth=1.06+.57*breath+.32*focus;
-        float outline=1.-smoothstep(lineWidth-.38,lineWidth+.38,inset);
-        float shadow=1.-smoothstep(lineWidth+.27,lineWidth+1.36,inset);
-        frost=mix(frost,dark,shadow*live*.85);
-        frost=mix(frost,mix(vec3(1.),vec3(1.4,.88,.17),focus),outline*live);
-        opacity=mix(opacity,1.,live*max(outline,shadow*.78));
-        vec2 star=abs(faceUV-vec2(-.14,.12));
-        float gleam=1.-smoothstep(.35,.49,sqrt(star.x)+sqrt(star.y));
-        float flash=pow(.5+.5*sin(phase+fract(vFinish.y)*16.),4.);
-        float sparkle=live*flash*smoothstep(.40,.62,normal.z)*gleam;
-        frost=mix(frost,vec3(1.),sparkle);
-        opacity=mix(opacity,1.,sparkle);
-      #elif LOOK == 2 || LOOK == 3
-        // Soft unpainted clay and a common dark contour for B and C.
-        vec3 pastel=mix(vec3(1.),pigment,.45);
-        frost=pow(pastel,vec3(2.2))*(.57+.44*illumination);
-        float outline=1.-smoothstep(1.37,2.05,inset);
-        float keyline=1.-smoothstep(2.03,2.76,inset);
-        frost=mix(frost,mix(vec3(1.),vec3(1.,.55,.015),focus),keyline*live);
-        frost=mix(frost,dark,outline*live);
-        #if LOOK == 3
-          vec2 icon=clamp(faceUV/.79+.5,.01,.99);
-          float mark=texture2D(icons,vec2((vFinish.z+icon.x)/columns,icon.y)).r;
-          frost=mix(frost,dark,mark*live*.95);
-        #endif
-      #elif LOOK == 4
-        // A dark keyline separates luminous wires from the bright sky.
-        float lineWidth=1.05+live*(.95+.35*breath);
-        float wire=1.-smoothstep(lineWidth-.38,lineWidth+.38,inset);
-        float lip=1.-smoothstep(lineWidth+.18,lineWidth+.82+live*.9,inset);
-        float glow=live*exp(-max(0.,inset-lineWidth-1.3)*.39);
-        vec3 edgeColor=mix(vColor.rgb,vec3(1.,.65,.012),focus*.62);
-        frost=mix(vColor.rgb,mix(edgeColor,vec3(1.),.6),glow);
-        frost=mix(frost,mix(edgeColor*.19,dark,live),lip);
-        frost=mix(frost,edgeColor*(.87+.2*illumination+.30*live),wire);
-        float hot=live*(1.-smoothstep(.5,1.42,inset));
-        frost=mix(frost,vec3(1.),hot);
-        opacity=max(.10+.60*glow,max((.77+.23*live)*lip,wire));
-      #else
-        // A shared edge receives half the stroke on each adjacent face.
-        // A silhouette has only one front face, so give it the full width.
-        vec3 silhouette=step(vec3(1.5),kind)*step(kind,vec3(2.5));
-        vec3 outside=dist+(1.-silhouette)*10000.;
-        float outer=min(outside.x,min(outside.y,outside.z));
-        float edgeDistance=min(2.*inset,outer);
-        float aa=mix(.72,.38,step(outer,2.*inset));
-        float lineWidth=2.;
-        vec3 charcoal=vec3(.008,.012,.021);
-        vec3 white=vec3(1.);
-        vec3 gold=mix(vec3(1.,.81,.008),vec3(1.,.35,.008),focus);
-        vec3 tint=vColor.rgb*(.53+.57*illumination);
-        vec3 edgeInk=charcoal;
-        float lip=0.,stripe=0.;
-        float nearEdge=exp(-.36*inset);
-        frost=mix(tint,white,.15*fresnel+.14*rim);
-        opacity=.50;
-        #if LOOK == 5
-          // E: the same black 2px contour continues across the painted toy.
-          opacity=.60;
-          frost=mix(frost,gold,live*(.67+.25*nearEdge));
-          stripe=live;
-        #elif LOOK == 6
-          // F: only the outline carries the pigment.
-          opacity=.45;
-          frost=white*(.74+.26*illumination);
-          edgeInk=vColor.rgb;
-          lineWidth=3.;
-          lip=.28+.72*live;
-          stripe=live;
-        #elif LOOK == 7
-          // G: white lattice over glass and paint, yellow on available faces.
-          edgeInk=mix(white,gold,live);
-          lineWidth=3.;
-          lip=.12+.8*live;
-        #elif LOOK == 8
-          // H: trace boundaries, leaving just a suggestion of the grid.
-          edgeInk=mix(charcoal,gold,live);
-          lineWidth=mix(1.6,2.8+breath,live);
-          lip=live*.84;
-          frost=mix(frost,gold,live*nearEdge*(.38+.45*breath));
-        #elif LOOK == 9
-          // I: a light gradient in model space and a softly lit inner edge.
-          float height=.5+.5*vLocal.y;
-          frost=mix(tint*.88,white,.012+.33*height*height+.21*nearEdge);
-          opacity=.56;
-          lineWidth=mix(1.12,2.65,live);
-          edgeInk=mix(charcoal,white,live);
-          lip=.18+.72*live;
-        #else
-          // J: a sparse anti-aliased hatch on the face, never on the paint.
-          float coord=3.*(faceUV.x-faceUV.y);
-          float hatchDist=abs(fract(coord+.5)-.5)/max(fwidth(coord),.0001);
-          float hatch=1.-smoothstep(.17,.86,hatchDist);
-          frost=mix(tint,white,.45*hatch+.18*fresnel);
-          opacity=.35+.13*hatch;
-          lineWidth=mix(2.75,5.3,live);
-          edgeInk=vColor.rgb;
-          lip=.44+.56*live;
-          stripe=live;
-        #endif
-        float band=1.-smoothstep(lineWidth-aa,lineWidth+aa,edgeDistance);
-        float guard=1.-smoothstep(lineWidth+.28,lineWidth+1.92,edgeDistance);
-        float trim=1.-smoothstep(lineWidth+1.4,lineWidth+3.,edgeDistance);
-        #if LOOK == 8
-          vec3 borders=step(vec3(.5),kind)*step(kind,vec3(2.5));
-          vec3 inner=dist+(1.-borders)*10000.;
-          float nearest=min(inner.x,min(inner.y,inner.z));
-          float contour=1.-smoothstep(lineWidth-aa,lineWidth+aa,min(2.*nearest,outer));
-          band=max(contour,band*max(live,.08));
-        #endif
-        #if LOOK == 6 || LOOK == 9
-          vec2 star=abs(faceUV-vec2(-.04,.04));
-          float gleam=1.-smoothstep(.46,.58,sqrt(star.x)+sqrt(star.y));
-          float shine=live*gleam*(.7+.3*breath);
-          #if LOOK == 6
-            frost=mix(frost,charcoal,shine);
-          #else
-            frost=mix(frost,white,shine);
-          #endif
-          opacity=mix(opacity,1.,shine);
-        #endif
-        #if LOOK == 6 || LOOK == 10
-          guard=mix(guard,1.-smoothstep(lineWidth+1.5,lineWidth+3.,edgeDistance),live);
-          trim=1.-smoothstep(lineWidth+3.,lineWidth+4.2,edgeDistance);
-        #endif
-        float under=lip*guard;
-        float highlight=trim*stripe;
-        frost=mix(frost,white,highlight);
-        frost=mix(frost,charcoal,under);
-        frost=mix(frost,edgeInk,band);
-        opacity=mix(opacity,1.,max(band,max(under,highlight)));
-      #endif
-      #endif
-
-      #if LOOK == 0
-        float painted=vFinish.x;
-      #else
-        float r=.95+.84*vFinish.x;
-        float painted=1.-smoothstep(r-.04,r+.04,length(vLocal));
-      #endif
-      #if LOOK == 10
-        float luma=dot(gl_FragColor.rgb,vec3(.213,.715,.072));
-        gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(luma),.13)+.08*rim;
-      #endif
-      vec3 toy=mix(frost,gl_FragColor.rgb,painted)*vAmbient;
-      vec3 width=mix(vec3(.44),vec3(1.06),step(vec3(1.5),kind));
-      vec3 line=(1.-smoothstep(width-.38,width+.38,dist))*step(vec3(.5),kind)*step(kind,vec3(2.5));
-      vec3 border=mix(vec3(.10,.26,.40),vec3(.016,.038,.057),painted);
-      float stroke=max(max(line.x,line.y),line.z)*mix(.43,.87,painted);
-      #if LOOK == 0
-        stroke*=vFinish.z;
-        toy+=painted*(.20*shine+.08*rim);
-      #else
-        // Preserve the full contrast of highlights across shared edges.
-        stroke*=mix(1.-live,1.,painted);
-        #if LOOK == 5 || LOOK == 7 || LOOK == 9
-          // Keep these three outlines on the solid cubes as well.
-          border=edgeInk;
-          stroke=band*painted;
-        #elif LOOK >= 4
-          stroke*=painted;
-        #endif
-        #if LOOK == 2 || LOOK == 3
-          float gloss=pow(max(0.,dot(normal,normalize(vec3(-.25,.43,.87)))),21.);
-          toy+=painted*(.21*gloss+.09*rim);
-        #endif
-      #endif
-      gl_FragColor=vec4(mix(toy,border,stroke),mix(opacity,1.,painted));
-      #include <tonemapping_fragment>`);
-  };
-  const solid=batch(block,enamel,500);
-  // Render the nearest milky surface over the sky and painted toy.
-  // Front-to-back depth writes keep dots on the far side from showing through.
-  const pulse={value:0},previewing={value:0};
-  let ghosts,glassFaces,highlight;
-  if(classic){
-    const glass=roundedBox(.125,true);
-    glassFaces=faceFlags(glass);
-    highlight=surfaceData('highlight',1,glass);
-    ghosts=batch(glass,new T.ShaderMaterial({
-      transparent:true,depthWrite:true,extensions:{derivatives:true},
-      uniforms:{dpi:{value:renderer.getPixelRatio()},breath,pulse,previewing},
-      vertexShader:faceShader+`
-        attribute float highlight;
-        attribute vec3 planeAxis;
-        varying vec2 face,flags;
-        varying vec3 dye,n;
-        void main(){
-          face=uv-.5;
-          flags=vec2(exposed(planeAxis),highlight);
-          dye=instanceColor;
-          n=normalMatrix*mat3(instanceMatrix)*normal;
-          gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
-        }`,
-      fragmentShader:`
-        uniform float dpi,breath,pulse,previewing;
-        varying vec2 face,flags;
-        varying vec3 dye,n;
-        void main(){
-          vec3 normal=normalize(n);
-          float light=dot(normal,normalize(vec3(-.45,.82,.52)));
-          vec3 milk=mix(vec3(.71,.79,.85),vec3(1.),smoothstep(-.52,.85,light));
-          vec2 dx=dFdx(face),dy=dFdy(face);
-          vec2 px=(.5-abs(face))/max(vec2(.00001),dpi*sqrt(dx*dx+dy*dy));
-          float edge=min(px.x,px.y);
-          float live=step(.5,flags.y),focus=step(1.5,flags.y);
-          // Milky future layers carry the target on each exterior panel.
-          float rim=1.-smoothstep(.25,1.15,edge);
-          vec3 rgb=mix(milk,vec3(1.),rim);
-          float alpha=mix(.51,.87,rim);
-          float d=length(face),aa=max(.0001,.5*fwidth(d));
-          float fill=1.-smoothstep(.30-aa,.30+aa,d);
-          float disc=flags.x*(1.-smoothstep(.327-aa,.327+aa,d));
-          rgb=mix(rgb,mix(vec3(.14,.28,.37),dye,fill),disc);
-          alpha=mix(alpha,1.,disc);
-          if(live>.5){
-            // Only the luminous rim carries colour. The centre stays open.
-            float width=2.45+.55*breath+focus*(.6+.7*pulse);
-            float core=1.-smoothstep(width-.8,width,edge);
-            float halo=1.-smoothstep(width-.4,width+2.,edge);
-            float key=1.-smoothstep(.15,.92,edge);
-            vec3 glow=mix(dye,vec3(1.),.08*breath+focus*.4*pulse);
-            rgb=mix(glow,vec3(.06,.18,.26),key);
-            rgb=mix(rgb,vec3(1.),focus*key);
-            alpha=max(core,.34*halo);
-          }
-          // Let a held delivery show through any nearer unbuilt glass.
-          alpha*=1.-previewing*(1.-focus)*.65;
-          gl_FragColor=vec4(rgb,alpha);
-        }`
-    }),500);
-    // Allocate instance colours before begin() resets the draw count.
-    ghosts.setColorAt(0,shade);
-    ghosts.renderOrder=1;
-  }
+  const pulse={value:0};
+  const drawCubes=studySurface(look,{T,renderer,batch,put,surfaceData,pulse});
   const rot=new T.Euler(),v=new T.Vector3(),q=new T.Quaternion(),orientation=new T.Quaternion();
   const shells=new WeakMap();
   function figure(blocks,filled,ready,pops,ox,oy,size,yaw,pitch,time,tilt,preview=[],heldMs=0){
     if(!shells.has(blocks))shells.set(blocks,voxelShell(blocks));
     const shell=shells.get(blocks);
-    phase.value=time*.0028;
     pulse.value=.5+.5*Math.cos(heldMs*.009);
-    breath.value=.5+.5*Math.sin(phase.value);
     const done=blocks.map((_,i)=>filled[i]==='1'&&!(pops[i]>time));
-    const shapes=classic?done.map((placed,i)=>glassSize(
-      placed?time-(pops[i]??-Infinity):-1)):null;
-    let surface=shell;
-    if(classic){
-      const joined=shapes.map(s=>s.join===1);
-      if(!shell.joined||joined.some((value,i)=>value!==shell.joined[i])){
-        shell.joined=joined;
-        shell.solid=paintedSurface(blocks,joined);
-      }
-      surface=shell.solid;
-    }
-    if(litShell!==surface){
-      surface.ambient.forEach((a,i)=>{
-        back.setXYZW(i,a[0],a[1],a[2],a[3]);
-        front.setXYZW(i,a[4],a[5],a[6],a[7]);
-      });
-      front.needsUpdate=back.needsUpdate=true;
-      litShell=surface;
-    }
     const mid=blocks.at(-1).y/2;
     rot.set(pitch,yaw,tilt,'XYZ');q.setFromEuler(rot);
     const dir=v.set(0,0,1).applyQuaternion(orientation.copy(q).invert()).toArray();
-    const sides=shell.dirs.map(n=>new T.Vector3(...n).applyQuaternion(q).multiplyScalar(size/2));
     const points=blocks.map((b,i)=>{
       v.set(b.x,b.y-mid,b.z).applyQuaternion(q).multiplyScalar(size);
       return {x:ox+v.x,y:oy-v.y,z:v.z,i,hidden:true};
     });
-    if(classic){
-      const wave=Math.sin(time*.005);
-      const selected=new Set(preview);
-      previewing.value=selected.size?1:0;
-      // Draw the nearest highlighted faces first so front glass can
-      // blend over them. Opaque completed blocks still occlude naturally.
-      const active=new Set(ready);
-      const order=points.slice().sort((a,b)=>selected.has(b.i)-selected.has(a.i)||
-        active.has(b.i)-active.has(a.i)||b.z-a.z);
-      for(const p of order){
-        if(done[p.i])continue;
-        const b=blocks[p.i],live=active.has(p.i);
-        // A held delivery also previews cubes it will support itself.
-        const held=selected.has(p.i);
-        const w=size*(held?.48+.02*pulse.value:live?.475+.015*wave:.435);
-        glassFaces.set(ghosts.count,shell.exterior[p.i]);
-        highlight.setX(ghosts.count,held?2:live?1:0);
-        ghosts.setColorAt(ghosts.count,shade.set(paint[b.c]));
-        put(ghosts,null,p.x,p.y,p.z,w,w,w,tilt,yaw,pitch);
-        p.hidden=live&&behindGlass(p,points,size);
-      }
-      glassFaces.update();
-      highlight.needsUpdate=true;
-    }
-    const lift=matte?new T.Vector3(0,size*.03*breath.value,0).applyQuaternion(q):null;
-    rotation.setFromMatrix4(matrix.makeRotationFromQuaternion(q));
-    for(const p of points){
-      const i=p.i,b=blocks[i];
-      const age=time-(pops[i]??-Infinity),painted=done[i]?Math.min(1,age/155):0;
-      const pop=done[i]&&age<212?Math.sin(age*Math.PI/212)*.115:0;
-      const live=ready.includes(i);
-      if(live&&lift){p.x+=lift.x;p.y-=lift.y;p.z+=lift.z}
-      const shape=shapes?.[i];
-      const w=shape?size*.5*shape.width:size*(.5+pop);
-      const h=shape?size*.5*shape.height:w;
-      put(solid,null,p.x,p.y,p.z,w,h,w,tilt,yaw,pitch);
-      const color=b.c==='W'?'#ffdfa3':paint[b.c];
-      solid.setColorAt(i,shade.copy(tint(color)).multiplyScalar(classic?1:.82+.18*b.tone/100));
-      const focus=preview.includes(i);
-      const offset=look==='A'?(i%7)*.06:0;
-      const intensity=live?(focus?2:1)+offset:0;
-      if(classic){
-        finishState.setXYZ(i,shape.paint,0,shape.join);
-        solidFaces.set(i,done[i]?surface.exterior[i]:0);
-      }else{
-        finishState.setXYZ(i,painted,intensity,colors.indexOf(b.c));
-        solidFaces.set(i,done[i]||(matte&&live)?63:shell.exterior[i]);
-      }
-      plus.setXYZ(i,surface.edge(i,0,done,dir),surface.edge(i,2,done,dir),surface.edge(i,4,done,dir));
-      minus.setXYZ(i,surface.edge(i,1,done,dir),surface.edge(i,3,done,dir),surface.edge(i,5,done,dir));
-      if(!classic&&!done[i]){
-        if(!live)continue;
-        const side=shell.markerFace(i,dir);
-        if(side<0)continue;
-        // Only the turn cue and the crown need a projected anchor.
-        const offset=sides[side];
-        p.hidden=false;
-        p.marker={x:p.x+offset.x,y:p.y-offset.y,radius:size*.175};
-        continue;
-      }
-      if(b.eye&&done[i]&&Math.cos(yaw)>0){
-        function dot(x,y,z,r,color){
-          v.set(x,y,z).applyQuaternion(q).multiplyScalar(size);
-          put(balls,color,p.x+v.x,p.y-v.y,p.z+v.z,size*r,size*r,size*r);
-        }
-        dot(0,0,.445,.284,'#1c1517');
-        dot(-.085,.11,.697,.084,'#ffffff');
-        dot(.113,-.07,.698,.039,'#fff8ed');
-      }
-    }
-    if(classic&&!done.includes(true))solid.count=0;
-    solidFaces.update();
-    finishState.needsUpdate=plus.needsUpdate=minus.needsUpdate=true;
+    // During a flight, keep the dot until the package actually arrives.
+    // The solver already reserved that cube and never reads this view.
+    const shown=done.some((placed,i)=>!placed&&filled[i]==='1')
+      ?blocks.flatMap(({below},i)=>!done[i]&&(below<0||done[below])?[i]:[]):ready;
+    drawCubes(blocks,points,done,shown,preview,size,tilt,yaw,pitch,shell,dir,time,pops);
     return points;
   }
   function begin(){for(const b of batches)b.count=0;}
@@ -1008,10 +670,11 @@ function toyScene(canvas,requestedLook) {
 }
 if(typeof module!=='undefined')module.exports={voxelShell,paintedSurface,glassSize,behindGlass};
 
-const levels=[{"name":"Щенок","metrics":{"width":7,"height":7,"depth":7},"blocks":[{"x":-1,"y":0,"z":3,"c":"W","below":-1},{"x":0,"y":0,"z":3,"c":"W","below":-1},{"x":1,"y":0,"z":3,"c":"W","below":-1},{"x":-2,"y":0,"z":2,"c":"O","below":-1},{"x":-1,"y":0,"z":2,"c":"W","below":-1},{"x":0,"y":0,"z":2,"c":"W","below":-1},{"x":1,"y":0,"z":2,"c":"W","below":-1},{"x":2,"y":0,"z":2,"c":"O","below":-1},{"x":-3,"y":0,"z":1,"c":"D","below":-1},{"x":-2,"y":0,"z":1,"c":"O","below":-1},{"x":-1,"y":0,"z":1,"c":"W","below":-1},{"x":0,"y":0,"z":1,"c":"W","below":-1},{"x":1,"y":0,"z":1,"c":"W","below":-1},{"x":2,"y":0,"z":1,"c":"O","below":-1},{"x":3,"y":0,"z":1,"c":"D","below":-1},{"x":-3,"y":0,"z":0,"c":"D","below":-1},{"x":-2,"y":0,"z":0,"c":"O","below":-1},{"x":-1,"y":0,"z":0,"c":"W","below":-1},{"x":0,"y":0,"z":0,"c":"W","below":-1},{"x":1,"y":0,"z":0,"c":"W","below":-1},{"x":2,"y":0,"z":0,"c":"O","below":-1},{"x":3,"y":0,"z":0,"c":"D","below":-1},{"x":-2,"y":0,"z":-1,"c":"D","below":-1},{"x":-1,"y":0,"z":-1,"c":"D","below":-1},{"x":0,"y":0,"z":-1,"c":"R","below":-1},{"x":1,"y":0,"z":-1,"c":"D","below":-1},{"x":2,"y":0,"z":-1,"c":"D","below":-1},{"x":-2,"y":0,"z":-2,"c":"D","below":-1},{"x":-1,"y":0,"z":-2,"c":"D","below":-1},{"x":0,"y":0,"z":-2,"c":"W","below":-1},{"x":1,"y":0,"z":-2,"c":"D","below":-1},{"x":2,"y":0,"z":-2,"c":"D","below":-1},{"x":-1,"y":0,"z":-3,"c":"O","below":-1},{"x":0,"y":0,"z":-3,"c":"D","below":-1},{"x":1,"y":0,"z":-3,"c":"O","below":-1},{"x":-1,"y":1,"z":3,"c":"W","below":0},{"x":0,"y":1,"z":3,"c":"W","below":1},{"x":1,"y":1,"z":3,"c":"W","below":2},{"x":-2,"y":1,"z":2,"c":"O","below":3},{"x":-1,"y":1,"z":2,"c":"W","below":4},{"x":0,"y":1,"z":2,"c":"W","below":5},{"x":1,"y":1,"z":2,"c":"W","below":6},{"x":2,"y":1,"z":2,"c":"O","below":7},{"x":-3,"y":1,"z":1,"c":"D","below":8},{"x":-2,"y":1,"z":1,"c":"O","below":9},{"x":-1,"y":1,"z":1,"c":"O","below":10},{"x":0,"y":1,"z":1,"c":"O","below":11},{"x":1,"y":1,"z":1,"c":"O","below":12},{"x":2,"y":1,"z":1,"c":"O","below":13},{"x":3,"y":1,"z":1,"c":"D","below":14},{"x":-3,"y":1,"z":0,"c":"D","below":15},{"x":-2,"y":1,"z":0,"c":"O","below":16},{"x":-1,"y":1,"z":0,"c":"O","below":17},{"x":0,"y":1,"z":0,"c":"O","below":18},{"x":1,"y":1,"z":0,"c":"O","below":19},{"x":2,"y":1,"z":0,"c":"O","below":20},{"x":3,"y":1,"z":0,"c":"D","below":21},{"x":-2,"y":1,"z":-1,"c":"O","below":22},{"x":-1,"y":1,"z":-1,"c":"O","below":23},{"x":0,"y":1,"z":-1,"c":"O","below":24},{"x":1,"y":1,"z":-1,"c":"O","below":25},{"x":2,"y":1,"z":-1,"c":"O","below":26},{"x":-2,"y":1,"z":-2,"c":"O","below":27},{"x":-1,"y":1,"z":-2,"c":"O","below":28},{"x":0,"y":1,"z":-2,"c":"O","below":29},{"x":1,"y":1,"z":-2,"c":"O","below":30},{"x":2,"y":1,"z":-2,"c":"O","below":31},{"x":-1,"y":1,"z":-3,"c":"O","below":32},{"x":0,"y":1,"z":-3,"c":"O","below":33},{"x":1,"y":1,"z":-3,"c":"O","below":34},{"x":-1,"y":2,"z":3,"c":"R","below":35},{"x":0,"y":2,"z":3,"c":"R","below":36},{"x":1,"y":2,"z":3,"c":"R","below":37},{"x":-2,"y":2,"z":2,"c":"R","below":38},{"x":-1,"y":2,"z":2,"c":"R","below":39},{"x":0,"y":2,"z":2,"c":"R","below":40},{"x":1,"y":2,"z":2,"c":"R","below":41},{"x":2,"y":2,"z":2,"c":"R","below":42},{"x":-3,"y":2,"z":1,"c":"D","below":43},{"x":-2,"y":2,"z":1,"c":"R","below":44},{"x":-1,"y":2,"z":1,"c":"R","below":45},{"x":0,"y":2,"z":1,"c":"R","below":46},{"x":1,"y":2,"z":1,"c":"R","below":47},{"x":2,"y":2,"z":1,"c":"R","below":48},{"x":3,"y":2,"z":1,"c":"D","below":49},{"x":-3,"y":2,"z":0,"c":"D","below":50},{"x":-2,"y":2,"z":0,"c":"R","below":51},{"x":-1,"y":2,"z":0,"c":"R","below":52},{"x":0,"y":2,"z":0,"c":"R","below":53},{"x":1,"y":2,"z":0,"c":"R","below":54},{"x":2,"y":2,"z":0,"c":"R","below":55},{"x":3,"y":2,"z":0,"c":"D","below":56},{"x":-2,"y":2,"z":-1,"c":"R","below":57},{"x":-1,"y":2,"z":-1,"c":"R","below":58},{"x":0,"y":2,"z":-1,"c":"R","below":59},{"x":1,"y":2,"z":-1,"c":"R","below":60},{"x":2,"y":2,"z":-1,"c":"R","below":61},{"x":-2,"y":2,"z":-2,"c":"R","below":62},{"x":-1,"y":2,"z":-2,"c":"R","below":63},{"x":0,"y":2,"z":-2,"c":"R","below":64},{"x":1,"y":2,"z":-2,"c":"R","below":65},{"x":2,"y":2,"z":-2,"c":"R","below":66},{"x":0,"y":2,"z":-3,"c":"R","below":68},{"x":-1,"y":3,"z":3,"c":"W","below":70},{"x":0,"y":3,"z":3,"c":"W","below":71},{"x":1,"y":3,"z":3,"c":"W","below":72},{"x":-2,"y":3,"z":2,"c":"O","below":73},{"x":-1,"y":3,"z":2,"c":"W","below":74},{"x":0,"y":3,"z":2,"c":"W","below":75},{"x":1,"y":3,"z":2,"c":"W","below":76},{"x":2,"y":3,"z":2,"c":"O","below":77},{"x":-3,"y":3,"z":1,"c":"D","below":78},{"x":-2,"y":3,"z":1,"c":"O","below":79},{"x":-1,"y":3,"z":1,"c":"O","below":80},{"x":0,"y":3,"z":1,"c":"O","below":81},{"x":1,"y":3,"z":1,"c":"O","below":82},{"x":2,"y":3,"z":1,"c":"O","below":83},{"x":3,"y":3,"z":1,"c":"D","below":84},{"x":-3,"y":3,"z":0,"c":"D","below":85},{"x":-2,"y":3,"z":0,"c":"O","below":86},{"x":-1,"y":3,"z":0,"c":"O","below":87},{"x":0,"y":3,"z":0,"c":"O","below":88},{"x":1,"y":3,"z":0,"c":"O","below":89},{"x":2,"y":3,"z":0,"c":"O","below":90},{"x":3,"y":3,"z":0,"c":"D","below":91},{"x":-2,"y":3,"z":-1,"c":"O","below":92},{"x":-1,"y":3,"z":-1,"c":"O","below":93},{"x":0,"y":3,"z":-1,"c":"O","below":94},{"x":1,"y":3,"z":-1,"c":"O","below":95},{"x":2,"y":3,"z":-1,"c":"O","below":96},{"x":-1,"y":4,"z":3,"c":"W","below":103},{"x":0,"y":4,"z":3,"c":"D","below":104},{"x":1,"y":4,"z":3,"c":"W","below":105},{"x":-2,"y":4,"z":2,"c":"O","below":106},{"x":-1,"y":4,"z":2,"c":"W","below":107},{"x":0,"y":4,"z":2,"c":"W","below":108},{"x":1,"y":4,"z":2,"c":"W","below":109},{"x":2,"y":4,"z":2,"c":"O","below":110},{"x":-3,"y":4,"z":1,"c":"D","below":111},{"x":-2,"y":4,"z":1,"c":"O","below":112},{"x":-1,"y":4,"z":1,"c":"O","below":113},{"x":0,"y":4,"z":1,"c":"O","below":114},{"x":1,"y":4,"z":1,"c":"O","below":115},{"x":2,"y":4,"z":1,"c":"O","below":116},{"x":3,"y":4,"z":1,"c":"D","below":117},{"x":-3,"y":4,"z":0,"c":"D","below":118},{"x":-2,"y":4,"z":0,"c":"O","below":119},{"x":-1,"y":4,"z":0,"c":"O","below":120},{"x":0,"y":4,"z":0,"c":"O","below":121},{"x":1,"y":4,"z":0,"c":"O","below":122},{"x":2,"y":4,"z":0,"c":"O","below":123},{"x":3,"y":4,"z":0,"c":"D","below":124},{"x":-2,"y":5,"z":2,"c":"O","below":133},{"x":-1,"y":5,"z":2,"c":"D","below":134,"eye":true},{"x":0,"y":5,"z":2,"c":"O","below":135},{"x":1,"y":5,"z":2,"c":"D","below":136,"eye":true},{"x":2,"y":5,"z":2,"c":"O","below":137},{"x":-3,"y":5,"z":1,"c":"D","below":138},{"x":-2,"y":5,"z":1,"c":"O","below":139},{"x":-1,"y":5,"z":1,"c":"O","below":140},{"x":0,"y":5,"z":1,"c":"O","below":141},{"x":1,"y":5,"z":1,"c":"O","below":142},{"x":2,"y":5,"z":1,"c":"O","below":143},{"x":3,"y":5,"z":1,"c":"D","below":144},{"x":-3,"y":5,"z":0,"c":"D","below":145},{"x":-2,"y":5,"z":0,"c":"O","below":146},{"x":-1,"y":5,"z":0,"c":"O","below":147},{"x":0,"y":5,"z":0,"c":"O","below":148},{"x":1,"y":5,"z":0,"c":"O","below":149},{"x":2,"y":5,"z":0,"c":"O","below":150},{"x":3,"y":5,"z":0,"c":"D","below":151},{"x":-2,"y":6,"z":2,"c":"O","below":152},{"x":-1,"y":6,"z":2,"c":"O","below":153},{"x":0,"y":6,"z":2,"c":"O","below":154},{"x":1,"y":6,"z":2,"c":"O","below":155},{"x":2,"y":6,"z":2,"c":"O","below":156},{"x":-2,"y":6,"z":1,"c":"O","below":158},{"x":-1,"y":6,"z":1,"c":"O","below":159},{"x":0,"y":6,"z":1,"c":"O","below":160},{"x":1,"y":6,"z":1,"c":"O","below":161},{"x":2,"y":6,"z":1,"c":"O","below":162},{"x":-2,"y":6,"z":0,"c":"O","below":165},{"x":-1,"y":6,"z":0,"c":"O","below":166},{"x":0,"y":6,"z":0,"c":"O","below":167},{"x":1,"y":6,"z":0,"c":"O","below":168},{"x":2,"y":6,"z":0,"c":"O","below":169}],"seed":10260,"capacity":4,"fullyVisible":true,"queues":[["O12","O18","O12","O12"],["D18","D18"],["W6","R18","W6","W18","R12"],["O6","O18","O12"]],"hint":"1"},{"name":"Утёнок","metrics":{"width":7,"height":7,"depth":8},"blocks":[{"x":-1,"y":0,"z":3.5,"c":"O","below":-1},{"x":0,"y":0,"z":3.5,"c":"O","below":-1},{"x":1,"y":0,"z":3.5,"c":"O","below":-1},{"x":-2,"y":0,"z":2.5,"c":"O","below":-1},{"x":-1,"y":0,"z":2.5,"c":"O","below":-1},{"x":0,"y":0,"z":2.5,"c":"O","below":-1},{"x":1,"y":0,"z":2.5,"c":"O","below":-1},{"x":2,"y":0,"z":2.5,"c":"O","below":-1},{"x":-2,"y":0,"z":1.5,"c":"O","below":-1},{"x":-1,"y":0,"z":1.5,"c":"O","below":-1},{"x":0,"y":0,"z":1.5,"c":"O","below":-1},{"x":1,"y":0,"z":1.5,"c":"O","below":-1},{"x":2,"y":0,"z":1.5,"c":"O","below":-1},{"x":-2,"y":0,"z":0.5,"c":"O","below":-1},{"x":-1,"y":0,"z":0.5,"c":"O","below":-1},{"x":0,"y":0,"z":0.5,"c":"O","below":-1},{"x":1,"y":0,"z":0.5,"c":"O","below":-1},{"x":2,"y":0,"z":0.5,"c":"O","below":-1},{"x":-3,"y":0,"z":-0.5,"c":"O","below":-1},{"x":-2,"y":0,"z":-0.5,"c":"O","below":-1},{"x":-1,"y":0,"z":-0.5,"c":"O","below":-1},{"x":0,"y":0,"z":-0.5,"c":"O","below":-1},{"x":1,"y":0,"z":-0.5,"c":"O","below":-1},{"x":2,"y":0,"z":-0.5,"c":"O","below":-1},{"x":3,"y":0,"z":-0.5,"c":"O","below":-1},{"x":-3,"y":0,"z":-1.5,"c":"W","below":-1},{"x":-2,"y":0,"z":-1.5,"c":"O","below":-1},{"x":-1,"y":0,"z":-1.5,"c":"Y","below":-1},{"x":0,"y":0,"z":-1.5,"c":"Y","below":-1},{"x":1,"y":0,"z":-1.5,"c":"Y","below":-1},{"x":2,"y":0,"z":-1.5,"c":"O","below":-1},{"x":3,"y":0,"z":-1.5,"c":"W","below":-1},{"x":-2,"y":0,"z":-2.5,"c":"W","below":-1},{"x":-1,"y":0,"z":-2.5,"c":"Y","below":-1},{"x":0,"y":0,"z":-2.5,"c":"Y","below":-1},{"x":1,"y":0,"z":-2.5,"c":"Y","below":-1},{"x":2,"y":0,"z":-2.5,"c":"W","below":-1},{"x":-1,"y":0,"z":-3.5,"c":"Y","below":-1},{"x":0,"y":0,"z":-3.5,"c":"W","below":-1},{"x":1,"y":0,"z":-3.5,"c":"Y","below":-1},{"x":-1,"y":1,"z":3.5,"c":"O","below":0},{"x":0,"y":1,"z":3.5,"c":"O","below":1},{"x":1,"y":1,"z":3.5,"c":"O","below":2},{"x":-2,"y":1,"z":2.5,"c":"Y","below":3},{"x":-1,"y":1,"z":2.5,"c":"W","below":4},{"x":0,"y":1,"z":2.5,"c":"W","below":5},{"x":1,"y":1,"z":2.5,"c":"W","below":6},{"x":2,"y":1,"z":2.5,"c":"Y","below":7},{"x":-2,"y":1,"z":1.5,"c":"Y","below":8},{"x":-1,"y":1,"z":1.5,"c":"W","below":9},{"x":0,"y":1,"z":1.5,"c":"W","below":10},{"x":1,"y":1,"z":1.5,"c":"W","below":11},{"x":2,"y":1,"z":1.5,"c":"Y","below":12},{"x":-2,"y":1,"z":0.5,"c":"Y","below":13},{"x":-1,"y":1,"z":0.5,"c":"W","below":14},{"x":0,"y":1,"z":0.5,"c":"W","below":15},{"x":1,"y":1,"z":0.5,"c":"W","below":16},{"x":2,"y":1,"z":0.5,"c":"Y","below":17},{"x":-3,"y":1,"z":-0.5,"c":"W","below":18},{"x":-2,"y":1,"z":-0.5,"c":"W","below":19},{"x":-1,"y":1,"z":-0.5,"c":"W","below":20},{"x":0,"y":1,"z":-0.5,"c":"W","below":21},{"x":1,"y":1,"z":-0.5,"c":"W","below":22},{"x":2,"y":1,"z":-0.5,"c":"W","below":23},{"x":3,"y":1,"z":-0.5,"c":"W","below":24},{"x":-3,"y":1,"z":-1.5,"c":"W","below":25},{"x":-2,"y":1,"z":-1.5,"c":"W","below":26},{"x":-1,"y":1,"z":-1.5,"c":"W","below":27},{"x":0,"y":1,"z":-1.5,"c":"W","below":28},{"x":1,"y":1,"z":-1.5,"c":"W","below":29},{"x":2,"y":1,"z":-1.5,"c":"W","below":30},{"x":3,"y":1,"z":-1.5,"c":"W","below":31},{"x":-2,"y":1,"z":-2.5,"c":"W","below":32},{"x":-1,"y":1,"z":-2.5,"c":"W","below":33},{"x":0,"y":1,"z":-2.5,"c":"W","below":34},{"x":1,"y":1,"z":-2.5,"c":"W","below":35},{"x":2,"y":1,"z":-2.5,"c":"W","below":36},{"x":-1,"y":1,"z":-3.5,"c":"W","below":37},{"x":0,"y":1,"z":-3.5,"c":"W","below":38},{"x":1,"y":1,"z":-3.5,"c":"W","below":39},{"x":-1,"y":2,"z":3.5,"c":"O","below":40},{"x":0,"y":2,"z":3.5,"c":"O","below":41},{"x":1,"y":2,"z":3.5,"c":"O","below":42},{"x":-2,"y":2,"z":2.5,"c":"B","below":43},{"x":-1,"y":2,"z":2.5,"c":"B","below":44},{"x":0,"y":2,"z":2.5,"c":"B","below":45},{"x":1,"y":2,"z":2.5,"c":"B","below":46},{"x":2,"y":2,"z":2.5,"c":"B","below":47},{"x":-2,"y":2,"z":1.5,"c":"B","below":48},{"x":-1,"y":2,"z":1.5,"c":"B","below":49},{"x":0,"y":2,"z":1.5,"c":"B","below":50},{"x":1,"y":2,"z":1.5,"c":"B","below":51},{"x":2,"y":2,"z":1.5,"c":"B","below":52},{"x":-2,"y":2,"z":0.5,"c":"B","below":53},{"x":-1,"y":2,"z":0.5,"c":"B","below":54},{"x":0,"y":2,"z":0.5,"c":"B","below":55},{"x":1,"y":2,"z":0.5,"c":"B","below":56},{"x":2,"y":2,"z":0.5,"c":"B","below":57},{"x":-3,"y":2,"z":-0.5,"c":"W","below":58},{"x":-2,"y":2,"z":-0.5,"c":"B","below":59},{"x":-1,"y":2,"z":-0.5,"c":"B","below":60},{"x":0,"y":2,"z":-0.5,"c":"B","below":61},{"x":1,"y":2,"z":-0.5,"c":"B","below":62},{"x":2,"y":2,"z":-0.5,"c":"B","below":63},{"x":3,"y":2,"z":-0.5,"c":"W","below":64},{"x":-3,"y":2,"z":-1.5,"c":"W","below":65},{"x":-2,"y":2,"z":-1.5,"c":"B","below":66},{"x":-1,"y":2,"z":-1.5,"c":"B","below":67},{"x":0,"y":2,"z":-1.5,"c":"B","below":68},{"x":1,"y":2,"z":-1.5,"c":"B","below":69},{"x":2,"y":2,"z":-1.5,"c":"B","below":70},{"x":3,"y":2,"z":-1.5,"c":"W","below":71},{"x":-2,"y":2,"z":-2.5,"c":"B","below":72},{"x":-1,"y":2,"z":-2.5,"c":"B","below":73},{"x":0,"y":2,"z":-2.5,"c":"B","below":74},{"x":1,"y":2,"z":-2.5,"c":"B","below":75},{"x":2,"y":2,"z":-2.5,"c":"B","below":76},{"x":-1,"y":2,"z":-3.5,"c":"B","below":77},{"x":0,"y":2,"z":-3.5,"c":"B","below":78},{"x":1,"y":2,"z":-3.5,"c":"B","below":79},{"x":-1,"y":3,"z":3.5,"c":"O","below":80},{"x":0,"y":3,"z":3.5,"c":"O","below":81},{"x":1,"y":3,"z":3.5,"c":"O","below":82},{"x":-2,"y":3,"z":2.5,"c":"Y","below":83},{"x":-1,"y":3,"z":2.5,"c":"Y","below":84},{"x":0,"y":3,"z":2.5,"c":"Y","below":85},{"x":1,"y":3,"z":2.5,"c":"Y","below":86},{"x":2,"y":3,"z":2.5,"c":"Y","below":87},{"x":-2,"y":3,"z":1.5,"c":"Y","below":88},{"x":-1,"y":3,"z":1.5,"c":"Y","below":89},{"x":0,"y":3,"z":1.5,"c":"Y","below":90},{"x":1,"y":3,"z":1.5,"c":"Y","below":91},{"x":2,"y":3,"z":1.5,"c":"Y","below":92},{"x":-2,"y":3,"z":0.5,"c":"Y","below":93},{"x":-1,"y":3,"z":0.5,"c":"Y","below":94},{"x":0,"y":3,"z":0.5,"c":"Y","below":95},{"x":1,"y":3,"z":0.5,"c":"Y","below":96},{"x":2,"y":3,"z":0.5,"c":"Y","below":97},{"x":-3,"y":3,"z":-0.5,"c":"W","below":98},{"x":-2,"y":3,"z":-0.5,"c":"W","below":99},{"x":-1,"y":3,"z":-0.5,"c":"Y","below":100},{"x":0,"y":3,"z":-0.5,"c":"Y","below":101},{"x":1,"y":3,"z":-0.5,"c":"Y","below":102},{"x":2,"y":3,"z":-0.5,"c":"W","below":103},{"x":3,"y":3,"z":-0.5,"c":"W","below":104},{"x":-3,"y":3,"z":-1.5,"c":"W","below":105},{"x":-2,"y":3,"z":-1.5,"c":"W","below":106},{"x":-1,"y":3,"z":-1.5,"c":"Y","below":107},{"x":0,"y":3,"z":-1.5,"c":"Y","below":108},{"x":1,"y":3,"z":-1.5,"c":"Y","below":109},{"x":2,"y":3,"z":-1.5,"c":"W","below":110},{"x":3,"y":3,"z":-1.5,"c":"W","below":111},{"x":-2,"y":4,"z":2.5,"c":"Y","below":123},{"x":-1,"y":4,"z":2.5,"c":"Y","below":124},{"x":0,"y":4,"z":2.5,"c":"Y","below":125},{"x":1,"y":4,"z":2.5,"c":"Y","below":126},{"x":2,"y":4,"z":2.5,"c":"Y","below":127},{"x":-2,"y":4,"z":1.5,"c":"Y","below":128},{"x":-1,"y":4,"z":1.5,"c":"Y","below":129},{"x":0,"y":4,"z":1.5,"c":"Y","below":130},{"x":1,"y":4,"z":1.5,"c":"Y","below":131},{"x":2,"y":4,"z":1.5,"c":"Y","below":132},{"x":-2,"y":4,"z":0.5,"c":"Y","below":133},{"x":-1,"y":4,"z":0.5,"c":"Y","below":134},{"x":0,"y":4,"z":0.5,"c":"Y","below":135},{"x":1,"y":4,"z":0.5,"c":"Y","below":136},{"x":2,"y":4,"z":0.5,"c":"Y","below":137},{"x":-2,"y":5,"z":2.5,"c":"Y","below":152},{"x":-1,"y":5,"z":2.5,"c":"B","below":153,"eye":true},{"x":0,"y":5,"z":2.5,"c":"Y","below":154},{"x":1,"y":5,"z":2.5,"c":"B","below":155,"eye":true},{"x":2,"y":5,"z":2.5,"c":"Y","below":156},{"x":-2,"y":5,"z":1.5,"c":"Y","below":157},{"x":-1,"y":5,"z":1.5,"c":"Y","below":158},{"x":0,"y":5,"z":1.5,"c":"Y","below":159},{"x":1,"y":5,"z":1.5,"c":"Y","below":160},{"x":2,"y":5,"z":1.5,"c":"Y","below":161},{"x":-2,"y":5,"z":0.5,"c":"Y","below":162},{"x":-1,"y":5,"z":0.5,"c":"Y","below":163},{"x":0,"y":5,"z":0.5,"c":"B","below":164},{"x":1,"y":5,"z":0.5,"c":"Y","below":165},{"x":2,"y":5,"z":0.5,"c":"Y","below":166},{"x":-2,"y":6,"z":2.5,"c":"Y","below":167},{"x":-1,"y":6,"z":2.5,"c":"Y","below":168},{"x":0,"y":6,"z":2.5,"c":"Y","below":169},{"x":1,"y":6,"z":2.5,"c":"Y","below":170},{"x":2,"y":6,"z":2.5,"c":"Y","below":171},{"x":-2,"y":6,"z":1.5,"c":"Y","below":172},{"x":-1,"y":6,"z":1.5,"c":"Y","below":173},{"x":0,"y":6,"z":1.5,"c":"Y","below":174},{"x":1,"y":6,"z":1.5,"c":"Y","below":175},{"x":2,"y":6,"z":1.5,"c":"Y","below":176}],"seed":20115,"capacity":4,"fullyVisible":true,"queues":[["Y18","Y12","Y18"],["Y6","Y18"],["B18","O6","O18","B6","B12","O12"],["W6","W6","W18","W18"]]},{"name":"Кошка","metrics":{"width":7,"height":9,"depth":8},"blocks":[{"x":-1,"y":0,"z":3.5,"c":"W","below":-1},{"x":0,"y":0,"z":3.5,"c":"W","below":-1},{"x":1,"y":0,"z":3.5,"c":"W","below":-1},{"x":-2,"y":0,"z":2.5,"c":"W","below":-1},{"x":-1,"y":0,"z":2.5,"c":"W","below":-1},{"x":0,"y":0,"z":2.5,"c":"W","below":-1},{"x":1,"y":0,"z":2.5,"c":"W","below":-1},{"x":2,"y":0,"z":2.5,"c":"W","below":-1},{"x":-2,"y":0,"z":1.5,"c":"W","below":-1},{"x":-1,"y":0,"z":1.5,"c":"W","below":-1},{"x":0,"y":0,"z":1.5,"c":"W","below":-1},{"x":1,"y":0,"z":1.5,"c":"W","below":-1},{"x":2,"y":0,"z":1.5,"c":"W","below":-1},{"x":-2,"y":0,"z":0.5,"c":"W","below":-1},{"x":-1,"y":0,"z":0.5,"c":"W","below":-1},{"x":0,"y":0,"z":0.5,"c":"W","below":-1},{"x":1,"y":0,"z":0.5,"c":"W","below":-1},{"x":2,"y":0,"z":0.5,"c":"W","below":-1},{"x":-2,"y":0,"z":-0.5,"c":"D","below":-1},{"x":-1,"y":0,"z":-0.5,"c":"D","below":-1},{"x":0,"y":0,"z":-0.5,"c":"D","below":-1},{"x":1,"y":0,"z":-0.5,"c":"D","below":-1},{"x":2,"y":0,"z":-0.5,"c":"D","below":-1},{"x":-2,"y":0,"z":-1.5,"c":"D","below":-1},{"x":-1,"y":0,"z":-1.5,"c":"D","below":-1},{"x":0,"y":0,"z":-1.5,"c":"D","below":-1},{"x":1,"y":0,"z":-1.5,"c":"D","below":-1},{"x":2,"y":0,"z":-1.5,"c":"D","below":-1},{"x":-2,"y":0,"z":-2.5,"c":"D","below":-1},{"x":-1,"y":0,"z":-2.5,"c":"D","below":-1},{"x":0,"y":0,"z":-2.5,"c":"D","below":-1},{"x":1,"y":0,"z":-2.5,"c":"D","below":-1},{"x":2,"y":0,"z":-2.5,"c":"D","below":-1},{"x":3,"y":0,"z":-2.5,"c":"D","below":-1},{"x":-1,"y":0,"z":-3.5,"c":"D","below":-1},{"x":0,"y":0,"z":-3.5,"c":"D","below":-1},{"x":1,"y":0,"z":-3.5,"c":"D","below":-1},{"x":2,"y":0,"z":-3.5,"c":"D","below":-1},{"x":3,"y":0,"z":-3.5,"c":"D","below":-1},{"x":-1,"y":1,"z":3.5,"c":"W","below":0},{"x":0,"y":1,"z":3.5,"c":"W","below":1},{"x":1,"y":1,"z":3.5,"c":"W","below":2},{"x":-2,"y":1,"z":2.5,"c":"Y","below":3},{"x":-1,"y":1,"z":2.5,"c":"W","below":4},{"x":0,"y":1,"z":2.5,"c":"W","below":5},{"x":1,"y":1,"z":2.5,"c":"W","below":6},{"x":2,"y":1,"z":2.5,"c":"Y","below":7},{"x":-2,"y":1,"z":1.5,"c":"Y","below":8},{"x":-1,"y":1,"z":1.5,"c":"Y","below":9},{"x":0,"y":1,"z":1.5,"c":"Y","below":10},{"x":1,"y":1,"z":1.5,"c":"Y","below":11},{"x":2,"y":1,"z":1.5,"c":"Y","below":12},{"x":-2,"y":1,"z":0.5,"c":"Y","below":13},{"x":-1,"y":1,"z":0.5,"c":"Y","below":14},{"x":0,"y":1,"z":0.5,"c":"Y","below":15},{"x":1,"y":1,"z":0.5,"c":"Y","below":16},{"x":2,"y":1,"z":0.5,"c":"Y","below":17},{"x":-2,"y":1,"z":-0.5,"c":"Y","below":18},{"x":-1,"y":1,"z":-0.5,"c":"Y","below":19},{"x":0,"y":1,"z":-0.5,"c":"Y","below":20},{"x":1,"y":1,"z":-0.5,"c":"Y","below":21},{"x":2,"y":1,"z":-0.5,"c":"Y","below":22},{"x":-2,"y":1,"z":-1.5,"c":"Y","below":23},{"x":-1,"y":1,"z":-1.5,"c":"Y","below":24},{"x":0,"y":1,"z":-1.5,"c":"Y","below":25},{"x":1,"y":1,"z":-1.5,"c":"Y","below":26},{"x":2,"y":1,"z":-1.5,"c":"Y","below":27},{"x":-2,"y":1,"z":-2.5,"c":"Y","below":28},{"x":-1,"y":1,"z":-2.5,"c":"Y","below":29},{"x":0,"y":1,"z":-2.5,"c":"Y","below":30},{"x":1,"y":1,"z":-2.5,"c":"Y","below":31},{"x":2,"y":1,"z":-2.5,"c":"Y","below":32},{"x":3,"y":1,"z":-2.5,"c":"Y","below":33},{"x":-1,"y":1,"z":-3.5,"c":"Y","below":34},{"x":0,"y":1,"z":-3.5,"c":"D","below":35},{"x":1,"y":1,"z":-3.5,"c":"Y","below":36},{"x":2,"y":1,"z":-3.5,"c":"Y","below":37},{"x":3,"y":1,"z":-3.5,"c":"Y","below":38},{"x":-1,"y":2,"z":3.5,"c":"R","below":39},{"x":0,"y":2,"z":3.5,"c":"R","below":40},{"x":1,"y":2,"z":3.5,"c":"R","below":41},{"x":-2,"y":2,"z":2.5,"c":"R","below":42},{"x":-1,"y":2,"z":2.5,"c":"R","below":43},{"x":0,"y":2,"z":2.5,"c":"R","below":44},{"x":1,"y":2,"z":2.5,"c":"R","below":45},{"x":2,"y":2,"z":2.5,"c":"R","below":46},{"x":-2,"y":2,"z":1.5,"c":"R","below":47},{"x":-1,"y":2,"z":1.5,"c":"R","below":48},{"x":0,"y":2,"z":1.5,"c":"R","below":49},{"x":1,"y":2,"z":1.5,"c":"R","below":50},{"x":2,"y":2,"z":1.5,"c":"R","below":51},{"x":-2,"y":2,"z":0.5,"c":"R","below":52},{"x":-1,"y":2,"z":0.5,"c":"R","below":53},{"x":0,"y":2,"z":0.5,"c":"R","below":54},{"x":1,"y":2,"z":0.5,"c":"R","below":55},{"x":2,"y":2,"z":0.5,"c":"R","below":56},{"x":-2,"y":2,"z":-0.5,"c":"B","below":57},{"x":-1,"y":2,"z":-0.5,"c":"B","below":58},{"x":0,"y":2,"z":-0.5,"c":"B","below":59},{"x":1,"y":2,"z":-0.5,"c":"B","below":60},{"x":2,"y":2,"z":-0.5,"c":"B","below":61},{"x":-2,"y":2,"z":-1.5,"c":"B","below":62},{"x":-1,"y":2,"z":-1.5,"c":"B","below":63},{"x":0,"y":2,"z":-1.5,"c":"B","below":64},{"x":1,"y":2,"z":-1.5,"c":"B","below":65},{"x":2,"y":2,"z":-1.5,"c":"B","below":66},{"x":-2,"y":2,"z":-2.5,"c":"B","below":67},{"x":-1,"y":2,"z":-2.5,"c":"B","below":68},{"x":0,"y":2,"z":-2.5,"c":"B","below":69},{"x":1,"y":2,"z":-2.5,"c":"B","below":70},{"x":2,"y":2,"z":-2.5,"c":"B","below":71},{"x":3,"y":2,"z":-2.5,"c":"B","below":72},{"x":3,"y":2,"z":-3.5,"c":"B","below":77},{"x":-1,"y":3,"z":3.5,"c":"D","below":78},{"x":0,"y":3,"z":3.5,"c":"W","below":79},{"x":1,"y":3,"z":3.5,"c":"D","below":80},{"x":-2,"y":3,"z":2.5,"c":"B","below":81},{"x":-1,"y":3,"z":2.5,"c":"W","below":82},{"x":0,"y":3,"z":2.5,"c":"W","below":83},{"x":1,"y":3,"z":2.5,"c":"W","below":84},{"x":2,"y":3,"z":2.5,"c":"B","below":85},{"x":-2,"y":3,"z":1.5,"c":"B","below":86},{"x":-1,"y":3,"z":1.5,"c":"B","below":87},{"x":0,"y":3,"z":1.5,"c":"B","below":88},{"x":1,"y":3,"z":1.5,"c":"B","below":89},{"x":2,"y":3,"z":1.5,"c":"B","below":90},{"x":-2,"y":3,"z":0.5,"c":"B","below":91},{"x":-1,"y":3,"z":0.5,"c":"B","below":92},{"x":0,"y":3,"z":0.5,"c":"B","below":93},{"x":1,"y":3,"z":0.5,"c":"B","below":94},{"x":2,"y":3,"z":0.5,"c":"B","below":95},{"x":-2,"y":3,"z":-0.5,"c":"B","below":96},{"x":-1,"y":3,"z":-0.5,"c":"B","below":97},{"x":0,"y":3,"z":-0.5,"c":"B","below":98},{"x":1,"y":3,"z":-0.5,"c":"B","below":99},{"x":2,"y":3,"z":-0.5,"c":"B","below":100},{"x":-2,"y":3,"z":-1.5,"c":"B","below":101},{"x":-1,"y":3,"z":-1.5,"c":"B","below":102},{"x":0,"y":3,"z":-1.5,"c":"B","below":103},{"x":1,"y":3,"z":-1.5,"c":"B","below":104},{"x":2,"y":3,"z":-1.5,"c":"B","below":105},{"x":3,"y":3,"z":-2.5,"c":"W","below":111},{"x":-1,"y":4,"z":3.5,"c":"R","below":113},{"x":0,"y":4,"z":3.5,"c":"D","below":114},{"x":1,"y":4,"z":3.5,"c":"R","below":115},{"x":-2,"y":4,"z":2.5,"c":"B","below":116},{"x":-1,"y":4,"z":2.5,"c":"W","below":117},{"x":0,"y":4,"z":2.5,"c":"W","below":118},{"x":1,"y":4,"z":2.5,"c":"W","below":119},{"x":2,"y":4,"z":2.5,"c":"B","below":120},{"x":-2,"y":4,"z":1.5,"c":"B","below":121},{"x":-1,"y":4,"z":1.5,"c":"B","below":122},{"x":0,"y":4,"z":1.5,"c":"B","below":123},{"x":1,"y":4,"z":1.5,"c":"B","below":124},{"x":2,"y":4,"z":1.5,"c":"B","below":125},{"x":-2,"y":4,"z":0.5,"c":"Y","below":126},{"x":-1,"y":4,"z":0.5,"c":"Y","below":127},{"x":0,"y":4,"z":0.5,"c":"Y","below":128},{"x":1,"y":4,"z":0.5,"c":"Y","below":129},{"x":2,"y":4,"z":0.5,"c":"Y","below":130},{"x":-2,"y":4,"z":-0.5,"c":"Y","below":131},{"x":-1,"y":4,"z":-0.5,"c":"Y","below":132},{"x":0,"y":4,"z":-0.5,"c":"Y","below":133},{"x":1,"y":4,"z":-0.5,"c":"Y","below":134},{"x":2,"y":4,"z":-0.5,"c":"Y","below":135},{"x":3,"y":4,"z":-2.5,"c":"W","below":141},{"x":-2,"y":5,"z":2.5,"c":"B","below":145},{"x":-1,"y":5,"z":2.5,"c":"D","below":146,"eye":true},{"x":0,"y":5,"z":2.5,"c":"W","below":147},{"x":1,"y":5,"z":2.5,"c":"D","below":148,"eye":true},{"x":2,"y":5,"z":2.5,"c":"B","below":149},{"x":-2,"y":5,"z":1.5,"c":"B","below":150},{"x":-1,"y":5,"z":1.5,"c":"B","below":151},{"x":0,"y":5,"z":1.5,"c":"B","below":152},{"x":1,"y":5,"z":1.5,"c":"B","below":153},{"x":2,"y":5,"z":1.5,"c":"B","below":154},{"x":-2,"y":5,"z":0.5,"c":"B","below":155},{"x":-1,"y":5,"z":0.5,"c":"B","below":156},{"x":0,"y":5,"z":0.5,"c":"B","below":157},{"x":1,"y":5,"z":0.5,"c":"B","below":158},{"x":2,"y":5,"z":0.5,"c":"B","below":159},{"x":-2,"y":6,"z":2.5,"c":"D","below":166},{"x":-1,"y":6,"z":2.5,"c":"W","below":167},{"x":0,"y":6,"z":2.5,"c":"D","below":168},{"x":1,"y":6,"z":2.5,"c":"W","below":169},{"x":2,"y":6,"z":2.5,"c":"D","below":170},{"x":-2,"y":6,"z":1.5,"c":"D","below":171},{"x":-1,"y":6,"z":1.5,"c":"B","below":172},{"x":0,"y":6,"z":1.5,"c":"D","below":173},{"x":1,"y":6,"z":1.5,"c":"B","below":174},{"x":2,"y":6,"z":1.5,"c":"D","below":175},{"x":-2,"y":6,"z":0.5,"c":"D","below":176},{"x":-1,"y":6,"z":0.5,"c":"B","below":177},{"x":0,"y":6,"z":0.5,"c":"D","below":178},{"x":1,"y":6,"z":0.5,"c":"B","below":179},{"x":2,"y":6,"z":0.5,"c":"D","below":180},{"x":-2,"y":7,"z":2.5,"c":"B","below":181},{"x":2,"y":7,"z":2.5,"c":"B","below":185},{"x":-2,"y":7,"z":1.5,"c":"B","below":186},{"x":2,"y":7,"z":1.5,"c":"B","below":190},{"x":-2,"y":8,"z":2.5,"c":"R","below":196},{"x":2,"y":8,"z":2.5,"c":"R","below":197},{"x":-2,"y":8,"z":1.5,"c":"R","below":198},{"x":2,"y":8,"z":1.5,"c":"R","below":199}],"seed":30537,"capacity":4,"fullyVisible":true,"queues":[["W18","W18","R18","R6"],["B6","B6","B18"],["Y18","D12","D12","Y6","D12","Y18"],["B18","B12","B6"]]},{"name":"Панда","metrics":{"width":7,"height":8,"depth":7},"blocks":[{"x":-1,"y":0,"z":3,"c":"D","below":-1},{"x":0,"y":0,"z":3,"c":"D","below":-1},{"x":1,"y":0,"z":3,"c":"D","below":-1},{"x":-2,"y":0,"z":2,"c":"D","below":-1},{"x":-1,"y":0,"z":2,"c":"D","below":-1},{"x":0,"y":0,"z":2,"c":"D","below":-1},{"x":1,"y":0,"z":2,"c":"D","below":-1},{"x":2,"y":0,"z":2,"c":"D","below":-1},{"x":-3,"y":0,"z":1,"c":"D","below":-1},{"x":-2,"y":0,"z":1,"c":"D","below":-1},{"x":-1,"y":0,"z":1,"c":"D","below":-1},{"x":0,"y":0,"z":1,"c":"D","below":-1},{"x":1,"y":0,"z":1,"c":"D","below":-1},{"x":2,"y":0,"z":1,"c":"D","below":-1},{"x":3,"y":0,"z":1,"c":"D","below":-1},{"x":-3,"y":0,"z":0,"c":"D","below":-1},{"x":-2,"y":0,"z":0,"c":"D","below":-1},{"x":-1,"y":0,"z":0,"c":"D","below":-1},{"x":0,"y":0,"z":0,"c":"D","below":-1},{"x":1,"y":0,"z":0,"c":"D","below":-1},{"x":2,"y":0,"z":0,"c":"D","below":-1},{"x":3,"y":0,"z":0,"c":"D","below":-1},{"x":-2,"y":0,"z":-1,"c":"D","below":-1},{"x":-1,"y":0,"z":-1,"c":"W","below":-1},{"x":0,"y":0,"z":-1,"c":"W","below":-1},{"x":1,"y":0,"z":-1,"c":"W","below":-1},{"x":2,"y":0,"z":-1,"c":"D","below":-1},{"x":-2,"y":0,"z":-2,"c":"D","below":-1},{"x":-1,"y":0,"z":-2,"c":"W","below":-1},{"x":0,"y":0,"z":-2,"c":"W","below":-1},{"x":1,"y":0,"z":-2,"c":"W","below":-1},{"x":2,"y":0,"z":-2,"c":"D","below":-1},{"x":-1,"y":0,"z":-3,"c":"W","below":-1},{"x":0,"y":0,"z":-3,"c":"W","below":-1},{"x":1,"y":0,"z":-3,"c":"W","below":-1},{"x":-1,"y":1,"z":3,"c":"W","below":0},{"x":0,"y":1,"z":3,"c":"D","below":1},{"x":1,"y":1,"z":3,"c":"W","below":2},{"x":-2,"y":1,"z":2,"c":"D","below":3},{"x":-1,"y":1,"z":2,"c":"W","below":4},{"x":0,"y":1,"z":2,"c":"W","below":5},{"x":1,"y":1,"z":2,"c":"W","below":6},{"x":2,"y":1,"z":2,"c":"D","below":7},{"x":-3,"y":1,"z":1,"c":"D","below":8},{"x":-2,"y":1,"z":1,"c":"D","below":9},{"x":-1,"y":1,"z":1,"c":"W","below":10},{"x":0,"y":1,"z":1,"c":"W","below":11},{"x":1,"y":1,"z":1,"c":"W","below":12},{"x":2,"y":1,"z":1,"c":"D","below":13},{"x":3,"y":1,"z":1,"c":"D","below":14},{"x":-3,"y":1,"z":0,"c":"D","below":15},{"x":-2,"y":1,"z":0,"c":"D","below":16},{"x":-1,"y":1,"z":0,"c":"G","below":17},{"x":0,"y":1,"z":0,"c":"G","below":18},{"x":1,"y":1,"z":0,"c":"G","below":19},{"x":2,"y":1,"z":0,"c":"D","below":20},{"x":3,"y":1,"z":0,"c":"D","below":21},{"x":-2,"y":1,"z":-1,"c":"D","below":22},{"x":-1,"y":1,"z":-1,"c":"G","below":23},{"x":0,"y":1,"z":-1,"c":"G","below":24},{"x":1,"y":1,"z":-1,"c":"G","below":25},{"x":2,"y":1,"z":-1,"c":"D","below":26},{"x":-2,"y":1,"z":-2,"c":"D","below":27},{"x":-1,"y":1,"z":-2,"c":"G","below":28},{"x":0,"y":1,"z":-2,"c":"G","below":29},{"x":1,"y":1,"z":-2,"c":"G","below":30},{"x":2,"y":1,"z":-2,"c":"D","below":31},{"x":-1,"y":1,"z":-3,"c":"G","below":32},{"x":0,"y":1,"z":-3,"c":"G","below":33},{"x":1,"y":1,"z":-3,"c":"G","below":34},{"x":-1,"y":2,"z":3,"c":"W","below":35},{"x":0,"y":2,"z":3,"c":"G","below":36},{"x":1,"y":2,"z":3,"c":"W","below":37},{"x":-2,"y":2,"z":2,"c":"D","below":38},{"x":-1,"y":2,"z":2,"c":"W","below":39},{"x":0,"y":2,"z":2,"c":"G","below":40},{"x":1,"y":2,"z":2,"c":"W","below":41},{"x":2,"y":2,"z":2,"c":"D","below":42},{"x":-3,"y":2,"z":1,"c":"D","below":43},{"x":-2,"y":2,"z":1,"c":"D","below":44},{"x":-1,"y":2,"z":1,"c":"W","below":45},{"x":0,"y":2,"z":1,"c":"G","below":46},{"x":1,"y":2,"z":1,"c":"W","below":47},{"x":2,"y":2,"z":1,"c":"D","below":48},{"x":3,"y":2,"z":1,"c":"D","below":49},{"x":-3,"y":2,"z":0,"c":"D","below":50},{"x":-2,"y":2,"z":0,"c":"D","below":51},{"x":-1,"y":2,"z":0,"c":"Y","below":52},{"x":0,"y":2,"z":0,"c":"G","below":53},{"x":1,"y":2,"z":0,"c":"Y","below":54},{"x":2,"y":2,"z":0,"c":"D","below":55},{"x":3,"y":2,"z":0,"c":"D","below":56},{"x":-2,"y":2,"z":-1,"c":"D","below":57},{"x":-1,"y":2,"z":-1,"c":"Y","below":58},{"x":0,"y":2,"z":-1,"c":"G","below":59},{"x":1,"y":2,"z":-1,"c":"Y","below":60},{"x":2,"y":2,"z":-1,"c":"D","below":61},{"x":-2,"y":2,"z":-2,"c":"D","below":62},{"x":-1,"y":2,"z":-2,"c":"Y","below":63},{"x":0,"y":2,"z":-2,"c":"G","below":64},{"x":1,"y":2,"z":-2,"c":"Y","below":65},{"x":2,"y":2,"z":-2,"c":"D","below":66},{"x":-1,"y":2,"z":-3,"c":"R","below":67},{"x":0,"y":2,"z":-3,"c":"R","below":68},{"x":1,"y":2,"z":-3,"c":"R","below":69},{"x":-1,"y":3,"z":3,"c":"R","below":70},{"x":0,"y":3,"z":3,"c":"R","below":71},{"x":1,"y":3,"z":3,"c":"R","below":72},{"x":-2,"y":3,"z":2,"c":"R","below":73},{"x":-1,"y":3,"z":2,"c":"R","below":74},{"x":0,"y":3,"z":2,"c":"R","below":75},{"x":1,"y":3,"z":2,"c":"R","below":76},{"x":2,"y":3,"z":2,"c":"R","below":77},{"x":-3,"y":3,"z":1,"c":"R","below":78},{"x":-2,"y":3,"z":1,"c":"R","below":79},{"x":-1,"y":3,"z":1,"c":"R","below":80},{"x":0,"y":3,"z":1,"c":"R","below":81},{"x":1,"y":3,"z":1,"c":"R","below":82},{"x":2,"y":3,"z":1,"c":"R","below":83},{"x":3,"y":3,"z":1,"c":"R","below":84},{"x":-3,"y":3,"z":0,"c":"R","below":85},{"x":-2,"y":3,"z":0,"c":"R","below":86},{"x":-1,"y":3,"z":0,"c":"R","below":87},{"x":0,"y":3,"z":0,"c":"R","below":88},{"x":1,"y":3,"z":0,"c":"R","below":89},{"x":2,"y":3,"z":0,"c":"R","below":90},{"x":3,"y":3,"z":0,"c":"R","below":91},{"x":-2,"y":3,"z":-1,"c":"R","below":92},{"x":-1,"y":3,"z":-1,"c":"R","below":93},{"x":0,"y":3,"z":-1,"c":"R","below":94},{"x":1,"y":3,"z":-1,"c":"R","below":95},{"x":2,"y":3,"z":-1,"c":"R","below":96},{"x":-2,"y":3,"z":-2,"c":"R","below":97},{"x":-1,"y":3,"z":-2,"c":"R","below":98},{"x":0,"y":3,"z":-2,"c":"R","below":99},{"x":1,"y":3,"z":-2,"c":"R","below":100},{"x":2,"y":3,"z":-2,"c":"R","below":101},{"x":0,"y":3,"z":-3,"c":"R","below":103},{"x":-1,"y":4,"z":3,"c":"W","below":105},{"x":0,"y":4,"z":3,"c":"D","below":106},{"x":1,"y":4,"z":3,"c":"W","below":107},{"x":-2,"y":4,"z":2,"c":"W","below":108},{"x":-1,"y":4,"z":2,"c":"D","below":109},{"x":0,"y":4,"z":2,"c":"W","below":110},{"x":1,"y":4,"z":2,"c":"D","below":111},{"x":2,"y":4,"z":2,"c":"W","below":112},{"x":-3,"y":4,"z":1,"c":"W","below":113},{"x":-2,"y":4,"z":1,"c":"W","below":114},{"x":-1,"y":4,"z":1,"c":"W","below":115},{"x":0,"y":4,"z":1,"c":"W","below":116},{"x":1,"y":4,"z":1,"c":"W","below":117},{"x":2,"y":4,"z":1,"c":"W","below":118},{"x":3,"y":4,"z":1,"c":"W","below":119},{"x":-3,"y":4,"z":0,"c":"W","below":120},{"x":-2,"y":4,"z":0,"c":"W","below":121},{"x":-1,"y":4,"z":0,"c":"W","below":122},{"x":0,"y":4,"z":0,"c":"W","below":123},{"x":1,"y":4,"z":0,"c":"W","below":124},{"x":2,"y":4,"z":0,"c":"W","below":125},{"x":3,"y":4,"z":0,"c":"W","below":126},{"x":-2,"y":4,"z":-1,"c":"W","below":127},{"x":-1,"y":4,"z":-1,"c":"W","below":128},{"x":0,"y":4,"z":-1,"c":"W","below":129},{"x":1,"y":4,"z":-1,"c":"W","below":130},{"x":2,"y":4,"z":-1,"c":"W","below":131},{"x":-2,"y":5,"z":2,"c":"W","below":141},{"x":-1,"y":5,"z":2,"c":"D","below":142,"eye":true},{"x":0,"y":5,"z":2,"c":"W","below":143},{"x":1,"y":5,"z":2,"c":"D","below":144,"eye":true},{"x":2,"y":5,"z":2,"c":"W","below":145},{"x":-3,"y":5,"z":1,"c":"W","below":146},{"x":-2,"y":5,"z":1,"c":"W","below":147},{"x":-1,"y":5,"z":1,"c":"W","below":148},{"x":0,"y":5,"z":1,"c":"W","below":149},{"x":1,"y":5,"z":1,"c":"W","below":150},{"x":2,"y":5,"z":1,"c":"W","below":151},{"x":3,"y":5,"z":1,"c":"W","below":152},{"x":-3,"y":5,"z":0,"c":"W","below":153},{"x":-2,"y":5,"z":0,"c":"W","below":154},{"x":-1,"y":5,"z":0,"c":"W","below":155},{"x":0,"y":5,"z":0,"c":"W","below":156},{"x":1,"y":5,"z":0,"c":"W","below":157},{"x":2,"y":5,"z":0,"c":"W","below":158},{"x":3,"y":5,"z":0,"c":"W","below":159},{"x":-2,"y":5,"z":-1,"c":"W","below":160},{"x":-1,"y":5,"z":-1,"c":"W","below":161},{"x":0,"y":5,"z":-1,"c":"W","below":162},{"x":1,"y":5,"z":-1,"c":"W","below":163},{"x":2,"y":5,"z":-1,"c":"W","below":164},{"x":-2,"y":6,"z":2,"c":"D","below":165},{"x":-1,"y":6,"z":2,"c":"W","below":166},{"x":0,"y":6,"z":2,"c":"W","below":167},{"x":1,"y":6,"z":2,"c":"W","below":168},{"x":2,"y":6,"z":2,"c":"D","below":169},{"x":-3,"y":6,"z":1,"c":"D","below":170},{"x":-2,"y":6,"z":1,"c":"D","below":171},{"x":-1,"y":6,"z":1,"c":"W","below":172},{"x":0,"y":6,"z":1,"c":"W","below":173},{"x":1,"y":6,"z":1,"c":"W","below":174},{"x":2,"y":6,"z":1,"c":"D","below":175},{"x":3,"y":6,"z":1,"c":"D","below":176},{"x":-3,"y":6,"z":0,"c":"D","below":177},{"x":-2,"y":6,"z":0,"c":"D","below":178},{"x":-1,"y":6,"z":0,"c":"W","below":179},{"x":0,"y":6,"z":0,"c":"W","below":180},{"x":1,"y":6,"z":0,"c":"W","below":181},{"x":2,"y":6,"z":0,"c":"D","below":182},{"x":3,"y":6,"z":0,"c":"D","below":183},{"x":-3,"y":7,"z":1,"c":"D","below":194},{"x":-2,"y":7,"z":1,"c":"D","below":195},{"x":2,"y":7,"z":1,"c":"D","below":199},{"x":3,"y":7,"z":1,"c":"D","below":200},{"x":-3,"y":7,"z":0,"c":"D","below":201},{"x":-2,"y":7,"z":0,"c":"D","below":202},{"x":2,"y":7,"z":0,"c":"D","below":206},{"x":3,"y":7,"z":0,"c":"D","below":207}],"seed":48062,"capacity":4,"fullyVisible":true,"queues":[["R6","R6","Y6","R18","R6","G18"],["D18","D18","D18"],["D6","D18"],["W18","W18","W6","W18","W12","W6"]]},{"name":"Дракончик","metrics":{"width":7,"height":9,"depth":9},"blocks":[{"x":-1,"y":0,"z":4,"c":"Y","below":-1},{"x":0,"y":0,"z":4,"c":"Y","below":-1},{"x":1,"y":0,"z":4,"c":"Y","below":-1},{"x":-2,"y":0,"z":3,"c":"Y","below":-1},{"x":-1,"y":0,"z":3,"c":"Y","below":-1},{"x":0,"y":0,"z":3,"c":"Y","below":-1},{"x":1,"y":0,"z":3,"c":"Y","below":-1},{"x":2,"y":0,"z":3,"c":"Y","below":-1},{"x":-2,"y":0,"z":2,"c":"Y","below":-1},{"x":-1,"y":0,"z":2,"c":"Y","below":-1},{"x":0,"y":0,"z":2,"c":"Y","below":-1},{"x":1,"y":0,"z":2,"c":"Y","below":-1},{"x":2,"y":0,"z":2,"c":"Y","below":-1},{"x":-2,"y":0,"z":1,"c":"Y","below":-1},{"x":-1,"y":0,"z":1,"c":"Y","below":-1},{"x":0,"y":0,"z":1,"c":"Y","below":-1},{"x":1,"y":0,"z":1,"c":"Y","below":-1},{"x":2,"y":0,"z":1,"c":"Y","below":-1},{"x":-3,"y":0,"z":0,"c":"B","below":-1},{"x":-2,"y":0,"z":0,"c":"B","below":-1},{"x":-1,"y":0,"z":0,"c":"Y","below":-1},{"x":0,"y":0,"z":0,"c":"Y","below":-1},{"x":1,"y":0,"z":0,"c":"Y","below":-1},{"x":2,"y":0,"z":0,"c":"B","below":-1},{"x":3,"y":0,"z":0,"c":"B","below":-1},{"x":-3,"y":0,"z":-1,"c":"R","below":-1},{"x":-2,"y":0,"z":-1,"c":"R","below":-1},{"x":-1,"y":0,"z":-1,"c":"R","below":-1},{"x":0,"y":0,"z":-1,"c":"R","below":-1},{"x":1,"y":0,"z":-1,"c":"R","below":-1},{"x":2,"y":0,"z":-1,"c":"R","below":-1},{"x":3,"y":0,"z":-1,"c":"R","below":-1},{"x":-2,"y":0,"z":-2,"c":"R","below":-1},{"x":-1,"y":0,"z":-2,"c":"R","below":-1},{"x":0,"y":0,"z":-2,"c":"R","below":-1},{"x":1,"y":0,"z":-2,"c":"R","below":-1},{"x":2,"y":0,"z":-2,"c":"R","below":-1},{"x":-1,"y":0,"z":-3,"c":"R","below":-1},{"x":0,"y":0,"z":-3,"c":"R","below":-1},{"x":1,"y":0,"z":-3,"c":"R","below":-1},{"x":-1,"y":0,"z":-4,"c":"R","below":-1},{"x":0,"y":0,"z":-4,"c":"R","below":-1},{"x":1,"y":0,"z":-4,"c":"R","below":-1},{"x":-1,"y":1,"z":4,"c":"Y","below":0},{"x":0,"y":1,"z":4,"c":"Y","below":1},{"x":1,"y":1,"z":4,"c":"Y","below":2},{"x":-2,"y":1,"z":3,"c":"Y","below":3},{"x":-1,"y":1,"z":3,"c":"Y","below":4},{"x":0,"y":1,"z":3,"c":"Y","below":5},{"x":1,"y":1,"z":3,"c":"Y","below":6},{"x":2,"y":1,"z":3,"c":"Y","below":7},{"x":-2,"y":1,"z":2,"c":"G","below":8},{"x":-1,"y":1,"z":2,"c":"G","below":9},{"x":0,"y":1,"z":2,"c":"G","below":10},{"x":1,"y":1,"z":2,"c":"G","below":11},{"x":2,"y":1,"z":2,"c":"G","below":12},{"x":-2,"y":1,"z":1,"c":"D","below":13},{"x":-1,"y":1,"z":1,"c":"D","below":14},{"x":0,"y":1,"z":1,"c":"D","below":15},{"x":1,"y":1,"z":1,"c":"D","below":16},{"x":2,"y":1,"z":1,"c":"D","below":17},{"x":-3,"y":1,"z":0,"c":"D","below":18},{"x":-2,"y":1,"z":0,"c":"D","below":19},{"x":-1,"y":1,"z":0,"c":"D","below":20},{"x":0,"y":1,"z":0,"c":"D","below":21},{"x":1,"y":1,"z":0,"c":"D","below":22},{"x":2,"y":1,"z":0,"c":"D","below":23},{"x":3,"y":1,"z":0,"c":"D","below":24},{"x":-3,"y":1,"z":-1,"c":"D","below":25},{"x":-2,"y":1,"z":-1,"c":"D","below":26},{"x":-1,"y":1,"z":-1,"c":"D","below":27},{"x":0,"y":1,"z":-1,"c":"D","below":28},{"x":1,"y":1,"z":-1,"c":"D","below":29},{"x":2,"y":1,"z":-1,"c":"D","below":30},{"x":3,"y":1,"z":-1,"c":"D","below":31},{"x":-2,"y":1,"z":-2,"c":"D","below":32},{"x":-1,"y":1,"z":-2,"c":"D","below":33},{"x":0,"y":1,"z":-2,"c":"D","below":34},{"x":1,"y":1,"z":-2,"c":"D","below":35},{"x":2,"y":1,"z":-2,"c":"D","below":36},{"x":-1,"y":1,"z":-3,"c":"R","below":37},{"x":0,"y":1,"z":-3,"c":"D","below":38},{"x":1,"y":1,"z":-3,"c":"R","below":39},{"x":0,"y":1,"z":-4,"c":"D","below":41},{"x":-1,"y":2,"z":4,"c":"Y","below":43},{"x":0,"y":2,"z":4,"c":"Y","below":44},{"x":1,"y":2,"z":4,"c":"Y","below":45},{"x":-2,"y":2,"z":3,"c":"Y","below":46},{"x":-1,"y":2,"z":3,"c":"Y","below":47},{"x":0,"y":2,"z":3,"c":"Y","below":48},{"x":1,"y":2,"z":3,"c":"Y","below":49},{"x":2,"y":2,"z":3,"c":"Y","below":50},{"x":-2,"y":2,"z":2,"c":"G","below":51},{"x":-1,"y":2,"z":2,"c":"G","below":52},{"x":0,"y":2,"z":2,"c":"G","below":53},{"x":1,"y":2,"z":2,"c":"G","below":54},{"x":2,"y":2,"z":2,"c":"G","below":55},{"x":-2,"y":2,"z":1,"c":"Y","below":56},{"x":-1,"y":2,"z":1,"c":"Y","below":57},{"x":0,"y":2,"z":1,"c":"Y","below":58},{"x":1,"y":2,"z":1,"c":"Y","below":59},{"x":2,"y":2,"z":1,"c":"Y","below":60},{"x":-3,"y":2,"z":0,"c":"B","below":61},{"x":-2,"y":2,"z":0,"c":"B","below":62},{"x":-1,"y":2,"z":0,"c":"Y","below":63},{"x":0,"y":2,"z":0,"c":"Y","below":64},{"x":1,"y":2,"z":0,"c":"Y","below":65},{"x":2,"y":2,"z":0,"c":"B","below":66},{"x":3,"y":2,"z":0,"c":"B","below":67},{"x":-3,"y":2,"z":-1,"c":"B","below":68},{"x":-2,"y":2,"z":-1,"c":"B","below":69},{"x":-1,"y":2,"z":-1,"c":"Y","below":70},{"x":0,"y":2,"z":-1,"c":"Y","below":71},{"x":1,"y":2,"z":-1,"c":"Y","below":72},{"x":2,"y":2,"z":-1,"c":"B","below":73},{"x":3,"y":2,"z":-1,"c":"B","below":74},{"x":-2,"y":2,"z":-2,"c":"B","below":75},{"x":-1,"y":2,"z":-2,"c":"Y","below":76},{"x":0,"y":2,"z":-2,"c":"Y","below":77},{"x":1,"y":2,"z":-2,"c":"Y","below":78},{"x":2,"y":2,"z":-2,"c":"B","below":79},{"x":-1,"y":2,"z":-3,"c":"Y","below":80},{"x":0,"y":2,"z":-3,"c":"Y","below":81},{"x":1,"y":2,"z":-3,"c":"Y","below":82},{"x":-1,"y":3,"z":4,"c":"B","below":84},{"x":0,"y":3,"z":4,"c":"B","below":85},{"x":1,"y":3,"z":4,"c":"B","below":86},{"x":-2,"y":3,"z":3,"c":"B","below":87},{"x":-1,"y":3,"z":3,"c":"B","below":88},{"x":0,"y":3,"z":3,"c":"B","below":89},{"x":1,"y":3,"z":3,"c":"B","below":90},{"x":2,"y":3,"z":3,"c":"B","below":91},{"x":-2,"y":3,"z":2,"c":"B","below":92},{"x":-1,"y":3,"z":2,"c":"B","below":93},{"x":0,"y":3,"z":2,"c":"B","below":94},{"x":1,"y":3,"z":2,"c":"B","below":95},{"x":2,"y":3,"z":2,"c":"B","below":96},{"x":-2,"y":3,"z":1,"c":"B","below":97},{"x":-1,"y":3,"z":1,"c":"B","below":98},{"x":0,"y":3,"z":1,"c":"R","below":99},{"x":1,"y":3,"z":1,"c":"B","below":100},{"x":2,"y":3,"z":1,"c":"B","below":101},{"x":-3,"y":3,"z":0,"c":"B","below":102},{"x":-2,"y":3,"z":0,"c":"B","below":103},{"x":-1,"y":3,"z":0,"c":"G","below":104},{"x":0,"y":3,"z":0,"c":"R","below":105},{"x":1,"y":3,"z":0,"c":"G","below":106},{"x":2,"y":3,"z":0,"c":"B","below":107},{"x":3,"y":3,"z":0,"c":"B","below":108},{"x":-3,"y":3,"z":-1,"c":"B","below":109},{"x":-2,"y":3,"z":-1,"c":"B","below":110},{"x":-1,"y":3,"z":-1,"c":"G","below":111},{"x":0,"y":3,"z":-1,"c":"R","below":112},{"x":1,"y":3,"z":-1,"c":"G","below":113},{"x":2,"y":3,"z":-1,"c":"B","below":114},{"x":3,"y":3,"z":-1,"c":"B","below":115},{"x":-2,"y":3,"z":-2,"c":"B","below":116},{"x":-1,"y":3,"z":-2,"c":"G","below":117},{"x":0,"y":3,"z":-2,"c":"R","below":118},{"x":1,"y":3,"z":-2,"c":"G","below":119},{"x":2,"y":3,"z":-2,"c":"B","below":120},{"x":-1,"y":4,"z":4,"c":"D","below":124},{"x":0,"y":4,"z":4,"c":"Y","below":125},{"x":1,"y":4,"z":4,"c":"D","below":126},{"x":-2,"y":4,"z":3,"c":"Y","below":127},{"x":-1,"y":4,"z":3,"c":"Y","below":128},{"x":0,"y":4,"z":3,"c":"Y","below":129},{"x":1,"y":4,"z":3,"c":"Y","below":130},{"x":2,"y":4,"z":3,"c":"Y","below":131},{"x":-2,"y":4,"z":2,"c":"G","below":132},{"x":-1,"y":4,"z":2,"c":"G","below":133},{"x":0,"y":4,"z":2,"c":"G","below":134},{"x":1,"y":4,"z":2,"c":"G","below":135},{"x":2,"y":4,"z":2,"c":"G","below":136},{"x":-2,"y":4,"z":1,"c":"G","below":137},{"x":-1,"y":4,"z":1,"c":"G","below":138},{"x":0,"y":4,"z":1,"c":"R","below":139},{"x":1,"y":4,"z":1,"c":"G","below":140},{"x":2,"y":4,"z":1,"c":"G","below":141},{"x":-3,"y":4,"z":0,"c":"B","below":142},{"x":-2,"y":4,"z":0,"c":"B","below":143},{"x":-1,"y":4,"z":0,"c":"G","below":144},{"x":0,"y":4,"z":0,"c":"R","below":145},{"x":1,"y":4,"z":0,"c":"G","below":146},{"x":2,"y":4,"z":0,"c":"B","below":147},{"x":3,"y":4,"z":0,"c":"B","below":148},{"x":-3,"y":4,"z":-1,"c":"B","below":149},{"x":-2,"y":4,"z":-1,"c":"B","below":150},{"x":-1,"y":4,"z":-1,"c":"G","below":151},{"x":0,"y":4,"z":-1,"c":"R","below":152},{"x":1,"y":4,"z":-1,"c":"G","below":153},{"x":2,"y":4,"z":-1,"c":"B","below":154},{"x":3,"y":4,"z":-1,"c":"B","below":155},{"x":-2,"y":5,"z":3,"c":"G","below":164},{"x":-1,"y":5,"z":3,"c":"D","below":165,"eye":true},{"x":0,"y":5,"z":3,"c":"G","below":166},{"x":1,"y":5,"z":3,"c":"D","below":167,"eye":true},{"x":2,"y":5,"z":3,"c":"G","below":168},{"x":-2,"y":5,"z":2,"c":"G","below":169},{"x":-1,"y":5,"z":2,"c":"G","below":170},{"x":0,"y":5,"z":2,"c":"G","below":171},{"x":1,"y":5,"z":2,"c":"G","below":172},{"x":2,"y":5,"z":2,"c":"G","below":173},{"x":-2,"y":5,"z":1,"c":"G","below":174},{"x":-1,"y":5,"z":1,"c":"G","below":175},{"x":0,"y":5,"z":1,"c":"R","below":176},{"x":1,"y":5,"z":1,"c":"G","below":177},{"x":2,"y":5,"z":1,"c":"G","below":178},{"x":-3,"y":5,"z":0,"c":"B","below":179},{"x":-2,"y":5,"z":0,"c":"B","below":180},{"x":-1,"y":5,"z":0,"c":"G","below":181},{"x":0,"y":5,"z":0,"c":"R","below":182},{"x":1,"y":5,"z":0,"c":"G","below":183},{"x":2,"y":5,"z":0,"c":"B","below":184},{"x":3,"y":5,"z":0,"c":"B","below":185},{"x":-1,"y":6,"z":3,"c":"G","below":194},{"x":0,"y":6,"z":3,"c":"G","below":195},{"x":1,"y":6,"z":3,"c":"G","below":196},{"x":-2,"y":6,"z":2,"c":"G","below":198},{"x":-1,"y":6,"z":2,"c":"G","below":199},{"x":0,"y":6,"z":2,"c":"B","below":200},{"x":1,"y":6,"z":2,"c":"G","below":201},{"x":2,"y":6,"z":2,"c":"G","below":202},{"x":-2,"y":6,"z":1,"c":"G","below":203},{"x":-1,"y":6,"z":1,"c":"G","below":204},{"x":0,"y":6,"z":1,"c":"R","below":205},{"x":1,"y":6,"z":1,"c":"G","below":206},{"x":2,"y":6,"z":1,"c":"G","below":207},{"x":-2,"y":7,"z":2,"c":"R","below":218},{"x":2,"y":7,"z":2,"c":"R","below":222},{"x":-2,"y":7,"z":1,"c":"R","below":223},{"x":2,"y":7,"z":1,"c":"R","below":227},{"x":-2,"y":8,"z":2,"c":"R","below":228},{"x":2,"y":8,"z":2,"c":"R","below":229}],"seed":53363,"capacity":4,"fullyVisible":true,"queues":[["Y6","Y12","Y6"],["B18","B18","D12","B12","B6","D18"],["R18","R12","R6","G18","G18","G6","G12"],["Y18","Y18"]]}];
+const levels=[{"name":"Щенок","metrics":{"width":9,"height":9,"depth":7},"blocks":[{"x":-2,"y":0,"z":3,"c":"O","below":-1},{"x":2,"y":0,"z":3,"c":"O","below":-1},{"x":-2,"y":0,"z":2,"c":"W","below":-1},{"x":-1,"y":0,"z":2,"c":"W","below":-1},{"x":0,"y":0,"z":2,"c":"W","below":-1},{"x":1,"y":0,"z":2,"c":"W","below":-1},{"x":2,"y":0,"z":2,"c":"W","below":-1},{"x":-3,"y":0,"z":1,"c":"O","below":-1},{"x":-2,"y":0,"z":1,"c":"O","below":-1},{"x":-1,"y":0,"z":1,"c":"W","below":-1},{"x":0,"y":0,"z":1,"c":"O","below":-1},{"x":1,"y":0,"z":1,"c":"W","below":-1},{"x":2,"y":0,"z":1,"c":"O","below":-1},{"x":3,"y":0,"z":1,"c":"O","below":-1},{"x":-4,"y":0,"z":0,"c":"D","below":-1},{"x":-3,"y":0,"z":0,"c":"W","below":-1},{"x":3,"y":0,"z":0,"c":"W","below":-1},{"x":4,"y":0,"z":0,"c":"D","below":-1},{"x":-3,"y":0,"z":-1,"c":"D","below":-1},{"x":3,"y":0,"z":-1,"c":"D","below":-1},{"x":-3,"y":0,"z":-2,"c":"W","below":-1},{"x":-2,"y":0,"z":-2,"c":"W","below":-1},{"x":2,"y":0,"z":-2,"c":"W","below":-1},{"x":3,"y":0,"z":-2,"c":"W","below":-1},{"x":-2,"y":0,"z":-3,"c":"W","below":-1},{"x":2,"y":0,"z":-3,"c":"W","below":-1},{"x":-2,"y":1,"z":3,"c":"O","below":0},{"x":2,"y":1,"z":3,"c":"O","below":1},{"x":-2,"y":1,"z":2,"c":"W","below":2},{"x":-1,"y":1,"z":2,"c":"W","below":3},{"x":0,"y":1,"z":2,"c":"W","below":4},{"x":1,"y":1,"z":2,"c":"W","below":5},{"x":2,"y":1,"z":2,"c":"W","below":6},{"x":-3,"y":1,"z":1,"c":"O","below":7},{"x":-2,"y":1,"z":1,"c":"O","below":8},{"x":-1,"y":1,"z":1,"c":"W","below":9},{"x":0,"y":1,"z":1,"c":"O","below":10},{"x":1,"y":1,"z":1,"c":"W","below":11},{"x":2,"y":1,"z":1,"c":"O","below":12},{"x":3,"y":1,"z":1,"c":"O","below":13},{"x":-4,"y":1,"z":0,"c":"D","below":14},{"x":-3,"y":1,"z":0,"c":"W","below":15},{"x":3,"y":1,"z":0,"c":"W","below":16},{"x":4,"y":1,"z":0,"c":"D","below":17},{"x":-3,"y":1,"z":-1,"c":"O","below":18},{"x":3,"y":1,"z":-1,"c":"O","below":19},{"x":-3,"y":1,"z":-2,"c":"O","below":20},{"x":-2,"y":1,"z":-2,"c":"O","below":21},{"x":2,"y":1,"z":-2,"c":"O","below":22},{"x":3,"y":1,"z":-2,"c":"O","below":23},{"x":-2,"y":1,"z":-3,"c":"W","below":24},{"x":2,"y":1,"z":-3,"c":"W","below":25},{"x":-2,"y":2,"z":2,"c":"O","below":28},{"x":-1,"y":2,"z":2,"c":"R","below":29},{"x":0,"y":2,"z":2,"c":"R","below":30},{"x":1,"y":2,"z":2,"c":"R","below":31},{"x":2,"y":2,"z":2,"c":"O","below":32},{"x":-3,"y":2,"z":1,"c":"R","below":33},{"x":-2,"y":2,"z":1,"c":"R","below":34},{"x":-1,"y":2,"z":1,"c":"R","below":35},{"x":0,"y":2,"z":1,"c":"R","below":36},{"x":1,"y":2,"z":1,"c":"R","below":37},{"x":2,"y":2,"z":1,"c":"R","below":38},{"x":3,"y":2,"z":1,"c":"R","below":39},{"x":-4,"y":2,"z":0,"c":"R","below":40},{"x":-3,"y":2,"z":0,"c":"R","below":41},{"x":3,"y":2,"z":0,"c":"R","below":42},{"x":4,"y":2,"z":0,"c":"R","below":43},{"x":-3,"y":2,"z":-1,"c":"R","below":44},{"x":3,"y":2,"z":-1,"c":"R","below":45},{"x":-3,"y":2,"z":-2,"c":"O","below":46},{"x":-2,"y":2,"z":-2,"c":"O","below":47},{"x":2,"y":2,"z":-2,"c":"O","below":48},{"x":3,"y":2,"z":-2,"c":"O","below":49},{"x":2,"y":2,"z":-3,"c":"O","below":51},{"x":-1,"y":3,"z":2,"c":"R","below":53},{"x":0,"y":3,"z":2,"c":"W","below":54},{"x":1,"y":3,"z":2,"c":"R","below":55},{"x":-3,"y":3,"z":1,"c":"O","below":57},{"x":-2,"y":3,"z":1,"c":"O","below":58},{"x":-1,"y":3,"z":1,"c":"O","below":59},{"x":0,"y":3,"z":1,"c":"O","below":60},{"x":1,"y":3,"z":1,"c":"O","below":61},{"x":2,"y":3,"z":1,"c":"O","below":62},{"x":3,"y":3,"z":1,"c":"O","below":63},{"x":-4,"y":3,"z":0,"c":"O","below":64},{"x":-3,"y":3,"z":0,"c":"O","below":65},{"x":3,"y":3,"z":0,"c":"O","below":66},{"x":4,"y":3,"z":0,"c":"O","below":67},{"x":-3,"y":3,"z":-1,"c":"O","below":68},{"x":3,"y":3,"z":-1,"c":"O","below":69},{"x":2,"y":3,"z":-3,"c":"O","below":74},{"x":-1,"y":4,"z":2,"c":"W","below":75},{"x":0,"y":4,"z":2,"c":"W","below":76},{"x":1,"y":4,"z":2,"c":"W","below":77},{"x":-3,"y":4,"z":1,"c":"D","below":78},{"x":-2,"y":4,"z":1,"c":"O","below":79},{"x":-1,"y":4,"z":1,"c":"O","below":80},{"x":0,"y":4,"z":1,"c":"W","below":81},{"x":1,"y":4,"z":1,"c":"O","below":82},{"x":2,"y":4,"z":1,"c":"O","below":83},{"x":3,"y":4,"z":1,"c":"D","below":84},{"x":-4,"y":4,"z":0,"c":"D","below":85},{"x":-3,"y":4,"z":0,"c":"D","below":86},{"x":3,"y":4,"z":0,"c":"D","below":87},{"x":4,"y":4,"z":0,"c":"D","below":88},{"x":-3,"y":4,"z":-1,"c":"O","below":89},{"x":3,"y":4,"z":-1,"c":"O","below":90},{"x":2,"y":4,"z":-3,"c":"D","below":91},{"x":-1,"y":5,"z":2,"c":"W","below":92},{"x":0,"y":5,"z":2,"c":"D","below":93},{"x":1,"y":5,"z":2,"c":"W","below":94},{"x":-3,"y":5,"z":1,"c":"D","below":95},{"x":-2,"y":5,"z":1,"c":"O","below":96},{"x":-1,"y":5,"z":1,"c":"O","below":97},{"x":0,"y":5,"z":1,"c":"W","below":98},{"x":1,"y":5,"z":1,"c":"O","below":99},{"x":2,"y":5,"z":1,"c":"O","below":100},{"x":3,"y":5,"z":1,"c":"D","below":101},{"x":-4,"y":5,"z":0,"c":"D","below":102},{"x":-3,"y":5,"z":0,"c":"D","below":103},{"x":3,"y":5,"z":0,"c":"D","below":104},{"x":4,"y":5,"z":0,"c":"D","below":105},{"x":-3,"y":6,"z":1,"c":"D","below":112},{"x":-2,"y":6,"z":1,"c":"O","below":113},{"x":-1,"y":6,"z":1,"c":"D","eye":true,"below":114},{"x":0,"y":6,"z":1,"c":"W","below":115},{"x":1,"y":6,"z":1,"c":"D","eye":true,"below":116},{"x":2,"y":6,"z":1,"c":"O","below":117},{"x":3,"y":6,"z":1,"c":"D","below":118},{"x":-4,"y":6,"z":0,"c":"D","below":119},{"x":-3,"y":6,"z":0,"c":"D","below":120},{"x":3,"y":6,"z":0,"c":"D","below":121},{"x":4,"y":6,"z":0,"c":"D","below":122},{"x":-3,"y":7,"z":1,"c":"D","below":123},{"x":-2,"y":7,"z":1,"c":"O","below":124},{"x":-1,"y":7,"z":1,"c":"O","below":125},{"x":0,"y":7,"z":1,"c":"W","below":126},{"x":1,"y":7,"z":1,"c":"O","below":127},{"x":2,"y":7,"z":1,"c":"O","below":128},{"x":3,"y":7,"z":1,"c":"D","below":129},{"x":-4,"y":7,"z":0,"c":"D","below":130},{"x":-3,"y":7,"z":0,"c":"D","below":131},{"x":3,"y":7,"z":0,"c":"D","below":132},{"x":4,"y":7,"z":0,"c":"D","below":133},{"x":-1,"y":8,"z":1,"c":"O","below":136},{"x":0,"y":8,"z":1,"c":"O","below":137},{"x":1,"y":8,"z":1,"c":"O","below":138},{"x":-3,"y":8,"z":0,"c":"D","below":142},{"x":3,"y":8,"z":0,"c":"D","below":143}],"seed":14053,"capacity":4,"fullyVisible":true,"queues":[["D12","D6","D18"],["O18","O6","O6"],["R18","W12","W12","W6","W6"],["O12","O12","O6"]],"hint":"3"},{"name":"Утёнок","metrics":{"width":9,"height":7,"depth":10},"blocks":[{"x":-1,"y":0,"z":4.5,"c":"O","below":-1},{"x":0,"y":0,"z":4.5,"c":"O","below":-1},{"x":1,"y":0,"z":4.5,"c":"O","below":-1},{"x":-2,"y":0,"z":3.5,"c":"O","below":-1},{"x":-1,"y":0,"z":3.5,"c":"O","below":-1},{"x":0,"y":0,"z":3.5,"c":"O","below":-1},{"x":1,"y":0,"z":3.5,"c":"O","below":-1},{"x":2,"y":0,"z":3.5,"c":"O","below":-1},{"x":-3,"y":0,"z":2.5,"c":"O","below":-1},{"x":-2,"y":0,"z":2.5,"c":"O","below":-1},{"x":-2,"y":0,"z":1.5,"c":"O","below":-1},{"x":2,"y":0,"z":2.5,"c":"O","below":-1},{"x":3,"y":0,"z":2.5,"c":"O","below":-1},{"x":-3,"y":0,"z":1.5,"c":"O","below":-1},{"x":-2,"y":0,"z":0.5,"c":"O","below":-1},{"x":2,"y":0,"z":1.5,"c":"O","below":-1},{"x":2,"y":0,"z":0.5,"c":"O","below":-1},{"x":3,"y":0,"z":1.5,"c":"O","below":-1},{"x":-4,"y":0,"z":0.5,"c":"O","below":-1},{"x":-3,"y":0,"z":0.5,"c":"O","below":-1},{"x":-2,"y":0,"z":-0.5,"c":"O","below":-1},{"x":-1,"y":0,"z":-3.5,"c":"O","below":-1},{"x":2,"y":0,"z":-0.5,"c":"O","below":-1},{"x":3,"y":0,"z":0.5,"c":"O","below":-1},{"x":4,"y":0,"z":0.5,"c":"O","below":-1},{"x":-4,"y":0,"z":-0.5,"c":"W","below":-1},{"x":-4,"y":0,"z":-1.5,"c":"O","below":-1},{"x":-2,"y":0,"z":-1.5,"c":"Y","below":-1},{"x":1,"y":0,"z":-3.5,"c":"Y","below":-1},{"x":2,"y":0,"z":-1.5,"c":"Y","below":-1},{"x":4,"y":0,"z":-1.5,"c":"O","below":-1},{"x":4,"y":0,"z":-0.5,"c":"W","below":-1},{"x":-3,"y":0,"z":-2.5,"c":"W","below":-1},{"x":-2,"y":0,"z":-2.5,"c":"Y","below":-1},{"x":-1,"y":0,"z":-4.5,"c":"Y","below":-1},{"x":2,"y":0,"z":-2.5,"c":"Y","below":-1},{"x":3,"y":0,"z":-2.5,"c":"W","below":-1},{"x":-2,"y":0,"z":-3.5,"c":"Y","below":-1},{"x":1,"y":0,"z":-4.5,"c":"W","below":-1},{"x":2,"y":0,"z":-3.5,"c":"Y","below":-1},{"x":-1,"y":1,"z":4.5,"c":"O","below":0},{"x":0,"y":1,"z":4.5,"c":"O","below":1},{"x":1,"y":1,"z":4.5,"c":"O","below":2},{"x":-2,"y":1,"z":3.5,"c":"Y","below":3},{"x":-1,"y":1,"z":3.5,"c":"W","below":4},{"x":0,"y":1,"z":3.5,"c":"W","below":5},{"x":1,"y":1,"z":3.5,"c":"W","below":6},{"x":2,"y":1,"z":3.5,"c":"Y","below":7},{"x":-3,"y":1,"z":2.5,"c":"Y","below":8},{"x":-2,"y":1,"z":2.5,"c":"W","below":9},{"x":-2,"y":1,"z":1.5,"c":"W","below":10},{"x":2,"y":1,"z":2.5,"c":"W","below":11},{"x":3,"y":1,"z":2.5,"c":"Y","below":12},{"x":-3,"y":1,"z":1.5,"c":"Y","below":13},{"x":-2,"y":1,"z":0.5,"c":"W","below":14},{"x":2,"y":1,"z":1.5,"c":"W","below":15},{"x":2,"y":1,"z":0.5,"c":"W","below":16},{"x":3,"y":1,"z":1.5,"c":"Y","below":17},{"x":-4,"y":1,"z":0.5,"c":"W","below":18},{"x":-3,"y":1,"z":0.5,"c":"W","below":19},{"x":-2,"y":1,"z":-0.5,"c":"W","below":20},{"x":-1,"y":1,"z":-3.5,"c":"W","below":21},{"x":2,"y":1,"z":-0.5,"c":"W","below":22},{"x":3,"y":1,"z":0.5,"c":"W","below":23},{"x":4,"y":1,"z":0.5,"c":"W","below":24},{"x":-4,"y":1,"z":-0.5,"c":"W","below":25},{"x":-4,"y":1,"z":-1.5,"c":"W","below":26},{"x":-2,"y":1,"z":-1.5,"c":"W","below":27},{"x":1,"y":1,"z":-3.5,"c":"W","below":28},{"x":2,"y":1,"z":-1.5,"c":"W","below":29},{"x":4,"y":1,"z":-1.5,"c":"W","below":30},{"x":4,"y":1,"z":-0.5,"c":"W","below":31},{"x":-3,"y":1,"z":-2.5,"c":"W","below":32},{"x":-2,"y":1,"z":-2.5,"c":"W","below":33},{"x":-1,"y":1,"z":-4.5,"c":"W","below":34},{"x":2,"y":1,"z":-2.5,"c":"W","below":35},{"x":3,"y":1,"z":-2.5,"c":"W","below":36},{"x":-2,"y":1,"z":-3.5,"c":"W","below":37},{"x":1,"y":1,"z":-4.5,"c":"W","below":38},{"x":2,"y":1,"z":-3.5,"c":"W","below":39},{"x":-1,"y":2,"z":4.5,"c":"O","below":40},{"x":0,"y":2,"z":4.5,"c":"O","below":41},{"x":1,"y":2,"z":4.5,"c":"O","below":42},{"x":-2,"y":2,"z":3.5,"c":"B","below":43},{"x":-1,"y":2,"z":3.5,"c":"B","below":44},{"x":0,"y":2,"z":3.5,"c":"B","below":45},{"x":1,"y":2,"z":3.5,"c":"B","below":46},{"x":2,"y":2,"z":3.5,"c":"B","below":47},{"x":-3,"y":2,"z":2.5,"c":"B","below":48},{"x":-2,"y":2,"z":2.5,"c":"B","below":49},{"x":-2,"y":2,"z":1.5,"c":"B","below":50},{"x":2,"y":2,"z":2.5,"c":"B","below":51},{"x":3,"y":2,"z":2.5,"c":"B","below":52},{"x":-3,"y":2,"z":1.5,"c":"B","below":53},{"x":-2,"y":2,"z":0.5,"c":"B","below":54},{"x":2,"y":2,"z":1.5,"c":"B","below":55},{"x":2,"y":2,"z":0.5,"c":"B","below":56},{"x":3,"y":2,"z":1.5,"c":"B","below":57},{"x":-4,"y":2,"z":0.5,"c":"W","below":58},{"x":-3,"y":2,"z":0.5,"c":"B","below":59},{"x":-2,"y":2,"z":-0.5,"c":"B","below":60},{"x":-1,"y":2,"z":-3.5,"c":"B","below":61},{"x":2,"y":2,"z":-0.5,"c":"B","below":62},{"x":3,"y":2,"z":0.5,"c":"B","below":63},{"x":4,"y":2,"z":0.5,"c":"W","below":64},{"x":-4,"y":2,"z":-0.5,"c":"W","below":65},{"x":-4,"y":2,"z":-1.5,"c":"B","below":66},{"x":-2,"y":2,"z":-1.5,"c":"B","below":67},{"x":1,"y":2,"z":-3.5,"c":"B","below":68},{"x":2,"y":2,"z":-1.5,"c":"B","below":69},{"x":4,"y":2,"z":-1.5,"c":"B","below":70},{"x":4,"y":2,"z":-0.5,"c":"W","below":71},{"x":-3,"y":2,"z":-2.5,"c":"B","below":72},{"x":-2,"y":2,"z":-2.5,"c":"B","below":73},{"x":-1,"y":2,"z":-4.5,"c":"B","below":74},{"x":2,"y":2,"z":-2.5,"c":"B","below":75},{"x":3,"y":2,"z":-2.5,"c":"B","below":76},{"x":-2,"y":2,"z":-3.5,"c":"B","below":77},{"x":1,"y":2,"z":-4.5,"c":"B","below":78},{"x":2,"y":2,"z":-3.5,"c":"B","below":79},{"x":-1,"y":3,"z":4.5,"c":"O","below":80},{"x":0,"y":3,"z":4.5,"c":"O","below":81},{"x":1,"y":3,"z":4.5,"c":"O","below":82},{"x":-2,"y":3,"z":3.5,"c":"Y","below":83},{"x":-1,"y":3,"z":3.5,"c":"Y","below":84},{"x":0,"y":3,"z":3.5,"c":"Y","below":85},{"x":1,"y":3,"z":3.5,"c":"Y","below":86},{"x":2,"y":3,"z":3.5,"c":"Y","below":87},{"x":-3,"y":3,"z":2.5,"c":"Y","below":88},{"x":-2,"y":3,"z":2.5,"c":"Y","below":89},{"x":-2,"y":3,"z":1.5,"c":"Y","below":90},{"x":2,"y":3,"z":2.5,"c":"Y","below":91},{"x":3,"y":3,"z":2.5,"c":"Y","below":92},{"x":-3,"y":3,"z":1.5,"c":"Y","below":93},{"x":-2,"y":3,"z":0.5,"c":"Y","below":94},{"x":2,"y":3,"z":1.5,"c":"Y","below":95},{"x":2,"y":3,"z":0.5,"c":"Y","below":96},{"x":3,"y":3,"z":1.5,"c":"Y","below":97},{"x":-4,"y":3,"z":0.5,"c":"W","below":98},{"x":-3,"y":3,"z":0.5,"c":"W","below":99},{"x":-2,"y":3,"z":-0.5,"c":"Y","below":100},{"x":-1,"y":3,"z":-3.5,"c":"Y","below":101},{"x":2,"y":3,"z":-0.5,"c":"Y","below":102},{"x":3,"y":3,"z":0.5,"c":"W","below":103},{"x":4,"y":3,"z":0.5,"c":"W","below":104},{"x":-4,"y":3,"z":-0.5,"c":"W","below":105},{"x":-4,"y":3,"z":-1.5,"c":"W","below":106},{"x":-2,"y":3,"z":-1.5,"c":"Y","below":107},{"x":1,"y":3,"z":-3.5,"c":"Y","below":108},{"x":2,"y":3,"z":-1.5,"c":"Y","below":109},{"x":4,"y":3,"z":-1.5,"c":"W","below":110},{"x":4,"y":3,"z":-0.5,"c":"W","below":111},{"x":-2,"y":4,"z":3.5,"c":"Y","below":123},{"x":-1,"y":4,"z":3.5,"c":"Y","below":124},{"x":0,"y":4,"z":3.5,"c":"Y","below":125},{"x":1,"y":4,"z":3.5,"c":"Y","below":126},{"x":2,"y":4,"z":3.5,"c":"Y","below":127},{"x":-3,"y":4,"z":2.5,"c":"Y","below":128},{"x":-2,"y":4,"z":2.5,"c":"Y","below":129},{"x":-2,"y":4,"z":1.5,"c":"Y","below":130},{"x":2,"y":4,"z":2.5,"c":"Y","below":131},{"x":3,"y":4,"z":2.5,"c":"Y","below":132},{"x":-3,"y":4,"z":1.5,"c":"Y","below":133},{"x":-2,"y":4,"z":0.5,"c":"Y","below":134},{"x":2,"y":4,"z":1.5,"c":"Y","below":135},{"x":2,"y":4,"z":0.5,"c":"Y","below":136},{"x":3,"y":4,"z":1.5,"c":"Y","below":137},{"x":-2,"y":5,"z":3.5,"c":"Y","below":152},{"x":-1,"y":5,"z":3.5,"c":"B","below":153,"eye":true},{"x":0,"y":5,"z":3.5,"c":"Y","below":154},{"x":1,"y":5,"z":3.5,"c":"B","below":155,"eye":true},{"x":2,"y":5,"z":3.5,"c":"Y","below":156},{"x":-3,"y":5,"z":2.5,"c":"Y","below":157},{"x":-2,"y":5,"z":2.5,"c":"Y","below":158},{"x":-2,"y":5,"z":1.5,"c":"Y","below":159},{"x":2,"y":5,"z":2.5,"c":"Y","below":160},{"x":3,"y":5,"z":2.5,"c":"Y","below":161},{"x":-3,"y":5,"z":1.5,"c":"Y","below":162},{"x":-2,"y":5,"z":0.5,"c":"Y","below":163},{"x":2,"y":5,"z":1.5,"c":"B","below":164},{"x":2,"y":5,"z":0.5,"c":"Y","below":165},{"x":3,"y":5,"z":1.5,"c":"Y","below":166},{"x":-2,"y":6,"z":3.5,"c":"Y","below":167},{"x":-1,"y":6,"z":3.5,"c":"Y","below":168},{"x":0,"y":6,"z":3.5,"c":"Y","below":169},{"x":1,"y":6,"z":3.5,"c":"Y","below":170},{"x":2,"y":6,"z":3.5,"c":"Y","below":171},{"x":-3,"y":6,"z":2.5,"c":"Y","below":172},{"x":-2,"y":6,"z":2.5,"c":"Y","below":173},{"x":-2,"y":6,"z":1.5,"c":"Y","below":174},{"x":2,"y":6,"z":2.5,"c":"Y","below":175},{"x":3,"y":6,"z":2.5,"c":"Y","below":176}],"seed":20115,"capacity":4,"fullyVisible":true,"queues":[["Y18","Y12","Y18"],["Y6","Y18"],["B18","O6","O18","B6","B12","O12"],["W6","W6","W18","W18"]]},{"name":"Кошка","metrics":{"width":9,"height":9,"depth":10},"blocks":[{"x":-1,"y":0,"z":4.5,"c":"W","below":-1},{"x":0,"y":0,"z":4.5,"c":"W","below":-1},{"x":1,"y":0,"z":4.5,"c":"W","below":-1},{"x":-2,"y":0,"z":3.5,"c":"W","below":-1},{"x":-1,"y":0,"z":3.5,"c":"W","below":-1},{"x":0,"y":0,"z":3.5,"c":"W","below":-1},{"x":1,"y":0,"z":3.5,"c":"W","below":-1},{"x":2,"y":0,"z":3.5,"c":"W","below":-1},{"x":-3,"y":0,"z":2.5,"c":"W","below":-1},{"x":-2,"y":0,"z":2.5,"c":"W","below":-1},{"x":-2,"y":0,"z":1.5,"c":"W","below":-1},{"x":2,"y":0,"z":2.5,"c":"W","below":-1},{"x":3,"y":0,"z":2.5,"c":"W","below":-1},{"x":-3,"y":0,"z":1.5,"c":"W","below":-1},{"x":-2,"y":0,"z":0.5,"c":"W","below":-1},{"x":2,"y":0,"z":1.5,"c":"W","below":-1},{"x":2,"y":0,"z":0.5,"c":"W","below":-1},{"x":3,"y":0,"z":1.5,"c":"W","below":-1},{"x":-4,"y":0,"z":0.5,"c":"D","below":-1},{"x":-3,"y":0,"z":0.5,"c":"D","below":-1},{"x":-2,"y":0,"z":-0.5,"c":"D","below":-1},{"x":3,"y":0,"z":0.5,"c":"D","below":-1},{"x":4,"y":0,"z":0.5,"c":"D","below":-1},{"x":-4,"y":0,"z":-0.5,"c":"D","below":-1},{"x":-2,"y":0,"z":-1.5,"c":"D","below":-1},{"x":1,"y":0,"z":-4.5,"c":"D","below":-1},{"x":2,"y":0,"z":-1.5,"c":"D","below":-1},{"x":4,"y":0,"z":-0.5,"c":"D","below":-1},{"x":-4,"y":0,"z":-1.5,"c":"D","below":-1},{"x":-3,"y":0,"z":-2.5,"c":"D","below":-1},{"x":-2,"y":0,"z":-2.5,"c":"D","below":-1},{"x":2,"y":0,"z":-2.5,"c":"D","below":-1},{"x":4,"y":0,"z":-1.5,"c":"D","below":-1},{"x":2,"y":0,"z":-0.5,"c":"D","below":-1},{"x":-2,"y":0,"z":-3.5,"c":"D","below":-1},{"x":-1,"y":0,"z":-3.5,"c":"D","below":-1},{"x":1,"y":0,"z":-3.5,"c":"D","below":-1},{"x":2,"y":0,"z":-3.5,"c":"D","below":-1},{"x":3,"y":0,"z":-2.5,"c":"D","below":-1},{"x":-1,"y":1,"z":4.5,"c":"W","below":0},{"x":0,"y":1,"z":4.5,"c":"W","below":1},{"x":1,"y":1,"z":4.5,"c":"W","below":2},{"x":-2,"y":1,"z":3.5,"c":"Y","below":3},{"x":-1,"y":1,"z":3.5,"c":"W","below":4},{"x":0,"y":1,"z":3.5,"c":"W","below":5},{"x":1,"y":1,"z":3.5,"c":"W","below":6},{"x":2,"y":1,"z":3.5,"c":"Y","below":7},{"x":-3,"y":1,"z":2.5,"c":"Y","below":8},{"x":-2,"y":1,"z":2.5,"c":"Y","below":9},{"x":-2,"y":1,"z":1.5,"c":"Y","below":10},{"x":2,"y":1,"z":2.5,"c":"Y","below":11},{"x":3,"y":1,"z":2.5,"c":"Y","below":12},{"x":-3,"y":1,"z":1.5,"c":"Y","below":13},{"x":-2,"y":1,"z":0.5,"c":"Y","below":14},{"x":2,"y":1,"z":1.5,"c":"Y","below":15},{"x":2,"y":1,"z":0.5,"c":"Y","below":16},{"x":3,"y":1,"z":1.5,"c":"Y","below":17},{"x":-4,"y":1,"z":0.5,"c":"Y","below":18},{"x":-3,"y":1,"z":0.5,"c":"Y","below":19},{"x":-2,"y":1,"z":-0.5,"c":"Y","below":20},{"x":3,"y":1,"z":0.5,"c":"Y","below":21},{"x":4,"y":1,"z":0.5,"c":"Y","below":22},{"x":-4,"y":1,"z":-0.5,"c":"Y","below":23},{"x":-2,"y":1,"z":-1.5,"c":"Y","below":24},{"x":1,"y":1,"z":-4.5,"c":"Y","below":25},{"x":2,"y":1,"z":-1.5,"c":"Y","below":26},{"x":4,"y":1,"z":-0.5,"c":"Y","below":27},{"x":-4,"y":1,"z":-1.5,"c":"Y","below":28},{"x":-3,"y":1,"z":-2.5,"c":"Y","below":29},{"x":-2,"y":1,"z":-2.5,"c":"Y","below":30},{"x":2,"y":1,"z":-2.5,"c":"Y","below":31},{"x":4,"y":1,"z":-1.5,"c":"Y","below":32},{"x":2,"y":1,"z":-0.5,"c":"Y","below":33},{"x":-2,"y":1,"z":-3.5,"c":"Y","below":34},{"x":-1,"y":1,"z":-3.5,"c":"D","below":35},{"x":1,"y":1,"z":-3.5,"c":"Y","below":36},{"x":2,"y":1,"z":-3.5,"c":"Y","below":37},{"x":3,"y":1,"z":-2.5,"c":"Y","below":38},{"x":-1,"y":2,"z":4.5,"c":"R","below":39},{"x":0,"y":2,"z":4.5,"c":"R","below":40},{"x":1,"y":2,"z":4.5,"c":"R","below":41},{"x":-2,"y":2,"z":3.5,"c":"R","below":42},{"x":-1,"y":2,"z":3.5,"c":"R","below":43},{"x":0,"y":2,"z":3.5,"c":"R","below":44},{"x":1,"y":2,"z":3.5,"c":"R","below":45},{"x":2,"y":2,"z":3.5,"c":"R","below":46},{"x":-3,"y":2,"z":2.5,"c":"R","below":47},{"x":-2,"y":2,"z":2.5,"c":"R","below":48},{"x":-2,"y":2,"z":1.5,"c":"R","below":49},{"x":2,"y":2,"z":2.5,"c":"R","below":50},{"x":3,"y":2,"z":2.5,"c":"R","below":51},{"x":-3,"y":2,"z":1.5,"c":"R","below":52},{"x":-2,"y":2,"z":0.5,"c":"R","below":53},{"x":2,"y":2,"z":1.5,"c":"R","below":54},{"x":2,"y":2,"z":0.5,"c":"R","below":55},{"x":3,"y":2,"z":1.5,"c":"R","below":56},{"x":-4,"y":2,"z":0.5,"c":"B","below":57},{"x":-3,"y":2,"z":0.5,"c":"B","below":58},{"x":-2,"y":2,"z":-0.5,"c":"B","below":59},{"x":3,"y":2,"z":0.5,"c":"B","below":60},{"x":4,"y":2,"z":0.5,"c":"B","below":61},{"x":-4,"y":2,"z":-0.5,"c":"B","below":62},{"x":-2,"y":2,"z":-1.5,"c":"B","below":63},{"x":1,"y":2,"z":-4.5,"c":"B","below":64},{"x":2,"y":2,"z":-1.5,"c":"B","below":65},{"x":4,"y":2,"z":-0.5,"c":"B","below":66},{"x":-4,"y":2,"z":-1.5,"c":"B","below":67},{"x":-3,"y":2,"z":-2.5,"c":"B","below":68},{"x":-2,"y":2,"z":-2.5,"c":"B","below":69},{"x":2,"y":2,"z":-2.5,"c":"B","below":70},{"x":4,"y":2,"z":-1.5,"c":"B","below":71},{"x":2,"y":2,"z":-0.5,"c":"B","below":72},{"x":3,"y":2,"z":-2.5,"c":"B","below":77},{"x":-1,"y":3,"z":4.5,"c":"D","below":78},{"x":0,"y":3,"z":4.5,"c":"W","below":79},{"x":1,"y":3,"z":4.5,"c":"D","below":80},{"x":-2,"y":3,"z":3.5,"c":"B","below":81},{"x":-1,"y":3,"z":3.5,"c":"W","below":82},{"x":0,"y":3,"z":3.5,"c":"W","below":83},{"x":1,"y":3,"z":3.5,"c":"W","below":84},{"x":2,"y":3,"z":3.5,"c":"B","below":85},{"x":-3,"y":3,"z":2.5,"c":"B","below":86},{"x":-2,"y":3,"z":2.5,"c":"B","below":87},{"x":-2,"y":3,"z":1.5,"c":"B","below":88},{"x":2,"y":3,"z":2.5,"c":"B","below":89},{"x":3,"y":3,"z":2.5,"c":"B","below":90},{"x":-3,"y":3,"z":1.5,"c":"B","below":91},{"x":-2,"y":3,"z":0.5,"c":"B","below":92},{"x":2,"y":3,"z":1.5,"c":"B","below":93},{"x":2,"y":3,"z":0.5,"c":"B","below":94},{"x":3,"y":3,"z":1.5,"c":"B","below":95},{"x":-4,"y":3,"z":0.5,"c":"B","below":96},{"x":-3,"y":3,"z":0.5,"c":"B","below":97},{"x":-2,"y":3,"z":-0.5,"c":"B","below":98},{"x":3,"y":3,"z":0.5,"c":"B","below":99},{"x":4,"y":3,"z":0.5,"c":"B","below":100},{"x":-4,"y":3,"z":-0.5,"c":"B","below":101},{"x":-2,"y":3,"z":-1.5,"c":"B","below":102},{"x":1,"y":3,"z":-4.5,"c":"B","below":103},{"x":2,"y":3,"z":-1.5,"c":"B","below":104},{"x":4,"y":3,"z":-0.5,"c":"B","below":105},{"x":2,"y":3,"z":-0.5,"c":"W","below":111},{"x":-1,"y":4,"z":4.5,"c":"R","below":113},{"x":0,"y":4,"z":4.5,"c":"D","below":114},{"x":1,"y":4,"z":4.5,"c":"R","below":115},{"x":-2,"y":4,"z":3.5,"c":"B","below":116},{"x":-1,"y":4,"z":3.5,"c":"W","below":117},{"x":0,"y":4,"z":3.5,"c":"W","below":118},{"x":1,"y":4,"z":3.5,"c":"W","below":119},{"x":2,"y":4,"z":3.5,"c":"B","below":120},{"x":-3,"y":4,"z":2.5,"c":"B","below":121},{"x":-2,"y":4,"z":2.5,"c":"B","below":122},{"x":-2,"y":4,"z":1.5,"c":"B","below":123},{"x":2,"y":4,"z":2.5,"c":"B","below":124},{"x":3,"y":4,"z":2.5,"c":"B","below":125},{"x":-3,"y":4,"z":1.5,"c":"Y","below":126},{"x":-2,"y":4,"z":0.5,"c":"Y","below":127},{"x":2,"y":4,"z":1.5,"c":"Y","below":128},{"x":2,"y":4,"z":0.5,"c":"Y","below":129},{"x":3,"y":4,"z":1.5,"c":"Y","below":130},{"x":-4,"y":4,"z":0.5,"c":"Y","below":131},{"x":-3,"y":4,"z":0.5,"c":"Y","below":132},{"x":-2,"y":4,"z":-0.5,"c":"Y","below":133},{"x":3,"y":4,"z":0.5,"c":"Y","below":134},{"x":4,"y":4,"z":0.5,"c":"Y","below":135},{"x":2,"y":4,"z":-0.5,"c":"W","below":141},{"x":-2,"y":5,"z":3.5,"c":"B","below":145},{"x":-1,"y":5,"z":3.5,"c":"D","below":146,"eye":true},{"x":0,"y":5,"z":3.5,"c":"W","below":147},{"x":1,"y":5,"z":3.5,"c":"D","below":148,"eye":true},{"x":2,"y":5,"z":3.5,"c":"B","below":149},{"x":-3,"y":5,"z":2.5,"c":"B","below":150},{"x":-2,"y":5,"z":2.5,"c":"B","below":151},{"x":-2,"y":5,"z":1.5,"c":"B","below":152},{"x":2,"y":5,"z":2.5,"c":"B","below":153},{"x":3,"y":5,"z":2.5,"c":"B","below":154},{"x":-3,"y":5,"z":1.5,"c":"B","below":155},{"x":-2,"y":5,"z":0.5,"c":"B","below":156},{"x":2,"y":5,"z":1.5,"c":"B","below":157},{"x":2,"y":5,"z":0.5,"c":"B","below":158},{"x":3,"y":5,"z":1.5,"c":"B","below":159},{"x":-2,"y":6,"z":3.5,"c":"D","below":166},{"x":-1,"y":6,"z":3.5,"c":"W","below":167},{"x":0,"y":6,"z":3.5,"c":"D","below":168},{"x":1,"y":6,"z":3.5,"c":"W","below":169},{"x":2,"y":6,"z":3.5,"c":"D","below":170},{"x":-3,"y":6,"z":2.5,"c":"D","below":171},{"x":-2,"y":6,"z":2.5,"c":"B","below":172},{"x":-2,"y":6,"z":1.5,"c":"D","below":173},{"x":2,"y":6,"z":2.5,"c":"B","below":174},{"x":3,"y":6,"z":2.5,"c":"D","below":175},{"x":-3,"y":6,"z":1.5,"c":"D","below":176},{"x":-2,"y":6,"z":0.5,"c":"B","below":177},{"x":2,"y":6,"z":1.5,"c":"D","below":178},{"x":2,"y":6,"z":0.5,"c":"B","below":179},{"x":3,"y":6,"z":1.5,"c":"D","below":180},{"x":-2,"y":7,"z":3.5,"c":"B","below":181},{"x":2,"y":7,"z":3.5,"c":"B","below":185},{"x":-3,"y":7,"z":2.5,"c":"B","below":186},{"x":3,"y":7,"z":2.5,"c":"B","below":190},{"x":-2,"y":8,"z":3.5,"c":"R","below":196},{"x":2,"y":8,"z":3.5,"c":"R","below":197},{"x":-3,"y":8,"z":2.5,"c":"R","below":198},{"x":3,"y":8,"z":2.5,"c":"R","below":199}],"seed":30537,"capacity":4,"fullyVisible":true,"queues":[["W18","W18","R18","R6"],["B6","B6","B18"],["Y18","D12","D12","Y6","D12","Y18"],["B18","B12","B6"]]},{"name":"Панда","metrics":{"width":9,"height":8,"depth":9},"blocks":[{"x":-1,"y":0,"z":4,"c":"D","below":-1},{"x":0,"y":0,"z":4,"c":"D","below":-1},{"x":1,"y":0,"z":4,"c":"D","below":-1},{"x":-2,"y":0,"z":3,"c":"D","below":-1},{"x":-1,"y":0,"z":3,"c":"D","below":-1},{"x":0,"y":0,"z":3,"c":"D","below":-1},{"x":1,"y":0,"z":3,"c":"D","below":-1},{"x":2,"y":0,"z":3,"c":"D","below":-1},{"x":-4,"y":0,"z":2,"c":"D","below":-1},{"x":-3,"y":0,"z":2,"c":"D","below":-1},{"x":-2,"y":0,"z":2,"c":"D","below":-1},{"x":-2,"y":0,"z":1,"c":"D","below":-1},{"x":2,"y":0,"z":2,"c":"D","below":-1},{"x":3,"y":0,"z":2,"c":"D","below":-1},{"x":4,"y":0,"z":2,"c":"D","below":-1},{"x":-4,"y":0,"z":1,"c":"D","below":-1},{"x":-4,"y":0,"z":0,"c":"D","below":-1},{"x":-2,"y":0,"z":0,"c":"D","below":-1},{"x":2,"y":0,"z":1,"c":"D","below":-1},{"x":2,"y":0,"z":0,"c":"D","below":-1},{"x":4,"y":0,"z":0,"c":"D","below":-1},{"x":4,"y":0,"z":1,"c":"D","below":-1},{"x":-4,"y":0,"z":-1,"c":"D","below":-1},{"x":-2,"y":0,"z":-1,"c":"W","below":-1},{"x":-2,"y":0,"z":-2,"c":"W","below":-1},{"x":2,"y":0,"z":-1,"c":"W","below":-1},{"x":4,"y":0,"z":-1,"c":"D","below":-1},{"x":-4,"y":0,"z":-2,"c":"D","below":-1},{"x":-3,"y":0,"z":-3,"c":"W","below":-1},{"x":2,"y":0,"z":-2,"c":"W","below":-1},{"x":3,"y":0,"z":-3,"c":"W","below":-1},{"x":4,"y":0,"z":-2,"c":"D","below":-1},{"x":-2,"y":0,"z":-3,"c":"W","below":-1},{"x":-1,"y":0,"z":-4,"c":"W","below":-1},{"x":2,"y":0,"z":-3,"c":"W","below":-1},{"x":-1,"y":1,"z":4,"c":"W","below":0},{"x":0,"y":1,"z":4,"c":"D","below":1},{"x":1,"y":1,"z":4,"c":"W","below":2},{"x":-2,"y":1,"z":3,"c":"D","below":3},{"x":-1,"y":1,"z":3,"c":"W","below":4},{"x":0,"y":1,"z":3,"c":"W","below":5},{"x":1,"y":1,"z":3,"c":"W","below":6},{"x":2,"y":1,"z":3,"c":"D","below":7},{"x":-4,"y":1,"z":2,"c":"D","below":8},{"x":-3,"y":1,"z":2,"c":"D","below":9},{"x":-2,"y":1,"z":2,"c":"W","below":10},{"x":-2,"y":1,"z":1,"c":"W","below":11},{"x":2,"y":1,"z":2,"c":"W","below":12},{"x":3,"y":1,"z":2,"c":"D","below":13},{"x":4,"y":1,"z":2,"c":"D","below":14},{"x":-4,"y":1,"z":1,"c":"D","below":15},{"x":-4,"y":1,"z":0,"c":"D","below":16},{"x":-2,"y":1,"z":0,"c":"G","below":17},{"x":2,"y":1,"z":1,"c":"G","below":18},{"x":2,"y":1,"z":0,"c":"G","below":19},{"x":4,"y":1,"z":0,"c":"D","below":20},{"x":4,"y":1,"z":1,"c":"D","below":21},{"x":-4,"y":1,"z":-1,"c":"D","below":22},{"x":-2,"y":1,"z":-1,"c":"G","below":23},{"x":-2,"y":1,"z":-2,"c":"G","below":24},{"x":2,"y":1,"z":-1,"c":"G","below":25},{"x":4,"y":1,"z":-1,"c":"D","below":26},{"x":-4,"y":1,"z":-2,"c":"D","below":27},{"x":-3,"y":1,"z":-3,"c":"G","below":28},{"x":2,"y":1,"z":-2,"c":"G","below":29},{"x":3,"y":1,"z":-3,"c":"G","below":30},{"x":4,"y":1,"z":-2,"c":"D","below":31},{"x":-2,"y":1,"z":-3,"c":"G","below":32},{"x":-1,"y":1,"z":-4,"c":"G","below":33},{"x":2,"y":1,"z":-3,"c":"G","below":34},{"x":-1,"y":2,"z":4,"c":"W","below":35},{"x":0,"y":2,"z":4,"c":"G","below":36},{"x":1,"y":2,"z":4,"c":"W","below":37},{"x":-2,"y":2,"z":3,"c":"D","below":38},{"x":-1,"y":2,"z":3,"c":"W","below":39},{"x":0,"y":2,"z":3,"c":"G","below":40},{"x":1,"y":2,"z":3,"c":"W","below":41},{"x":2,"y":2,"z":3,"c":"D","below":42},{"x":-4,"y":2,"z":2,"c":"D","below":43},{"x":-3,"y":2,"z":2,"c":"D","below":44},{"x":-2,"y":2,"z":2,"c":"W","below":45},{"x":-2,"y":2,"z":1,"c":"G","below":46},{"x":2,"y":2,"z":2,"c":"W","below":47},{"x":3,"y":2,"z":2,"c":"D","below":48},{"x":4,"y":2,"z":2,"c":"D","below":49},{"x":-4,"y":2,"z":1,"c":"D","below":50},{"x":-4,"y":2,"z":0,"c":"D","below":51},{"x":-2,"y":2,"z":0,"c":"Y","below":52},{"x":2,"y":2,"z":1,"c":"G","below":53},{"x":2,"y":2,"z":0,"c":"Y","below":54},{"x":4,"y":2,"z":0,"c":"D","below":55},{"x":4,"y":2,"z":1,"c":"D","below":56},{"x":-4,"y":2,"z":-1,"c":"D","below":57},{"x":-2,"y":2,"z":-1,"c":"Y","below":58},{"x":-2,"y":2,"z":-2,"c":"G","below":59},{"x":2,"y":2,"z":-1,"c":"Y","below":60},{"x":4,"y":2,"z":-1,"c":"D","below":61},{"x":-4,"y":2,"z":-2,"c":"D","below":62},{"x":-3,"y":2,"z":-3,"c":"Y","below":63},{"x":2,"y":2,"z":-2,"c":"G","below":64},{"x":3,"y":2,"z":-3,"c":"Y","below":65},{"x":4,"y":2,"z":-2,"c":"D","below":66},{"x":-2,"y":2,"z":-3,"c":"R","below":67},{"x":-1,"y":2,"z":-4,"c":"R","below":68},{"x":2,"y":2,"z":-3,"c":"R","below":69},{"x":-1,"y":3,"z":4,"c":"R","below":70},{"x":0,"y":3,"z":4,"c":"R","below":71},{"x":1,"y":3,"z":4,"c":"R","below":72},{"x":-2,"y":3,"z":3,"c":"R","below":73},{"x":-1,"y":3,"z":3,"c":"R","below":74},{"x":0,"y":3,"z":3,"c":"R","below":75},{"x":1,"y":3,"z":3,"c":"R","below":76},{"x":2,"y":3,"z":3,"c":"R","below":77},{"x":-4,"y":3,"z":2,"c":"R","below":78},{"x":-3,"y":3,"z":2,"c":"R","below":79},{"x":-2,"y":3,"z":2,"c":"R","below":80},{"x":-2,"y":3,"z":1,"c":"R","below":81},{"x":2,"y":3,"z":2,"c":"R","below":82},{"x":3,"y":3,"z":2,"c":"R","below":83},{"x":4,"y":3,"z":2,"c":"R","below":84},{"x":-4,"y":3,"z":1,"c":"R","below":85},{"x":-4,"y":3,"z":0,"c":"R","below":86},{"x":-2,"y":3,"z":0,"c":"R","below":87},{"x":2,"y":3,"z":1,"c":"R","below":88},{"x":2,"y":3,"z":0,"c":"R","below":89},{"x":4,"y":3,"z":0,"c":"R","below":90},{"x":4,"y":3,"z":1,"c":"R","below":91},{"x":-4,"y":3,"z":-1,"c":"R","below":92},{"x":-2,"y":3,"z":-1,"c":"R","below":93},{"x":-2,"y":3,"z":-2,"c":"R","below":94},{"x":2,"y":3,"z":-1,"c":"R","below":95},{"x":4,"y":3,"z":-1,"c":"R","below":96},{"x":-4,"y":3,"z":-2,"c":"R","below":97},{"x":-3,"y":3,"z":-3,"c":"R","below":98},{"x":2,"y":3,"z":-2,"c":"R","below":99},{"x":3,"y":3,"z":-3,"c":"R","below":100},{"x":4,"y":3,"z":-2,"c":"R","below":101},{"x":-1,"y":3,"z":-4,"c":"R","below":103},{"x":-1,"y":4,"z":4,"c":"W","below":105},{"x":0,"y":4,"z":4,"c":"D","below":106},{"x":1,"y":4,"z":4,"c":"W","below":107},{"x":-2,"y":4,"z":3,"c":"W","below":108},{"x":-1,"y":4,"z":3,"c":"D","below":109},{"x":0,"y":4,"z":3,"c":"W","below":110},{"x":1,"y":4,"z":3,"c":"D","below":111},{"x":2,"y":4,"z":3,"c":"W","below":112},{"x":-4,"y":4,"z":2,"c":"W","below":113},{"x":-3,"y":4,"z":2,"c":"W","below":114},{"x":-2,"y":4,"z":2,"c":"W","below":115},{"x":-2,"y":4,"z":1,"c":"W","below":116},{"x":2,"y":4,"z":2,"c":"W","below":117},{"x":3,"y":4,"z":2,"c":"W","below":118},{"x":4,"y":4,"z":2,"c":"W","below":119},{"x":-4,"y":4,"z":1,"c":"W","below":120},{"x":-4,"y":4,"z":0,"c":"W","below":121},{"x":-2,"y":4,"z":0,"c":"W","below":122},{"x":2,"y":4,"z":1,"c":"W","below":123},{"x":2,"y":4,"z":0,"c":"W","below":124},{"x":4,"y":4,"z":0,"c":"W","below":125},{"x":4,"y":4,"z":1,"c":"W","below":126},{"x":-4,"y":4,"z":-1,"c":"W","below":127},{"x":-2,"y":4,"z":-1,"c":"W","below":128},{"x":-2,"y":4,"z":-2,"c":"W","below":129},{"x":2,"y":4,"z":-1,"c":"W","below":130},{"x":4,"y":4,"z":-1,"c":"W","below":131},{"x":-2,"y":5,"z":3,"c":"W","below":141},{"x":-1,"y":5,"z":3,"c":"D","below":142,"eye":true},{"x":0,"y":5,"z":3,"c":"W","below":143},{"x":1,"y":5,"z":3,"c":"D","below":144,"eye":true},{"x":2,"y":5,"z":3,"c":"W","below":145},{"x":-4,"y":5,"z":2,"c":"W","below":146},{"x":-3,"y":5,"z":2,"c":"W","below":147},{"x":-2,"y":5,"z":2,"c":"W","below":148},{"x":-2,"y":5,"z":1,"c":"W","below":149},{"x":2,"y":5,"z":2,"c":"W","below":150},{"x":3,"y":5,"z":2,"c":"W","below":151},{"x":4,"y":5,"z":2,"c":"W","below":152},{"x":-4,"y":5,"z":1,"c":"W","below":153},{"x":-4,"y":5,"z":0,"c":"W","below":154},{"x":-2,"y":5,"z":0,"c":"W","below":155},{"x":2,"y":5,"z":1,"c":"W","below":156},{"x":2,"y":5,"z":0,"c":"W","below":157},{"x":4,"y":5,"z":0,"c":"W","below":158},{"x":4,"y":5,"z":1,"c":"W","below":159},{"x":-4,"y":5,"z":-1,"c":"W","below":160},{"x":-2,"y":5,"z":-1,"c":"W","below":161},{"x":-2,"y":5,"z":-2,"c":"W","below":162},{"x":2,"y":5,"z":-1,"c":"W","below":163},{"x":4,"y":5,"z":-1,"c":"W","below":164},{"x":-2,"y":6,"z":3,"c":"D","below":165},{"x":-1,"y":6,"z":3,"c":"W","below":166},{"x":0,"y":6,"z":3,"c":"W","below":167},{"x":1,"y":6,"z":3,"c":"W","below":168},{"x":2,"y":6,"z":3,"c":"D","below":169},{"x":-4,"y":6,"z":2,"c":"D","below":170},{"x":-3,"y":6,"z":2,"c":"D","below":171},{"x":-2,"y":6,"z":2,"c":"W","below":172},{"x":-2,"y":6,"z":1,"c":"W","below":173},{"x":2,"y":6,"z":2,"c":"W","below":174},{"x":3,"y":6,"z":2,"c":"D","below":175},{"x":4,"y":6,"z":2,"c":"D","below":176},{"x":-4,"y":6,"z":1,"c":"D","below":177},{"x":-4,"y":6,"z":0,"c":"D","below":178},{"x":-2,"y":6,"z":0,"c":"W","below":179},{"x":2,"y":6,"z":1,"c":"W","below":180},{"x":2,"y":6,"z":0,"c":"W","below":181},{"x":4,"y":6,"z":0,"c":"D","below":182},{"x":4,"y":6,"z":1,"c":"D","below":183},{"x":-4,"y":7,"z":2,"c":"D","below":194},{"x":-3,"y":7,"z":2,"c":"D","below":195},{"x":3,"y":7,"z":2,"c":"D","below":199},{"x":4,"y":7,"z":2,"c":"D","below":200},{"x":-4,"y":7,"z":1,"c":"D","below":201},{"x":-4,"y":7,"z":0,"c":"D","below":202},{"x":4,"y":7,"z":0,"c":"D","below":206},{"x":4,"y":7,"z":1,"c":"D","below":207}],"seed":48062,"capacity":4,"fullyVisible":true,"queues":[["R6","R6","Y6","R18","R6","G18"],["D18","D18","D18"],["D6","D18"],["W18","W18","W6","W18","W12","W6"]]},{"name":"Дракончик","metrics":{"width":11,"height":9,"depth":11},"blocks":[{"x":-1,"y":0,"z":5,"c":"Y","below":-1},{"x":0,"y":0,"z":5,"c":"Y","below":-1},{"x":1,"y":0,"z":5,"c":"Y","below":-1},{"x":-2,"y":0,"z":4,"c":"Y","below":-1},{"x":-1,"y":0,"z":4,"c":"Y","below":-1},{"x":0,"y":0,"z":4,"c":"Y","below":-1},{"x":1,"y":0,"z":4,"c":"Y","below":-1},{"x":2,"y":0,"z":4,"c":"Y","below":-1},{"x":-3,"y":0,"z":3,"c":"Y","below":-1},{"x":-2,"y":0,"z":3,"c":"Y","below":-1},{"x":-2,"y":0,"z":2,"c":"Y","below":-1},{"x":2,"y":0,"z":3,"c":"Y","below":-1},{"x":3,"y":0,"z":3,"c":"Y","below":-1},{"x":-3,"y":0,"z":2,"c":"Y","below":-1},{"x":-2,"y":0,"z":1,"c":"Y","below":-1},{"x":2,"y":0,"z":2,"c":"Y","below":-1},{"x":2,"y":0,"z":1,"c":"Y","below":-1},{"x":3,"y":0,"z":2,"c":"Y","below":-1},{"x":-5,"y":0,"z":1,"c":"B","below":-1},{"x":-4,"y":0,"z":1,"c":"B","below":-1},{"x":-3,"y":0,"z":1,"c":"Y","below":-1},{"x":-2,"y":0,"z":-1,"c":"Y","below":-1},{"x":3,"y":0,"z":1,"c":"Y","below":-1},{"x":4,"y":0,"z":1,"c":"B","below":-1},{"x":5,"y":0,"z":1,"c":"B","below":-1},{"x":-5,"y":0,"z":0,"c":"R","below":-1},{"x":-4,"y":0,"z":-1,"c":"R","below":-1},{"x":-2,"y":0,"z":0,"c":"R","below":-1},{"x":2,"y":0,"z":-1,"c":"R","below":-1},{"x":2,"y":0,"z":0,"c":"R","below":-1},{"x":4,"y":0,"z":-1,"c":"R","below":-1},{"x":5,"y":0,"z":0,"c":"R","below":-1},{"x":-5,"y":0,"z":-1,"c":"R","below":-1},{"x":-2,"y":0,"z":-2,"c":"R","below":-1},{"x":2,"y":0,"z":-3,"c":"R","below":-1},{"x":2,"y":0,"z":-2,"c":"R","below":-1},{"x":5,"y":0,"z":-1,"c":"R","below":-1},{"x":-3,"y":0,"z":-2,"c":"R","below":-1},{"x":2,"y":0,"z":-4,"c":"R","below":-1},{"x":3,"y":0,"z":-2,"c":"R","below":-1},{"x":-2,"y":0,"z":-3,"c":"R","below":-1},{"x":2,"y":0,"z":-5,"c":"R","below":-1},{"x":3,"y":0,"z":-3,"c":"R","below":-1},{"x":-1,"y":1,"z":5,"c":"Y","below":0},{"x":0,"y":1,"z":5,"c":"Y","below":1},{"x":1,"y":1,"z":5,"c":"Y","below":2},{"x":-2,"y":1,"z":4,"c":"Y","below":3},{"x":-1,"y":1,"z":4,"c":"Y","below":4},{"x":0,"y":1,"z":4,"c":"Y","below":5},{"x":1,"y":1,"z":4,"c":"Y","below":6},{"x":2,"y":1,"z":4,"c":"Y","below":7},{"x":-3,"y":1,"z":3,"c":"G","below":8},{"x":-2,"y":1,"z":3,"c":"G","below":9},{"x":-2,"y":1,"z":2,"c":"G","below":10},{"x":2,"y":1,"z":3,"c":"G","below":11},{"x":3,"y":1,"z":3,"c":"G","below":12},{"x":-3,"y":1,"z":2,"c":"D","below":13},{"x":-2,"y":1,"z":1,"c":"D","below":14},{"x":2,"y":1,"z":2,"c":"D","below":15},{"x":2,"y":1,"z":1,"c":"D","below":16},{"x":3,"y":1,"z":2,"c":"D","below":17},{"x":-5,"y":1,"z":1,"c":"D","below":18},{"x":-4,"y":1,"z":1,"c":"D","below":19},{"x":-3,"y":1,"z":1,"c":"D","below":20},{"x":-2,"y":1,"z":-1,"c":"D","below":21},{"x":3,"y":1,"z":1,"c":"D","below":22},{"x":4,"y":1,"z":1,"c":"D","below":23},{"x":5,"y":1,"z":1,"c":"D","below":24},{"x":-5,"y":1,"z":0,"c":"D","below":25},{"x":-4,"y":1,"z":-1,"c":"D","below":26},{"x":-2,"y":1,"z":0,"c":"D","below":27},{"x":2,"y":1,"z":-1,"c":"D","below":28},{"x":2,"y":1,"z":0,"c":"D","below":29},{"x":4,"y":1,"z":-1,"c":"D","below":30},{"x":5,"y":1,"z":0,"c":"D","below":31},{"x":-5,"y":1,"z":-1,"c":"D","below":32},{"x":-2,"y":1,"z":-2,"c":"D","below":33},{"x":2,"y":1,"z":-3,"c":"D","below":34},{"x":2,"y":1,"z":-2,"c":"D","below":35},{"x":5,"y":1,"z":-1,"c":"D","below":36},{"x":-3,"y":1,"z":-2,"c":"R","below":37},{"x":2,"y":1,"z":-4,"c":"D","below":38},{"x":3,"y":1,"z":-2,"c":"R","below":39},{"x":2,"y":1,"z":-5,"c":"D","below":41},{"x":-1,"y":2,"z":5,"c":"Y","below":43},{"x":0,"y":2,"z":5,"c":"Y","below":44},{"x":1,"y":2,"z":5,"c":"Y","below":45},{"x":-2,"y":2,"z":4,"c":"Y","below":46},{"x":-1,"y":2,"z":4,"c":"Y","below":47},{"x":0,"y":2,"z":4,"c":"Y","below":48},{"x":1,"y":2,"z":4,"c":"Y","below":49},{"x":2,"y":2,"z":4,"c":"Y","below":50},{"x":-3,"y":2,"z":3,"c":"G","below":51},{"x":-2,"y":2,"z":3,"c":"G","below":52},{"x":-2,"y":2,"z":2,"c":"G","below":53},{"x":2,"y":2,"z":3,"c":"G","below":54},{"x":3,"y":2,"z":3,"c":"G","below":55},{"x":-3,"y":2,"z":2,"c":"Y","below":56},{"x":-2,"y":2,"z":1,"c":"Y","below":57},{"x":2,"y":2,"z":2,"c":"Y","below":58},{"x":2,"y":2,"z":1,"c":"Y","below":59},{"x":3,"y":2,"z":2,"c":"Y","below":60},{"x":-5,"y":2,"z":1,"c":"B","below":61},{"x":-4,"y":2,"z":1,"c":"B","below":62},{"x":-3,"y":2,"z":1,"c":"Y","below":63},{"x":-2,"y":2,"z":-1,"c":"Y","below":64},{"x":3,"y":2,"z":1,"c":"Y","below":65},{"x":4,"y":2,"z":1,"c":"B","below":66},{"x":5,"y":2,"z":1,"c":"B","below":67},{"x":-5,"y":2,"z":0,"c":"B","below":68},{"x":-4,"y":2,"z":-1,"c":"B","below":69},{"x":-2,"y":2,"z":0,"c":"Y","below":70},{"x":2,"y":2,"z":-1,"c":"Y","below":71},{"x":2,"y":2,"z":0,"c":"Y","below":72},{"x":4,"y":2,"z":-1,"c":"B","below":73},{"x":5,"y":2,"z":0,"c":"B","below":74},{"x":-5,"y":2,"z":-1,"c":"B","below":75},{"x":-2,"y":2,"z":-2,"c":"Y","below":76},{"x":2,"y":2,"z":-3,"c":"Y","below":77},{"x":2,"y":2,"z":-2,"c":"Y","below":78},{"x":5,"y":2,"z":-1,"c":"B","below":79},{"x":-3,"y":2,"z":-2,"c":"Y","below":80},{"x":2,"y":2,"z":-4,"c":"Y","below":81},{"x":3,"y":2,"z":-2,"c":"Y","below":82},{"x":-1,"y":3,"z":5,"c":"B","below":84},{"x":0,"y":3,"z":5,"c":"B","below":85},{"x":1,"y":3,"z":5,"c":"B","below":86},{"x":-2,"y":3,"z":4,"c":"B","below":87},{"x":-1,"y":3,"z":4,"c":"B","below":88},{"x":0,"y":3,"z":4,"c":"B","below":89},{"x":1,"y":3,"z":4,"c":"B","below":90},{"x":2,"y":3,"z":4,"c":"B","below":91},{"x":-3,"y":3,"z":3,"c":"B","below":92},{"x":-2,"y":3,"z":3,"c":"B","below":93},{"x":-2,"y":3,"z":2,"c":"B","below":94},{"x":2,"y":3,"z":3,"c":"B","below":95},{"x":3,"y":3,"z":3,"c":"B","below":96},{"x":-3,"y":3,"z":2,"c":"B","below":97},{"x":-2,"y":3,"z":1,"c":"B","below":98},{"x":2,"y":3,"z":2,"c":"R","below":99},{"x":2,"y":3,"z":1,"c":"B","below":100},{"x":3,"y":3,"z":2,"c":"B","below":101},{"x":-5,"y":3,"z":1,"c":"B","below":102},{"x":-4,"y":3,"z":1,"c":"B","below":103},{"x":-3,"y":3,"z":1,"c":"G","below":104},{"x":-2,"y":3,"z":-1,"c":"R","below":105},{"x":3,"y":3,"z":1,"c":"G","below":106},{"x":4,"y":3,"z":1,"c":"B","below":107},{"x":5,"y":3,"z":1,"c":"B","below":108},{"x":-5,"y":3,"z":0,"c":"B","below":109},{"x":-4,"y":3,"z":-1,"c":"B","below":110},{"x":-2,"y":3,"z":0,"c":"G","below":111},{"x":2,"y":3,"z":-1,"c":"R","below":112},{"x":2,"y":3,"z":0,"c":"G","below":113},{"x":4,"y":3,"z":-1,"c":"B","below":114},{"x":5,"y":3,"z":0,"c":"B","below":115},{"x":-5,"y":3,"z":-1,"c":"B","below":116},{"x":-2,"y":3,"z":-2,"c":"G","below":117},{"x":2,"y":3,"z":-3,"c":"R","below":118},{"x":2,"y":3,"z":-2,"c":"G","below":119},{"x":5,"y":3,"z":-1,"c":"B","below":120},{"x":-1,"y":4,"z":5,"c":"D","below":124},{"x":0,"y":4,"z":5,"c":"Y","below":125},{"x":1,"y":4,"z":5,"c":"D","below":126},{"x":-2,"y":4,"z":4,"c":"Y","below":127},{"x":-1,"y":4,"z":4,"c":"Y","below":128},{"x":0,"y":4,"z":4,"c":"Y","below":129},{"x":1,"y":4,"z":4,"c":"Y","below":130},{"x":2,"y":4,"z":4,"c":"Y","below":131},{"x":-3,"y":4,"z":3,"c":"G","below":132},{"x":-2,"y":4,"z":3,"c":"G","below":133},{"x":-2,"y":4,"z":2,"c":"G","below":134},{"x":2,"y":4,"z":3,"c":"G","below":135},{"x":3,"y":4,"z":3,"c":"G","below":136},{"x":-3,"y":4,"z":2,"c":"G","below":137},{"x":-2,"y":4,"z":1,"c":"G","below":138},{"x":2,"y":4,"z":2,"c":"R","below":139},{"x":2,"y":4,"z":1,"c":"G","below":140},{"x":3,"y":4,"z":2,"c":"G","below":141},{"x":-5,"y":4,"z":1,"c":"B","below":142},{"x":-4,"y":4,"z":1,"c":"B","below":143},{"x":-3,"y":4,"z":1,"c":"G","below":144},{"x":-2,"y":4,"z":-1,"c":"R","below":145},{"x":3,"y":4,"z":1,"c":"G","below":146},{"x":4,"y":4,"z":1,"c":"B","below":147},{"x":5,"y":4,"z":1,"c":"B","below":148},{"x":-5,"y":4,"z":0,"c":"B","below":149},{"x":-4,"y":4,"z":-1,"c":"B","below":150},{"x":-2,"y":4,"z":0,"c":"G","below":151},{"x":2,"y":4,"z":-1,"c":"R","below":152},{"x":2,"y":4,"z":0,"c":"G","below":153},{"x":4,"y":4,"z":-1,"c":"B","below":154},{"x":5,"y":4,"z":0,"c":"B","below":155},{"x":-2,"y":5,"z":4,"c":"G","below":164},{"x":-1,"y":5,"z":4,"c":"D","below":165,"eye":true},{"x":0,"y":5,"z":4,"c":"G","below":166},{"x":1,"y":5,"z":4,"c":"D","below":167,"eye":true},{"x":2,"y":5,"z":4,"c":"G","below":168},{"x":-3,"y":5,"z":3,"c":"G","below":169},{"x":-2,"y":5,"z":3,"c":"G","below":170},{"x":-2,"y":5,"z":2,"c":"G","below":171},{"x":2,"y":5,"z":3,"c":"G","below":172},{"x":3,"y":5,"z":3,"c":"G","below":173},{"x":-3,"y":5,"z":2,"c":"G","below":174},{"x":-2,"y":5,"z":1,"c":"G","below":175},{"x":2,"y":5,"z":2,"c":"R","below":176},{"x":2,"y":5,"z":1,"c":"G","below":177},{"x":3,"y":5,"z":2,"c":"G","below":178},{"x":-5,"y":5,"z":1,"c":"B","below":179},{"x":-4,"y":5,"z":1,"c":"B","below":180},{"x":-3,"y":5,"z":1,"c":"G","below":181},{"x":-2,"y":5,"z":-1,"c":"R","below":182},{"x":3,"y":5,"z":1,"c":"G","below":183},{"x":4,"y":5,"z":1,"c":"B","below":184},{"x":5,"y":5,"z":1,"c":"B","below":185},{"x":-1,"y":6,"z":4,"c":"G","below":194},{"x":0,"y":6,"z":4,"c":"G","below":195},{"x":1,"y":6,"z":4,"c":"G","below":196},{"x":-3,"y":6,"z":3,"c":"G","below":198},{"x":-2,"y":6,"z":3,"c":"G","below":199},{"x":-2,"y":6,"z":2,"c":"B","below":200},{"x":2,"y":6,"z":3,"c":"G","below":201},{"x":3,"y":6,"z":3,"c":"G","below":202},{"x":-3,"y":6,"z":2,"c":"G","below":203},{"x":-2,"y":6,"z":1,"c":"G","below":204},{"x":2,"y":6,"z":2,"c":"R","below":205},{"x":2,"y":6,"z":1,"c":"G","below":206},{"x":3,"y":6,"z":2,"c":"G","below":207},{"x":-3,"y":7,"z":3,"c":"R","below":218},{"x":3,"y":7,"z":3,"c":"R","below":222},{"x":-3,"y":7,"z":2,"c":"R","below":223},{"x":3,"y":7,"z":2,"c":"R","below":227},{"x":-3,"y":8,"z":3,"c":"R","below":228},{"x":3,"y":8,"z":3,"c":"R","below":229}],"seed":53363,"capacity":4,"fullyVisible":true,"queues":[["Y6","Y12","Y6"],["B18","B18","D12","B12","B6","D18"],["R18","R12","R6","G18","G18","G6","G12"],["Y18","Y18"]]}];
 const symbols={W:'✿',O:'■',B:'◆',R:'●',G:'▲',Y:'★',D:'✚','?':'?'};
 const canvas=document.querySelector('#board');
 const scene=toyScene(document.querySelector('#world'),new URLSearchParams(location.search).get('look'));
+if(new URLSearchParams(location.search).get('study')==='1')levels[0]={"name":"Щенок","blocks":[{"x":-2,"y":0,"z":3,"c":"O","below":-1},{"x":2,"y":0,"z":3,"c":"O","below":-1},{"x":-2,"y":0,"z":2,"c":"W","below":-1},{"x":-1,"y":0,"z":2,"c":"W","below":-1},{"x":0,"y":0,"z":2,"c":"W","below":-1},{"x":1,"y":0,"z":2,"c":"W","below":-1},{"x":2,"y":0,"z":2,"c":"W","below":-1},{"x":-3,"y":0,"z":1,"c":"O","below":-1},{"x":-2,"y":0,"z":1,"c":"O","below":-1},{"x":-1,"y":0,"z":1,"c":"W","below":-1},{"x":0,"y":0,"z":1,"c":"O","below":-1},{"x":1,"y":0,"z":1,"c":"W","below":-1},{"x":2,"y":0,"z":1,"c":"O","below":-1},{"x":3,"y":0,"z":1,"c":"O","below":-1},{"x":-4,"y":0,"z":0,"c":"D","below":-1},{"x":-3,"y":0,"z":0,"c":"W","below":-1},{"x":3,"y":0,"z":0,"c":"W","below":-1},{"x":4,"y":0,"z":0,"c":"D","below":-1},{"x":-3,"y":0,"z":-1,"c":"D","below":-1},{"x":3,"y":0,"z":-1,"c":"D","below":-1},{"x":-3,"y":0,"z":-2,"c":"W","below":-1},{"x":-2,"y":0,"z":-2,"c":"W","below":-1},{"x":2,"y":0,"z":-2,"c":"W","below":-1},{"x":3,"y":0,"z":-2,"c":"W","below":-1},{"x":-2,"y":0,"z":-3,"c":"W","below":-1},{"x":2,"y":0,"z":-3,"c":"W","below":-1},{"x":-2,"y":1,"z":3,"c":"O","below":0},{"x":2,"y":1,"z":3,"c":"O","below":1},{"x":-2,"y":1,"z":2,"c":"W","below":2},{"x":-1,"y":1,"z":2,"c":"W","below":3},{"x":0,"y":1,"z":2,"c":"W","below":4},{"x":1,"y":1,"z":2,"c":"W","below":5},{"x":2,"y":1,"z":2,"c":"W","below":6},{"x":-3,"y":1,"z":1,"c":"O","below":7},{"x":-2,"y":1,"z":1,"c":"O","below":8},{"x":-1,"y":1,"z":1,"c":"W","below":9},{"x":0,"y":1,"z":1,"c":"O","below":10},{"x":1,"y":1,"z":1,"c":"W","below":11},{"x":2,"y":1,"z":1,"c":"O","below":12},{"x":3,"y":1,"z":1,"c":"O","below":13},{"x":-4,"y":1,"z":0,"c":"D","below":14},{"x":-3,"y":1,"z":0,"c":"W","below":15},{"x":3,"y":1,"z":0,"c":"W","below":16},{"x":4,"y":1,"z":0,"c":"D","below":17},{"x":-3,"y":1,"z":-1,"c":"O","below":18},{"x":3,"y":1,"z":-1,"c":"O","below":19},{"x":-3,"y":1,"z":-2,"c":"O","below":20},{"x":-2,"y":1,"z":-2,"c":"O","below":21},{"x":2,"y":1,"z":-2,"c":"O","below":22},{"x":3,"y":1,"z":-2,"c":"O","below":23},{"x":-2,"y":1,"z":-3,"c":"W","below":24},{"x":2,"y":1,"z":-3,"c":"W","below":25},{"x":-2,"y":2,"z":2,"c":"O","below":28},{"x":-1,"y":2,"z":2,"c":"R","below":29},{"x":0,"y":2,"z":2,"c":"R","below":30},{"x":1,"y":2,"z":2,"c":"R","below":31},{"x":2,"y":2,"z":2,"c":"O","below":32},{"x":-3,"y":2,"z":1,"c":"R","below":33},{"x":-2,"y":2,"z":1,"c":"R","below":34},{"x":-1,"y":2,"z":1,"c":"R","below":35},{"x":0,"y":2,"z":1,"c":"R","below":36},{"x":1,"y":2,"z":1,"c":"R","below":37},{"x":2,"y":2,"z":1,"c":"R","below":38},{"x":3,"y":2,"z":1,"c":"R","below":39},{"x":-4,"y":2,"z":0,"c":"R","below":40},{"x":-3,"y":2,"z":0,"c":"R","below":41},{"x":3,"y":2,"z":0,"c":"R","below":42},{"x":4,"y":2,"z":0,"c":"R","below":43},{"x":-3,"y":2,"z":-1,"c":"R","below":44},{"x":3,"y":2,"z":-1,"c":"R","below":45},{"x":-3,"y":2,"z":-2,"c":"O","below":46},{"x":-2,"y":2,"z":-2,"c":"O","below":47},{"x":2,"y":2,"z":-2,"c":"O","below":48},{"x":3,"y":2,"z":-2,"c":"O","below":49},{"x":2,"y":2,"z":-3,"c":"O","below":51},{"x":-1,"y":3,"z":2,"c":"R","below":53},{"x":0,"y":3,"z":2,"c":"W","below":54},{"x":1,"y":3,"z":2,"c":"R","below":55},{"x":-3,"y":3,"z":1,"c":"O","below":57},{"x":-2,"y":3,"z":1,"c":"O","below":58},{"x":-1,"y":3,"z":1,"c":"O","below":59},{"x":0,"y":3,"z":1,"c":"O","below":60},{"x":1,"y":3,"z":1,"c":"O","below":61},{"x":2,"y":3,"z":1,"c":"O","below":62},{"x":3,"y":3,"z":1,"c":"O","below":63},{"x":-4,"y":3,"z":0,"c":"O","below":64},{"x":-3,"y":3,"z":0,"c":"O","below":65},{"x":3,"y":3,"z":0,"c":"O","below":66},{"x":4,"y":3,"z":0,"c":"O","below":67},{"x":-3,"y":3,"z":-1,"c":"O","below":68},{"x":3,"y":3,"z":-1,"c":"O","below":69},{"x":2,"y":3,"z":-3,"c":"O","below":74},{"x":-1,"y":4,"z":2,"c":"W","below":75},{"x":0,"y":4,"z":2,"c":"W","below":76},{"x":1,"y":4,"z":2,"c":"W","below":77},{"x":-3,"y":4,"z":1,"c":"D","below":78},{"x":-2,"y":4,"z":1,"c":"O","below":79},{"x":-1,"y":4,"z":1,"c":"O","below":80},{"x":0,"y":4,"z":1,"c":"W","below":81},{"x":1,"y":4,"z":1,"c":"O","below":82},{"x":2,"y":4,"z":1,"c":"O","below":83},{"x":3,"y":4,"z":1,"c":"D","below":84},{"x":-4,"y":4,"z":0,"c":"D","below":85},{"x":-3,"y":4,"z":0,"c":"D","below":86},{"x":3,"y":4,"z":0,"c":"D","below":87},{"x":4,"y":4,"z":0,"c":"D","below":88},{"x":-3,"y":4,"z":-1,"c":"O","below":89},{"x":3,"y":4,"z":-1,"c":"O","below":90},{"x":2,"y":4,"z":-3,"c":"D","below":91},{"x":-1,"y":5,"z":2,"c":"W","below":92},{"x":0,"y":5,"z":2,"c":"D","below":93},{"x":1,"y":5,"z":2,"c":"W","below":94},{"x":-3,"y":5,"z":1,"c":"D","below":95},{"x":-2,"y":5,"z":1,"c":"O","below":96},{"x":-1,"y":5,"z":1,"c":"O","below":97},{"x":0,"y":5,"z":1,"c":"W","below":98},{"x":1,"y":5,"z":1,"c":"O","below":99},{"x":2,"y":5,"z":1,"c":"O","below":100},{"x":3,"y":5,"z":1,"c":"D","below":101},{"x":-4,"y":5,"z":0,"c":"D","below":102},{"x":-3,"y":5,"z":0,"c":"D","below":103},{"x":3,"y":5,"z":0,"c":"D","below":104},{"x":4,"y":5,"z":0,"c":"D","below":105},{"x":-3,"y":6,"z":1,"c":"D","below":112},{"x":-2,"y":6,"z":1,"c":"O","below":113},{"x":-1,"y":6,"z":1,"c":"D","eye":true,"below":114},{"x":0,"y":6,"z":1,"c":"W","below":115},{"x":1,"y":6,"z":1,"c":"D","eye":true,"below":116},{"x":2,"y":6,"z":1,"c":"O","below":117},{"x":3,"y":6,"z":1,"c":"D","below":118},{"x":-4,"y":6,"z":0,"c":"D","below":119},{"x":-3,"y":6,"z":0,"c":"D","below":120},{"x":3,"y":6,"z":0,"c":"D","below":121},{"x":4,"y":6,"z":0,"c":"D","below":122},{"x":-3,"y":7,"z":1,"c":"D","below":123},{"x":-2,"y":7,"z":1,"c":"O","below":124},{"x":-1,"y":7,"z":1,"c":"O","below":125},{"x":0,"y":7,"z":1,"c":"W","below":126},{"x":1,"y":7,"z":1,"c":"O","below":127},{"x":2,"y":7,"z":1,"c":"O","below":128},{"x":3,"y":7,"z":1,"c":"D","below":129},{"x":-4,"y":7,"z":0,"c":"D","below":130},{"x":-3,"y":7,"z":0,"c":"D","below":131},{"x":3,"y":7,"z":0,"c":"D","below":132},{"x":4,"y":7,"z":0,"c":"D","below":133},{"x":-1,"y":8,"z":1,"c":"O","below":136},{"x":0,"y":8,"z":1,"c":"O","below":137},{"x":1,"y":8,"z":1,"c":"O","below":138},{"x":-3,"y":8,"z":0,"c":"D","below":142},{"x":3,"y":8,"z":0,"c":"D","below":143}],"capacity":4,"queues":[["O12","O18","O12"],["D6","D12","D18"],["W6","R12","W12"],["O18","W18","R6"]]};
 const bg=document.querySelector('#sky').getContext('2d'),overlay=canvas.getContext('2d');
 const R=Rules,log=[],holds=new Map(),ink='#17445a',ivory='#fffbee',tau=Math.PI*2;
 let W,H,dx,step,front,u,ctx,game,st,li,wins=0,endedAt,t0,pops,flights,steps,flash;
