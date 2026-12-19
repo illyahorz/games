@@ -140,7 +140,7 @@
           note(335 * pitch, 790 * pitch, .13, .06);
           break;
         }
-        case 'honk': note(370,350,.16,.056); note(466,455,.19,.05,.085); break; case 'bump': case 'error': note(225, 98, .17, .065); break;
+        case 'refuse': note(320,195,.21,.05); note(245,154,.16,.04,.07); break; case 'honk': note(370,350,.16,.056); note(466,455,.19,.05,.085); break; case 'bump': case 'error': note(225, 98, .17, .065); break;
       }
     }
   }
@@ -664,7 +664,7 @@ function toyScene(canvas){
       o(boxes,warning?'#ff7356':'#ffba53',0,.158,.04+i*.067,.38,.034,.061);
     }
   }
-  function bus(x,y,w,c,free,active){
+  function bus(x,y,w,c,free,active,capacity){
     const base=model(x,y,w),angle=-Math.atan(layout.slope/sin);
     const C=Math.cos(angle),S=Math.sin(angle);
     const o=(mesh,color,a,b,z,w,h,d,rx=0,ry=0,rz=0)=>
@@ -676,11 +676,18 @@ function toyScene(canvas){
     o(boxes,color,0,.374,0,.49,.049,.222);
     o(boxes,cream,0,.146,.207,.48,.017,.012);
     for(let i=-2;i<=2;i++){
-      o(boxes,'#60b0ce',i*.17+.014,.27,.218,.071,.061,.009);
+      o(boxes,(i+2)<(capacity-free)*5/capacity?'#ffe47a':'#60b0ce',i*.17+.014,.27,.218,.071,.061,.009);
       o(boxes,'#c3f6ff',i*.17-.01,.287,.226,.041,.009,.005,0,0,.35);
     }
     o(boxes,glass,-.286,.207,.219,.084,.143,.015);
     o(boxes,active?'#0c2935':'#508da8',-.286,.21,.232,.063,.124,.009);
+    if(!active)o(boxes,glass,-.286,.21,.245,.009,.124,.006);
+    // Two rows of individual seat lights along the side of the bus.
+    for(let j=0;j<capacity;j++){
+      const cols=Math.ceil(capacity/2);
+      o(dots,j<capacity-free?'#fffa9e':glass,-.12+(j%cols)*.54/Math.max(1,cols-1),
+        j<cols?.18:.104,.236,.021,.032,.016);
+    }
     o(boxes,'#ffdc4e',-.286,.087,.25,.08,.012,.04);
     for(const i of [-1,1]){
       o(balls,shoe,i*.329,.085,.186,.089,.089,.067);
@@ -691,9 +698,19 @@ function toyScene(canvas){
     }
     o(badge(String(free)),white,0,.432,0,.20,.224,1,-Math.PI/2);
   }
-  function person(x,y,s,c,phase,turn=0,altitude=0,leader=false){
-    const o=model(x,y,s),color=paint[c],step=Math.sin(phase);
-    const lift=altitude+Math.abs(step)*.056;
+  function person(x,y,s,c,phase,turn=0,altitude=0,leader=false,squash=0,pause=0,wave=0){
+    const base=model(x,y,s),color=paint[c],step=Math.sin(phase);
+    const sx=1+.1*squash,sy=1-.23*squash;
+    const o=squash?(mesh,col,a,b,z,w,h,d,...angles)=>
+      base(mesh,col,a*sx,b*sy,z,w*sx,h*sy,d,...angles):base;
+    const lift=altitude+Math.abs(step)*.056,droop=Math.sin(Math.PI*Math.max(0,(pause-.32)/.68));
+    if(pause||wave){
+      for(const i of [-1,1]){
+        const raised=wave?.78+.16*Math.sin(wave+i):.42*droop;
+        o(balls,color,i*.295,lift+.29+raised*.18,.415,.18,.071,.084,0,0,i*raised);
+        o(dots,peach,i*(.43-.06*raised),lift+.29+raised*.35,.46,.095,.096,.09);
+      }
+    }
     if(!altitude)o(blobs,white,.053,.052,.24,.55,.43,1,-Math.PI/2);
     for(const i of [-1,1]){
       o(dots,shoe,i*.116,lift+.102+i*step*.047,.43,.098,.107,.125);
@@ -702,10 +719,10 @@ function toyScene(canvas){
     o(balls,color,0,lift+.309,.365,.221,.246,.192);
     o(dots,cream,0,lift+.323,.527,.127,.065,.061);
     // Faces tilt up to the camera. Cap, visor and ears share the head pivot.
-    const pitch=.68,yaw=turn*.18;
+    const pitch=.68-.6*droop+.42*Math.sin(pause*Math.PI),yaw=turn*.18;
     function head(b,col,x,y,z,w,h,d){
       const front=z*Math.cos(pitch)-y*Math.sin(pitch);
-      o(b,col,x*Math.cos(yaw)+front*Math.sin(yaw),lift+.673+y*Math.cos(pitch)+z*Math.sin(pitch),
+      o(b,col,x*Math.cos(yaw)+front*Math.sin(yaw),lift+.673-.14*droop+y*Math.cos(pitch)+z*Math.sin(pitch),
         .26+front*Math.cos(yaw)-x*Math.sin(yaw),w,h,d,-pitch,yaw);
     }
     head(balls,color,0,.049,-.048,.378,.357,.353);
@@ -847,7 +864,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     queue=[];pv=flash=null;holds.clear();
     endedAt=0;shown=st=state;
     shakeAt=-Infinity;shake=0;
-    effects.clear();glitter=-Infinity;lastBoard=null;layout();signal();redraw();
+    resetFeedback();layout();signal();redraw();
   }
   undoBtn.onclick=()=>{
     if(!undos||!turns.length||holds.size)return;
@@ -859,7 +876,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     game=saved.game;
     turns.length=saved.keep;
     Sfx.play('success');restore(saved.state);
-    if(status(st)==='win'){endedAt=performance.now();resultCue();}
+    if(status(st)==='win'){celebration=endedAt=performance.now();resultCue();}
   };
   const status=state=>R.status(game,state);
   const canvas = document.getElementById('board'), restartBtn = document.getElementById('restart');
@@ -873,9 +890,10 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   const ctx=canvas.getContext('2d');
   const holds=new Map(),log=[];
   const clamp=x=>Math.max(0,Math.min(1,x));
-  let atStop,progress,roadY,roadH,benchH,boardY,unit,touch;
+  let visibleBays,atStop,progress,roadY,roadH,benchH,boardY,unit,touch;
   const benches=()=>game.slots;
-  const rollMs=405;
+  const rollMs=500;
+  let celebration=0,lastTap=-Infinity,burst=0;
   let game,st,li,W,H,margin,dx,u,top,bottom,s,busY,busW,trayY,slotW,geo,pv;
 
   let queue=[],wins=0,endedAt=0,flash=null,lastTime=0,shown,lastDraw=0,still=null;
@@ -891,9 +909,9 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     game=R.compile(LEVELS[li]); st=shown=R.initial(game);
     game.anchors=chainTargets(game,R.visible(game,st));
     if(game.gate)game.afterDoor=chainTargets(game,game.moves.filter(m=>m!==game.gate.after));
-    turns=[];undos=2;lastBoard=null;glitter=-Infinity;warning=false;shakeAt=-Infinity;shake=0;
+    turns=[];undos=2;resetFeedback();warning=false;shakeAt=-Infinity;shake=0;
 
-    effects.clear();queue=[];holds.clear();lessonAt=performance.now();endedAt=0;pv=flash=null;
+    queue=[];holds.clear();lessonAt=performance.now();endedAt=0;pv=flash=null;
     controls();layout();
   }
   function layout(){
@@ -944,7 +962,12 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   }
 
 
-    let glitter=-Infinity,lastBoard=null;
+    let glitter=-Infinity,streak=0,benchPulse=null;
+  const refusalMs=600,hopMs=100;
+  function resetFeedback(){
+    effects.clear();glitter=-Infinity;streak=0;benchPulse=null;
+    celebration=0;lastTap=-Infinity;burst=0;
+  }
   const effects=new Map();
   const dye=(m,i=0)=>R.hidden(game,shown,m)?'N':R.colors(game.pieces[m])[i];
   // Follow the exact footprint before leaving the square. Sampling
@@ -1002,7 +1025,6 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   function schedule(run){
     const {move,route,events,arrival}=run,line=track(move,route),size=geo[move].cells.length;
     const steps=line.length-1,boardMs=Math.min(230,(route.path.length-1)*strideMs);
-    // Reserve four strides for a head bound for a bench (865 + 312 ms).
     const edge=route.ok&&route.dir!==0;
     const platformMs=edge?Math.max(95,(steps-line.platform)*25):0;
     const lastCell=size+route.path.length-2;
@@ -1013,22 +1035,48 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     let timeline=0;
     for(const [i,e] of events.entries()){
       e.start=timeline;
-      e.end=e.start+(i===0?walkMs+(e.n+extraSteps(e)+Number(split(e)))*strideMs:160+e.count*240);
+      if(!i){
+        // A different colour can also be the tail of a mixed group.
+        e.reject=e.left&&!e.closed?walkMs+(e.count+Number(split(e)))*strideMs:Infinity;
+        e.end=walkMs+(e.n+extraSteps(e)+Number(split(e)))*strideMs+
+          (Number.isFinite(e.reject)?refusalMs:0);
+      }else{
+        // Leave the bench in a staggered file. The next group waits for
+        // the last hop, even on a partial transfer.
+        e.step=42;
+        e.walk=Math.max(240,350-(e.count-1)*18);
+        e.end=e.start+e.walk+(e.count-1)*e.step;
+      }
       timeline=e.leave=e.end+(e.closed?rollMs:0);
     }
     const doorAt=timeline;
     if(arrival)timeline+=285;
-    const duration=route.ok?Math.min(endedAt?830:2250,timeline):Math.min(720,365+steps*34);
+    const duration=route.ok?timeline:Math.min(720,365+steps*34);
     queue.push({...run,walkMs,doorAt,timeline,track:line,exitSteps:line.length-size,
-      boardMs,laneMs,platformMs,duration:reduced?duration*.54:duration,elapsed:0});
+      boardMs,laneMs,platformMs,duration:reduced?duration*.54:duration,elapsed:0,speed:1});
   }
-  // A long series of transfers can use the remaining animation budget
-  // without speeding up the edge run. Fast input still advances the queue.
+  // Keep the station choreography at real speed. On long endings
+  // shorten only the two approaches from the square.
+  function paceFinal(runs){
+    const travel=q=>q.events[0].end-(Number.isFinite(q.events[0].reject)?refusalMs:0);
+    const walks=runs.reduce((sum,q)=>sum+travel(q),0);
+    const station=runs.reduce((sum,q)=>sum+q.timeline-travel(q),0);
+    const scale=Math.max(.35,Math.min(1,(4000-station)/walks));
+    for(const q of runs){
+      q.scale=scale;
+      q.saved=travel(q)*(1-scale);
+      q.duration-=q.saved;
+    }
+  }
   function progressOf(q){
-    const first=q.events[0]?.end;
-    if(!first||q.duration<=first||q.duration===q.timeline)return clamp(q.elapsed/q.duration);
-    const rest=clamp((q.elapsed-first)/(q.duration-first));
-    return (Math.min(q.elapsed,first)+rest*(q.timeline-first))/q.timeline;
+    if(!q.saved)return clamp(q.elapsed/q.duration);
+    const e=q.events[0];
+    if(q.elapsed>=e.end-q.saved)return clamp((q.elapsed+q.saved)/q.timeline);
+    const pause=refusalMs*clamp((q.elapsed-e.reject*q.scale)/refusalMs);
+    return ((q.elapsed-pause)/q.scale+pause)/q.timeline;
+  }
+  function walkingTime(e,elapsed){
+    return elapsed-Math.min(refusalMs,Math.max(0,elapsed-e.reject));
   }
   function refreshPreview(){
     const move=Array.from(holds.values()).at(-1)?.move,prev=pv;
@@ -1076,7 +1124,10 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       const spin=effect?.spin&&!reduced?1-smooth(clamp((now-effect.time)/265)):0;
       scene.arrow(cells[0],route.dir-spin,arrowScale(),dx,game.pieces[m].turn);
     }
-    const arrived=moving&&route.ok?arrivalAt(q,q.events[0],elapsed):0;
+    const e=moving&&q.events[0];
+    const arrived=e?arrivalAt(q,e,elapsed):0;
+    const pause=e?clamp((elapsed-e.reject)/refusalMs):0;
+    const squash=pv?.move===m?1:moving?1-clamp(q.elapsed/110):0;
     const positions=cells.map((a,i)=>{
       if(!moving)return {...a,size:s};
       if(!route.ok){
@@ -1084,14 +1135,14 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
         return {...along(q.track,n-1-i+d),size:s};
       }
       const left=arrived-i;
-      if(left<0)return approach(q,i,elapsed);
-      const e=q.events[0],bus=i<e.count;
+      if(left<0)return approach(q,i,walkingTime(e,elapsed));
+      const bus=i<e.count;
       if(t===1||bus&&left>=1)return null;
       const to=destination(e,i),phase=clamp(left/(bus?1:1+extraSteps(e)));
       if(phase===1)return {...to,seated:true,lift:.16*slotW/to.size};
       const door=q.track.at(-1);
       const p=bus?mixPoint(door,to,phase):platformStep(door,to,phase);
-      return {...p,size:s,boarding:bus,lift:bus?phase*.62:clamp((phase-.8)*5)*.16*slotW/s};
+      return {...p,size:s,boarding:bus,lift:bus?phase*.62+Math.sin(Math.PI*phase)*.38:clamp((phase-.8)*5)*.16*slotW/s};
     });
     for(const [i,p] of positions.entries()){
       if(!p)continue;
@@ -1102,8 +1153,11 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       const reach=moving&&!p.seated?1.18:1.55;
       if(next&&!p.boarding&&!!p.seated===!!next.seated&&Math.hypot(next.x-p.x,next.y-p.y)<reach*Math.min(k,next.size))
         scene.link(p,next,Math.min(k,next.size),c,dir,dye(m,i+1));
-      if(!prev||!next)scene.freeHand(p,dir,k,c);
-      scene.person(p.x,p.y,k,c,moving&&!reduced&&!p.seated?now*.025-i*.8:0,i===0?lead[0]*.87:0,p.lift||0,i===0);
+      const waiting=pause>0&&pause<1,refused=waiting&&i===e.count;
+      if(!refused&&(!prev||!next))scene.freeHand(p,dir,k,c);
+      const turn=refused?-Math.sin(Math.PI*pause)*2:i===0?lead[0]*.87:0;
+      scene.person(p.x,p.y,k,c,moving&&!reduced&&!p.seated&&!waiting?now*.025-i*.8:0,
+        turn,p.lift||0,i===0,squash,refused?pause:0);
       if(p.seated)scene.layer(2);
     }
   }
@@ -1149,7 +1203,11 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       if(phase<1)sparkle(a.x,a.y,phase,dx*.49);
       if(phase<1&&effect.spin)still=null;
     }
-    if(now-glitter<500&&!reduced)sparkle(busX(),busY,(now-glitter)/500,busW*.52);
+    if(now-glitter<500&&!reduced){
+      const t=(now-glitter)/500;
+      sparkle(busX(),busY,t,busW*(streak>=3?.72:.44));
+      if(streak>=3)sparkle(busX(),busY,t,busW*.32);
+    }
   }
 
   function benchSeat(slot,i,n) {
@@ -1160,19 +1218,20 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       y:p.y+slotW*(back?-.092:split?.185:.075),
       size:slotW*pitch*1.18};
   }
-  function drawStop(pool,leaving=null) {
+  function drawStop(pool,leaving,slide) {
     const k=slotW;
     for(let i=0;i<game.slots;i++){
       const {x,y}=tray(i);
-      scene.bench(x,y,k,warning||pool.length>=game.slots);
+      scene.bench(x,y,k,warning);
     }
     for(const [slot,entry] of pool.entries()) {
       const {move:m,n}=entry,{x,y}=tray(slot),line=R.colors(game.pieces[m]).slice(-n);
+      const bay=slot>leaving?.from?slot-slide:slot;
       for(let j=0;j<n;j++){
-          if(m===leaving?.move && j<=leaving.boarded) continue;
-          const a=benchSeat(slot,j,n),color=line[j];
+          if(m===leaving?.move && j<leaving.count) continue;
+          const a=benchSeat(bay,j,n),color=line[j];
           if(j+1<n){
-            scene.link(a,benchSeat(slot,j+1,n),a.size,color,1,line[j+1]);
+            scene.link(a,benchSeat(bay,j+1,n),a.size,color,1,line[j+1]);
           }
           scene.person(a.x,a.y,a.size,color,0,0,.16*k/a.size);
       }
@@ -1210,64 +1269,118 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     const offset=index*W*(index<0?.32:.235);
     return {x:busX()+offset,y:busY-offset*slope(),w:busW*(1-.145*q)};
   }
-  function roadTraffic(id,free,roll){
+  function roadTraffic(id,free,roll,refusal,bounce){
     atStop=id;progress=roll;
     for(let i=0;i<4&&game.buses[id+i];i++){
       const bus=game.buses[id+i],p=roadPosition(i-roll);
-      scene.bus(p.x,p.y,p.w,bus[0],i?bus.length:free,i===0&&!roll);
+      if(!i&&!reduced){
+        p.x+=Math.sin(refusal*6*Math.PI)*6*(1-refusal);
+        p.y-=Math.sin(Math.PI*bounce)*9;
+      }
+      scene.bus(p.x,p.y,p.w,bus[0],i?bus.length:free,!i&&!refusal&&free>0,bus.length);
+      if(!i&&refusal>0&&refusal<1){
+        const door=seat(),x=door.x+p.x-busX(),y=door.y-busW*.09;
+        const k=Math.min(1,refusal*8,(1-refusal)*8)*(1+.17*Math.sin(Math.min(1,refusal*3)*Math.PI));
+        disc(x,y,15*k,'#fff7df');disc(x,y,13*k,'#e83325');
+        ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4);
+        ctx.fillStyle='#fff';ctx.fillRect(-9*k,-2*k,18*k,4*k);ctx.fillRect(-2*k,-9*k,4*k,18*k);
+        ctx.restore();
+      }
+      if(!i&&roll>0&&!reduced){
+        for(let j=0;j<4;j++){
+          const t=clamp(roll*1.6-j*.16);
+          ctx.save();ctx.globalAlpha=(1-t)*.85;
+          disc(busX()+busW*(.47+t*.36-j*.14),busY-busW*(.06+t*.2),t*13,'#fffce4');
+          ctx.restore();
+        }
+      }
     }
   }
   function arrivalAt(q,e,elapsed){
-    if(e!==q.events[0])return (elapsed-e.start)/(e.end-e.start)*e.count;
-    const d=(elapsed-q.walkMs)/strideMs;
-    // Give the last pair an extra stride to release their hands.
+    if(e.from>=0)return Math.max(0,1+(elapsed-e.start-e.walk)/e.step);
+    const d=(walkingTime(e,elapsed)-q.walkMs)/strideMs;
     return split(e)?d-clamp((d-e.count+1)/2):d;
   }
-  function traffic(q,f,t){
-    let id=shown.bus,free=shown.free,pool=shown.pool,roll=0,leaving=null;
+  function transfer(e,elapsed,boarded){
+    const colors=R.colors(game.pieces[e.move]).slice(-e.n);
+    scene.layer(2);
+    for(let j=boarded;j<e.count;j++){
+      const origin=benchSeat(e.from,j,e.n),ms=elapsed-e.start-j*e.step;
+      const stand=smooth(clamp(ms/85)),hop=clamp(1+(ms-e.walk)/hopMs);
+      const k=origin.size+(s-origin.size)*stand;
+      const p=platformStep(seat(),origin,1-clamp(ms/e.walk));
+      const lift=(1-stand)*.16*slotW/k+hop*.62+Math.sin(hop*Math.PI)*.38;
+      scene.person(p.x,p.y,k,colors[j],Math.max(0,ms)*.045,-1,lift);
+    }
+    scene.layer(0);
+  }
+  function traffic(q,f){
+    let id=shown.bus,free=shown.free,pool=shown.pool,roll=0,leaving=null,slide=0,refusal=0,bounce=0;
     if(q?.route.ok) {
       const elapsed=f*q.timeline;
-      for(const [i,e] of q.events.entries()) {
-        if(elapsed<e.start) break;
-        const p=game.pieces[e.move];
-        if(!e.count) {
-          if(t===1) pool=e.pool;
+      for(const e of q.events) {
+        if(elapsed<e.start)break;
+        if(elapsed>=e.reject&&elapsed<e.reject+refusalMs)refusal=(elapsed-e.reject)/refusalMs;
+        const done=elapsed>=e.end;
+        const boarded=done?e.count:Math.min(e.count,Math.max(0,Math.floor(arrivalAt(q,e,elapsed))));
+        free-=boarded;
+        if(!done){
+          if(e.from>=0){
+            leaving=e;
+            if(!e.left)slide=smooth(clamp((elapsed-e.start)/(e.end-e.start)*2-1));
+            transfer(e,elapsed,boarded);
+          }
           break;
         }
-        const done=elapsed>=e.end;
-        const arrival=arrivalAt(q,e,elapsed);
-        if(arrival<0) break;
-        const boarded=done?e.count:Math.min(e.count,Math.floor(arrival));
-        if(i>0 && !done) {
-          leaving={move:e.move,boarded};
-          const origin=benchSeat(e.from,boarded,e.n),phase=clamp(arrival-boarded);
-          const a=platformStep(seat(),origin,1-phase);
-          scene.layer(2);
-          scene.person(a.x,a.y,s,R.colors(p).slice(-e.n)[boarded],phase*16,0,Math.max(0,1-phase*4)*.16*slotW/s+clamp((phase-.8)*5)*.62);
-          scene.layer(0);
-        }
-        if(split(e) && !done){
-          if(i===0 && arrival>=e.count-1.5 && arrival<e.count-.5){
-            const origin=q.track.at(-1);
-            const phase=arrival-e.count+1.5;
-            ctx.save();ctx.globalAlpha=1-phase;
-            ring(origin.x,origin.y,6+phase*17,'#fff59b');ctx.restore();
-          }
-        }
-        free-=boarded;
-        if(!done) break;
         pool=e.pool;
         if(e.closed){
           if(elapsed<e.leave) {
-            roll=smooth(clamp((elapsed-e.end)/(e.leave-e.end)));
+            bounce=clamp((elapsed-e.end)/165);
+            roll=smooth(clamp((elapsed-e.end-95)/(rollMs-95)));
             break;
           }
           id=e.next;free=game.buses[id]?.length||0;
         }
       }
     }
-    drawStop(pool,leaving);
-    roadTraffic(id,free,roll);
+    drawStop(pool,leaving,slide);
+    roadTraffic(id,free,roll,refusal,bounce);
+    return pool.length;
+  }
+  function bays(count,now){
+    const pulse=benchPulse?Math.sin(Math.PI*clamp((now-benchPulse.time)/460)):0;
+    for(let i=0;i<benches();i++){
+      const amber=i===count&&count===benches()-1;
+      const hit=pulse>.01&&(benchPulse.full||benchPulse.slot===i);
+      if(!amber&&!hit)continue;
+      const {x,y}=tray(i),k=slotW;
+      ctx.save();ctx.translate(x,y-k*.065);
+      const color=hit&&benchPulse.full?'#ff3525':amber?'#ffac00':'#fff8ba';
+      ctx.strokeStyle=ctx.shadowColor=color;ctx.shadowBlur=12;
+      ctx.lineWidth=hit?2+4*pulse:4;
+      ctx.globalAlpha=hit?pulse:.86;
+      ctx.beginPath();ctx.roundRect(-.45*k,-.31*k,.9*k,.62*k,10);ctx.stroke();
+      ctx.restore();
+    }
+  }
+  // The whole class waves together after the last bus clears the stop.
+  function waveGoodbye(t){
+    scene.layer(2);
+    const cols=Math.max(...game.buses.map(b=>b.length)),k=Math.min(W/cols,W*.064);
+    for(const [row,bus] of game.buses.entries()){
+      for(let j=0;j<bus.length;j++){
+        const x=W/2+(j-(bus.length-1)/2)*k;
+        const y=boardY+k*(1.6+row*1.1)+(1-smooth(clamp(t*4)))*k;
+        scene.person(x,y,k,bus[j],0,0,0,false,0,0,1+t*14+j*.53);
+      }
+    }
+    scene.layer(0);
+    for(let i=0;i<66;i++){
+      const a=i*2.4,r=W*(.16+.28*(i%9)/8)*Math.sqrt(t);
+      ctx.save();ctx.translate(W*.48+Math.cos(a)*r,busY+Math.sin(a)*r*.8+85*t*t);
+      ctx.rotate(a+t*10);ctx.fillStyle=['#ffd436','#ff5841','#fff','#47d7fd','#38ea98'][i%5];
+      ctx.fillRect(-2,-5,5,10);ctx.restore();
+    }
   }
   let teaching=null,lessonAt=0,ghost=null;
   function lesson(now){
@@ -1300,10 +1413,10 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
 
     teaching=lesson(now);
 
-    if(q || pv || still!==shown){
+    if(q || pv || celebration || still!==shown){
       scene.start();
       scene.station();
-      traffic(q,f,t);
+      visibleBays=traffic(q,f);
 
       scene.layer(1);
       for(const m of R.visible(game,shown))if(m!==q?.move)group(m,q,t,now);
@@ -1312,13 +1425,18 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
         scene.layer(2);
         group(q.move,q,t,now);
       }
+      if(celebration)waveGoodbye(clamp((now-celebration)/celebrationMs()));
       scene.end();
       still=q||pv?null:shown;
     }
+    bays(visibleBays,now);
     leaders(q,now);
     const impact=q?.route.impact;
     if(t>=.35 && t<=.65 && impact){
       const a=point(q.route.path.at(-1)),b=mixPoint(a,point(impact.cell),.55);
+      const kid=point(impact.cell);
+      disc(kid.x,kid.y,dx*.42,'#ff301860');
+      ring(kid.x,kid.y,dx*.43,'#ff3d2a');
       ring(b.x,b.y,10+8*Math.sin((t-.35)*Math.PI/.30),'#f04432');
       label('×',b.x,b.y,22,'#ffede0');
     }
@@ -1338,7 +1456,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     const f=progressOf(q);
     if(!q.route.ok){
       if(q.route.path.length>1 && (f<.4||f>.6&&f<1)) footstep(q,now);
-      if(f>=.4 && !q.bumped){q.bumped=true;Sfx.play('bump');}
+      if(f>=.4 && !q.bumped){q.bumped=true;streak=0;Sfx.play('bump');}
       return;
     }
 
@@ -1346,19 +1464,24 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     if(elapsed<q.walkMs) footstep(q,now);
     for(const e of q.events){
       if(elapsed<e.start) break;
+      if(!e.refused&&elapsed>=e.reject){
+        e.refused=true;streak=0;Sfx.play('refuse');
+      }
       const arrived=arrivalAt(q,e,elapsed);
       const boarded=elapsed>=e.end?e.count:Math.min(e.count,Math.floor(arrived));
       e.pops??=0;
-      while(e.pops<boarded) Sfx.play('pop',{combo:e.seat+e.pops++});
+      while(e.pops<boarded) Sfx.play('pop',{combo:e.pops++});
       if(!e.splitCue && split(e) && arrived>=e.count-.5){
         e.splitCue=true;Sfx.play('pick');
       }
       if(elapsed<e.end) break;
       if(!e.landed){
         e.landed=true;
-        if(e.count&&lastBoard&&lastBoard!==e.move) glitter=now;
-        lastBoard=e.count?e.move:null;
-        if(e.left) Sfx.play('place');
+        if(e.count&&!e.refused&&++streak>=2)glitter=now;
+        if(e.left&&e.from<0){
+          benchPulse={time:now,slot:e.slot,full:e.pool.length===benches()};
+          Sfx.play('place');
+        }
         if(e.closed) Sfx.play('honk');
       }
       if(e.closed && !e.departed && elapsed>=e.end+100){
@@ -1367,6 +1490,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     }
   }
   const resultCue=()=>Sfx.play(status(st)==='win'?'win':'lose');
+  const celebrationMs=()=>burst>=3?310:680;
   function frame(now){
     const dt=Math.max(0,now-lastTime);
     lastTime=now;
@@ -1374,22 +1498,21 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       // Speed up the visual queue when taps arrive faster than the walk.
       let remaining=dt;
       while(queue.length) {
-        const q=queue[0], speed=1+3*(queue.length-1);
+        const q=queue[0], speed=q.speed;
         const cost=(q.duration-q.elapsed)/speed;
         q.elapsed=Math.min(q.duration,q.elapsed+remaining*speed);
         soundFrame(q,now);
         if(remaining<cost) break;
         remaining-=cost;updateEffects(q,now);shown=q.state;queue.shift();
       }
-      if(endedAt && now-endedAt>1140){
-        for(const rest of queue){rest.elapsed=rest.duration;soundFrame(rest,now);}
-        queue=[];shown=st;
-      }
       if(!queue.length){
         signal();
-        if(endedAt) resultCue();
+        if(endedAt){
+          resultCue();
+          if(status(st)==='win')celebration=now;
+        }
       }
-    } else if(endedAt && status(st)==='win' && now-endedAt>1420){
+    } else if(celebration && now-celebration>=celebrationMs()){
       wins++; load(li+1);
     }
     if(still!==shown || pv || queue.length || endedAt || now-lastDraw>65) {redraw();lastDraw=now;}
@@ -1451,7 +1574,18 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     log.push({move,result:state!==st?'applied':'blocked'});
     st=state;
     if(status(st)!=='play')endedAt=performance.now();
+    // An automatic second run isn't a second tap. Only accelerate for
+    // real backlogs, retaining every boarding and every queued move.
+    const now=performance.now();
+    burst=now-lastTap<380?burst+1:1;lastTap=now;
+    function fitQueue(ms){
+      const remaining=queue.reduce((sum,q)=>sum+(q.duration-q.elapsed)/q.speed,0);
+      if(remaining>ms)for(const q of queue)q.speed*=remaining/ms;
+    }
+    fitQueue(420);
     for(const run of runs)schedule(run);
+    if(endedAt&&burst>=3)fitQueue(1210);
+    else if(endedAt&&!reduced&&status(st)==='win')paceFinal(queue.slice(-runs.length));
     refreshPreview();
   }
   restartBtn.addEventListener('click', () => { Sfx.play('tap');load(li); redraw(); });
