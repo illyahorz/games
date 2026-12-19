@@ -126,7 +126,7 @@
     source.start(t);
     source.stop(t + duration);
   }
-  const tunes = {success: [659, 988], win: [523, 659, 784, 1047], lose: [440, 330, 262]};
+  const tunes = {chime: [1047, 1568], success: [659, 988], win: [523, 659, 784, 1047], lose: [440, 330, 262]};
   function play(name, {combo = 0} = {}) {
     if (muted || !master || ctx.state === 'closed') return;
     if (Object.hasOwn(tunes, name)) {
@@ -140,7 +140,7 @@
           note(335 * pitch, 790 * pitch, .13, .06);
           break;
         }
-        case 'refuse': note(320,195,.21,.05); note(245,154,.16,.04,.07); break; case 'honk': note(370,350,.16,.056); note(466,455,.19,.05,.085); break; case 'bump': case 'error': note(225, 98, .17, .065); break;
+        case 'refuse': note(320,195,.21,.05); note(245,154,.16,.04,.07); break; case 'honk': note(370,350,.16,.029); note(466,455,.19,.025,.085); break; case 'bump': case 'error': note(225, 98, .17, .065); break;
       }
     }
   }
@@ -698,15 +698,15 @@ function toyScene(canvas){
     }
     o(badge(String(free)),white,0,.432,0,.20,.224,1,-Math.PI/2);
   }
-  function person(x,y,s,c,phase,turn=0,altitude=0,leader=false,squash=0,pause=0,wave=0){
+  function person(x,y,s,c,phase,turn=0,altitude=0,leader=false,squash=0,lean=0,wave=0){
     const base=model(x,y,s),color=paint[c],step=Math.sin(phase);
     const sx=1+.1*squash,sy=1-.23*squash;
-    const o=squash?(mesh,col,a,b,z,w,h,d,...angles)=>
-      base(mesh,col,a*sx,b*sy,z,w*sx,h*sy,d,...angles):base;
-    const lift=altitude+Math.abs(step)*.056,droop=Math.sin(Math.PI*Math.max(0,(pause-.32)/.68));
-    if(pause||wave){
+    const o=squash||lean?(mesh,col,a,b,z,w,h,d,...angles)=>
+      base(mesh,col,a*sx+b*lean,b*sy,z,w*sx,h*sy,d,...angles):base;
+    const lift=altitude+Math.abs(step)*.056;
+    if(wave){
       for(const i of [-1,1]){
-        const raised=wave?.78+.16*Math.sin(wave+i):.42*droop;
+        const raised=.78+.16*Math.sin(wave+i);
         o(balls,color,i*.295,lift+.29+raised*.18,.415,.18,.071,.084,0,0,i*raised);
         o(dots,peach,i*(.43-.06*raised),lift+.29+raised*.35,.46,.095,.096,.09);
       }
@@ -719,10 +719,10 @@ function toyScene(canvas){
     o(balls,color,0,lift+.309,.365,.221,.246,.192);
     o(dots,cream,0,lift+.323,.527,.127,.065,.061);
     // Faces tilt up to the camera. Cap, visor and ears share the head pivot.
-    const pitch=.68-.6*droop+.42*Math.sin(pause*Math.PI),yaw=turn*.18;
+    const pitch=.68,yaw=turn*.18;
     function head(b,col,x,y,z,w,h,d){
       const front=z*Math.cos(pitch)-y*Math.sin(pitch);
-      o(b,col,x*Math.cos(yaw)+front*Math.sin(yaw),lift+.673-.14*droop+y*Math.cos(pitch)+z*Math.sin(pitch),
+      o(b,col,x*Math.cos(yaw)+front*Math.sin(yaw),lift+.673+y*Math.cos(pitch)+z*Math.sin(pitch),
         .26+front*Math.cos(yaw)-x*Math.sin(yaw),w,h,d,-pitch,yaw);
     }
     head(balls,color,0,.049,-.048,.378,.357,.353);
@@ -985,7 +985,6 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     geometry();
     for(const q of queue){
       q.track=track(q.move,q.route);
-      q.exitSteps=q.track.length-geo[q.move].cells.length;
     }
     scene.ground({boardY,top,bottom,dx,roadY,roadH,busY,busW,slotW,trayY,slots:benches(),tray,slope:slope(),busX:busX()});
   }
@@ -1006,10 +1005,12 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   }
 
 
-    let glitter=-Infinity,streak=0,benchPulse=null;
-  const refusalMs=600,hopMs=100;
+    let streak=0,benchPulse=null,rejection=null;
+  const impacts=new Map(),stars=[];
+  const contactMs=110,impactMs=340,starMs=600;
+  const refusalMs=270,hopMs=100;
   function resetFeedback(){
-    effects.clear();glitter=-Infinity;streak=0;benchPulse=null;
+    effects.clear();impacts.clear();stars.length=0;streak=0;benchPulse=rejection=null;
     celebration=0;lastTap=-Infinity;burst=0;
   }
   const effects=new Map();
@@ -1081,7 +1082,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   function schedule(run){
     const {move,route,events,arrival}=run,line=track(move,route),size=geo[move].cells.length;
     const steps=line.length-1,boardMs=Math.min(230,(route.path.length-1)*strideMs);
-    const edge=route.ok&&route.dir!==0;
+    const edge=route.dir!==0;
     const platformMs=edge?Math.max(95,(steps-line.platform)*25):0;
     const lastCell=size+route.path.length-2;
     const laneMs=edge?
@@ -1094,8 +1095,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       if(!i){
         // A different colour can also be the tail of a mixed group.
         e.reject=e.left&&!e.closed?walkMs+(e.count+Number(split(e)))*strideMs:Infinity;
-        e.end=walkMs+(e.n+extraSteps(e)+Number(split(e)))*strideMs+
-          (Number.isFinite(e.reject)?refusalMs:0);
+        e.end=walkMs+(e.n+extraSteps(e)+Number(split(e)))*strideMs;
       }else{
         // Leave the bench in a staggered file. The next group waits for
         // the last hop, even on a partial transfer.
@@ -1107,14 +1107,13 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     }
     const doorAt=timeline;
     if(arrival)timeline+=285;
-    const duration=route.ok?timeline:Math.min(720,365+steps*34);
-    queue.push({...run,walkMs,doorAt,timeline,track:line,exitSteps:line.length-size,
-      boardMs,laneMs,platformMs,duration:reduced?duration*.54:duration,elapsed:0,speed:1});
+    queue.push({...run,walkMs,doorAt,timeline,track:line,
+      boardMs,laneMs,platformMs,duration:reduced?timeline*.54:timeline,elapsed:0,speed:1});
   }
   // Keep the station choreography at real speed. On long endings
   // shorten only the two approaches from the square.
   function paceFinal(runs){
-    const travel=q=>q.events[0].end-(Number.isFinite(q.events[0].reject)?refusalMs:0);
+    const travel=q=>q.events[0].end;
     const walks=runs.reduce((sum,q)=>sum+travel(q),0);
     const station=runs.reduce((sum,q)=>sum+q.timeline-travel(q),0);
     const scale=Math.max(.35,Math.min(1,(4000-station)/walks));
@@ -1128,11 +1127,61 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     if(!q.saved)return clamp(q.elapsed/q.duration);
     const e=q.events[0];
     if(q.elapsed>=e.end-q.saved)return clamp((q.elapsed+q.saved)/q.timeline);
-    const pause=refusalMs*clamp((q.elapsed-e.reject*q.scale)/refusalMs);
-    return ((q.elapsed-pause)/q.scale+pause)/q.timeline;
+    return q.elapsed/q.scale/q.timeline;
   }
-  function walkingTime(e,elapsed){
-    return elapsed-Math.min(refusalMs,Math.max(0,elapsed-e.reject));
+  // A refusal never enters the boarding queue. Keep offsets in cell units
+  // so a resize during the step still lands on the right child.
+  function bump(move,route,now){
+    const {hit,cell}=route.impact;
+    impacts.set(move,{hit,cell,dir:route.dir,distance:route.path.length-.66,start:now});
+    streak=0;
+  }
+  function updateImpacts(now){
+    for(const [move,b] of impacts){
+      const ms=now-b.start;
+      if(ms>=contactMs&&!b.sounded){b.sounded=true;Sfx.play('bump');}
+      if(ms>=impactMs)impacts.delete(move);
+    }
+  }
+  function restingPose(m,i,a,now){
+    const p={...a,size:s,press:0,lean:0,step:0};
+    if(reduced)return p;
+    for(const [move,b] of impacts){
+      const blocker=m===b.hit&&game.pieces[m].cells[i]===b.cell;
+      if(m!==move&&!blocker)continue;
+      const ms=now-b.start,after=Math.max(0,ms-contactMs);
+      const [x,y]=R.vector[b.dir];
+      const travel=smooth(clamp(ms/contactMs))-smooth(clamp((after-42)/150));
+      const wobble=Math.sin(after*.054)*Math.exp(-after/85);
+      const contact=clamp((ms-contactMs+16)/30)*(1-smooth(clamp((after-16)/70)));
+      let offset;
+      if(blocker){
+        offset=.115*wobble;
+      }else if(!i){
+        offset=b.distance*travel-.09*wobble-.065*Math.sin(Math.PI*clamp((after-168)/62));
+        p.step=Math.PI*travel;
+      }else{
+        offset=.075*travel;
+        p.lean+=x*.075*travel;
+      }
+      if(blocker||!i){
+        p.press=Math.max(p.press,.93*contact);
+        p.lean+=(blocker?1:-1)*.145*wobble;
+      }
+      p.x+=dx*x*offset;p.y+=dx*y*offset;
+    }
+    return p;
+  }
+  function drawImpacts(now){
+    for(const b of impacts.values()){
+      const t=(now-b.start-contactMs)/145;
+      if(t<0||t>=1)continue;
+      const a=point(b.cell);
+      ctx.save();ctx.globalAlpha=1-t*t;
+      disc(a.x,a.y,dx*.45,'#ff2a1885');
+      ring(a.x,a.y,dx*(.42+.1*t),'#ff3921');
+      ctx.restore();
+    }
   }
   function refreshPreview(){
     const move=Array.from(holds.values()).at(-1)?.move,prev=pv;
@@ -1173,26 +1222,19 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   function group(m,q,t,now){
     const moving=q?.move===m,route=moving?q.route:R.plan(game,shown,m);
     const cells=geo[m].cells,n=cells.length,lead=R.vector[route.dir];
-    const elapsed=moving&&route.ok?t*q.events[0].end:0;
+    const elapsed=moving?t*q.events[0].end:0;
     const effect=effects.get(m);
     const reveal=effect?.reveal&&!reduced?clamp((now-effect.time)/revealMs):1;
     if(!moving){
       scene.ribbon(cells,dx,cells.map((_,i)=>dye(m,i)),pv?.move===m);
-      const spin=effect?.spin&&!reduced?1-smooth(clamp((now-effect.time)/265)):0;
-      scene.arrow(cells[0],route.dir-spin,arrowScale(),dx,game.pieces[m].turn,hooded(m)||reveal<.42);
     }
     const e=moving&&q.events[0];
     const arrived=e?arrivalAt(q,e,elapsed):0;
-    const pause=e?clamp((elapsed-e.reject)/refusalMs):0;
     const squash=pv?.move===m?1:moving?1-clamp(q.elapsed/110):0;
     const positions=cells.map((a,i)=>{
-      if(!moving)return {...a,size:s};
-      if(!route.ok){
-        const d=Math.sin(Math.PI*t)*(q.exitSteps-.78);
-        return {...along(q.track,n-1-i+d),size:s};
-      }
+      if(!moving)return restingPose(m,i,a,now);
       const left=arrived-i;
-      if(left<0)return approach(q,i,walkingTime(e,elapsed));
+      if(left<0)return approach(q,i,elapsed);
       const bus=i<e.count;
       if(t===1||bus&&left>=1)return null;
       const to=destination(e,i),phase=clamp(left/(bus?1:1+extraSteps(e)));
@@ -1201,6 +1243,10 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       const p=bus?mixPoint(door,to,phase):platformStep(door,to,phase);
       return {...p,size:s,boarding:bus,lift:bus?phase*.62+Math.sin(Math.PI*phase)*.38:clamp((phase-.8)*5)*.16*slotW/s};
     });
+    if(!moving){
+      const p=positions[0],spin=effect?.spin&&!reduced?1-smooth(clamp((now-effect.time)/265)):0;
+      scene.arrow({...p,y:p.y+p.press*s*.11},route.dir-spin,arrowScale(),dx,game.pieces[m].turn,hooded(m)||reveal<.42);
+    }
     if(e?.left && t<1){
       const seated=positions.filter(p=>p?.seated).length;
       plate(e.slot,seated,dye(m,e.count));
@@ -1214,13 +1260,12 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       const reach=moving&&!p.seated?1.18:1.55;
       if(next&&!p.boarding&&!!p.seated===!!next.seated&&Math.hypot(next.x-p.x,next.y-p.y)<reach*Math.min(k,next.size))
         scene.link(p,next,Math.min(k,next.size),c,dir,dye(m,i+1));
-      const waiting=pause>0&&pause<1,refused=waiting&&i===e.count;
-      if(!refused&&(!prev||!next))scene.freeHand(p,dir,k,c);
-      const turn=refused?-Math.sin(Math.PI*pause)*2:i===0?lead[0]*.87:0;
-      scene.person(p.x,p.y,k,c,moving&&!reduced&&!p.seated&&!waiting?now*.025-i*.8:0,
-        turn,p.lift||0,i===0,squash,refused?pause:0);
+      if(!prev||!next)scene.freeHand(p,dir,k,c);
+      const press=Math.max(squash,p.press||0);
+      scene.person(p.x,p.y,k,c,moving&&!reduced&&!p.seated?now*.025-i*.8:p.step||0,
+        i===0?lead[0]*.87:0,p.lift||0,i===0,press,p.lean);
       if(c==='N'){
-        scene.hood(p,i===0,0,squash);
+        scene.hood(p,i===0,0,press);
         if(moving&&!i)scene.arrow(p,route.dir,arrowScale(),dx,false,true);
       }else if(reveal<1&&!moving){
         scene.layer(2);
@@ -1245,7 +1290,6 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     }
   }
   function updateEffects(q,now){
-    if(!q.route.ok)return;
     for(const m of R.visible(game,q.state)){
       const spin=R.direction(game,shown,m)!==R.direction(game,q.state,m);
       if(spin){
@@ -1298,10 +1342,33 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       if(phase<1)sparkle(a.x,a.y,phase,dx*.49);
       if(phase<1&&effect.spin)still=null;
     }
-    if(now-glitter<500&&!reduced){
-      const t=(now-glitter)/500;
-      sparkle(busX(),busY,t,busW*(streak>=3?.72:.44));
-      if(streak>=3)sparkle(busX(),busY,t,busW*.32);
+  }
+  function drawStars(now){
+    while(stars.length&&now-stars[0].time>=starMs)stars.shift();
+    const roof=busY-busW*.32;
+    for(const {time,count} of stars){
+      const t=clamp((now-time)/starMs),arc=1-(1-t)**2;
+      if(!reduced&&t<.63)sparkle(busX(),roof,t/.63,busW*.58);
+      for(let i=0;i<count;i++){
+        const side=i-(count-1)/2;
+        const x=busX()+side*39*(reduced?1:clamp(t*3.5))+25*(reduced?0:t);
+        const y=roof-(reduced?24:Math.min(78,roof-30)*(3*t-2.2*t*t)-14*Math.abs(side)*arc);
+        const r=(count===1?22:17)*(reduced?1:clamp(t*7)+.24*Math.sin(Math.PI*clamp(t*3)));
+        ctx.save();ctx.translate(x,y);ctx.rotate(reduced?0:side*.22+.5*t-.26);
+        ctx.globalAlpha=1-smooth(clamp((t-.6)/.4));
+        ctx.beginPath();
+        for(let j=0;j<10;j++){
+          const angle=j*Math.PI/5,k=j%2?r*.53:r;
+          ctx.lineTo(Math.sin(angle)*k,-Math.cos(angle)*k);
+        }
+        ctx.closePath();ctx.lineJoin='round';
+        ctx.strokeStyle='#984510';ctx.lineWidth=5;ctx.stroke();
+        const gold=ctx.createLinearGradient(0,-r,0,r||1);
+        gold.addColorStop(0,'#fffdb5');gold.addColorStop(.46,'#ffdf23');gold.addColorStop(1,'#ff9300');
+        ctx.fillStyle=gold;ctx.fill();
+        ctx.strokeStyle='#fff7bc';ctx.lineWidth=2;ctx.stroke();
+        ctx.restore();
+      }
     }
   }
 
@@ -1416,7 +1483,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   }
   function arrivalAt(q,e,elapsed){
     if(e.from>=0)return Math.max(0,1+(elapsed-e.start-e.walk)/e.step);
-    const d=(walkingTime(e,elapsed)-q.walkMs)/strideMs;
+    const d=(elapsed-q.walkMs)/strideMs;
     return split(e)?d-clamp((d-e.count+1)/2):d;
   }
   function transfer(e,elapsed,boarded){
@@ -1432,14 +1499,13 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     }
     scene.layer(0);
   }
-  function traffic(q,f){
+  function traffic(q,f,now){
     let departed=0;
-    let id=shown.bus,free=shown.free,pool=shown.pool,roll=0,leaving=null,slide=0,refusal=0,bounce=0;
-    if(q?.route.ok) {
+    let id=shown.bus,free=shown.free,pool=shown.pool,roll=0,leaving=null,slide=0,bounce=0;
+    if(q) {
       const elapsed=f*q.timeline;
       for(const e of q.events) {
         if(elapsed<e.start)break;
-        if(elapsed>=e.reject&&elapsed<e.reject+refusalMs)refusal=(elapsed-e.reject)/refusalMs;
         const done=elapsed>=e.end;
         const boarded=done?e.count:Math.min(e.count,Math.max(0,Math.floor(arrivalAt(q,e,elapsed))));
         free-=boarded;
@@ -1464,6 +1530,9 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       }
     }
     drawStop(pool,leaving,slide,departed);
+    // Accelerated walks must neither skip the flash nor shake the next bus.
+    if(rejection&&(rejection.id!==id||!free||now-rejection.time>=refusalMs))rejection=null;
+    const refusal=rejection?clamp((now-rejection.time)/refusalMs):0;
     roadTraffic(id,free,roll,refusal,bounce);
     return pool.length;
   }
@@ -1504,7 +1573,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   }
   let teaching=null,lessonAt=0,ghost=null;
   function lesson(now){
-    if(pv || queue.length || endedAt)return null;
+    if(pv || queue.length || impacts.size || endedAt)return null;
     const action=game.lesson[turns.length];
     if(!action||!turns.every((turn,i)=>turn.move===game.lesson[i]))return null;
     // Point one child back on F so the finger leaves the hood below visible.
@@ -1525,7 +1594,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   }
   function redraw(){
     const now=performance.now(),q=queue[0],f=q?progressOf(q):0;
-    const t=q?.route.ok?clamp(f*q.timeline/q.events[0].end):f;
+    const t=q?clamp(f*q.timeline/q.events[0].end):f;
     ctx.clearRect(0,0,W,H);
     // The hint pulses on the UI canvas. Reuse the last WebGL frame at rest.
     const wave=clamp((now-shakeAt)/560);
@@ -1534,11 +1603,11 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
 
     teaching=lesson(now);
 
-    if(q || pv || celebration || still!==shown){
+    if(q || pv || impacts.size || celebration || still!==shown){
       plates.length=0;
       scene.start();
       scene.station();
-      visibleBays=traffic(q,f);
+      visibleBays=traffic(q,f,now);
 
       scene.layer(1);
       for(const m of R.visible(game,shown))if(m!==q?.move)group(m,q,t,now);
@@ -1549,20 +1618,13 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       }
       if(celebration)waveGoodbye(clamp((now-celebration)/celebrationMs()));
       scene.end();
-      still=q||pv?null:shown;
+      still=q||pv||impacts.size||rejection?null:shown;
     }
     bays(visibleBays,now);
     drawPlates();
     leaders(q,now);
-    const impact=q?.route.impact;
-    if(t>=.35 && t<=.65 && impact){
-      const a=point(q.route.path.at(-1)),b=mixPoint(a,point(impact.cell),.55);
-      const kid=point(impact.cell);
-      disc(kid.x,kid.y,dx*.42,'#ff301860');
-      ring(kid.x,kid.y,dx*.43,'#ff3d2a');
-      ring(b.x,b.y,10+8*Math.sin((t-.35)*Math.PI/.30),'#f04432');
-      label('×',b.x,b.y,22,'#ffede0');
-    }
+    drawImpacts(now);
+    drawStars(now);
     if(pv) preview(now);else ghost=null;
     if(teaching)finger();
     if(flash && now-flash.start<220) ring(flash.x,flash.y,5+(now-flash.start)/11,'#ffb684');
@@ -1577,12 +1639,6 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   function soundFrame(q,now){
     if(q.elapsed<0) return;
     const f=progressOf(q);
-    if(!q.route.ok){
-      if(q.route.path.length>1 && (f<.4||f>.6&&f<1)) footstep(q,now);
-      if(f>=.4 && !q.bumped){q.bumped=true;streak=0;Sfx.play('bump');}
-      return;
-    }
-
     const elapsed=f*q.timeline;
     // The tail takes one stride beyond the last board cell.
     if(!q.cleared&&elapsed>=q.boardMs+q.events[0].n*strideMs)openHoods(q,now);
@@ -1590,6 +1646,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     for(const e of q.events){
       if(elapsed<e.start) break;
       if(!e.refused&&elapsed>=e.reject){
+        rejection={id:e.id,time:now};
         e.refused=true;streak=0;Sfx.play('refuse');
       }
       const arrived=arrivalAt(q,e,elapsed);
@@ -1599,15 +1656,20 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       if(!e.splitCue && split(e) && arrived>=e.count-.5){
         e.splitCue=true;Sfx.play('pick');
       }
+      // A split group can fill the bus before its tail reaches the bench.
+      if(e.closed&&!e.rewarded&&boarded===e.count){
+        e.rewarded=true;
+        stars.push({time:now,count:Math.min(3,++streak)});
+        Sfx.play('chime');
+      }
       if(elapsed<e.end) break;
       if(!e.landed){
         e.landed=true;
-        if(e.count&&!e.refused&&++streak>=2)glitter=now;
         if(e.left&&e.from<0){
           benchPulse={time:now,slot:e.slot,full:e.pool.length===benches()};
           Sfx.play('place');
         }
-        if(e.closed) Sfx.play('honk');
+        if(e.closed)Sfx.play('honk');
       }
       if(e.closed && !e.departed && elapsed>=e.end+100){
         e.departed=true;Sfx.play('whoosh');
@@ -1619,6 +1681,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   function frame(now){
     const dt=Math.max(0,now-lastTime);
     lastTime=now;
+    updateImpacts(now);
     if(queue.length) {
       // Speed up the visual queue when taps arrive faster than the walk.
       let remaining=dt;
@@ -1640,7 +1703,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     } else if(celebration && now-celebration>=celebrationMs()){
       wins++; load(li+1);
     }
-    if(still!==shown || pv || queue.length || endedAt || now-lastDraw>65) {redraw();lastDraw=now;}
+    if(still!==shown || pv || impacts.size || stars.length || queue.length || endedAt || now-lastDraw>65) {redraw();lastDraw=now;}
     requestAnimationFrame(frame);
   }
   function zones() {
@@ -1697,6 +1760,14 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     const {runs,state}=R.depart(game,st,move);
     if(state!==st)remember(move);
     log.push({move,result:state!==st?'applied':'blocked'});
+    if(state===st){
+      bump(move,runs[0].route,performance.now());
+      refreshPreview();
+      return;
+    }
+    for(const [m,b] of impacts){
+      if(!R.present(game,state,m)||!R.present(game,state,b.hit))impacts.delete(m);
+    }
     st=state;
     if(status(st)!=='play')endedAt=performance.now();
     // An automatic second run isn't a second tap. Only accelerate for
@@ -1746,6 +1817,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       queue:game.buses.slice(atStop+1,atStop+4),
       positions:game.buses.slice(atStop,atStop+4).map((_,i)=>roadPosition(i-progress))}),
     crowd:()=>R.visible(game,shown).map(m=>({m,hidden:hooded(m),...R.plan(game,shown,m)})),
+    colliding:()=>impacts.size>0,
     stride:()=>queue[0]?.elapsed/queue[0]?.duration,
     boarding: () => queue[0]?.events || [],
     animation: () => queue[0]?.route || null,
