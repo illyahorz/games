@@ -383,7 +383,7 @@ function chainTargets(game,visible){
 if(typeof module!=='undefined')module.exports=chainTargets;
 
 'use strict';
-const paint={N:'#71839b',R:'#fb3938',Y:'#ffbd13',B:'#187afa',G:'#08bb75'};
+const paint={N:'#14293b',R:'#fb3938',Y:'#ffbd13',B:'#187afa',G:'#08bb75'};
 const mixPoint=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
 function toyScene(canvas){
   const T=THREE,renderer=new T.WebGLRenderer({canvas,antialias:true});
@@ -728,9 +728,8 @@ function toyScene(canvas){
     head(balls,color,0,.049,-.048,.378,.357,.353);
     head(skin,white,0,-.03,.077,.303,.279,.274);
     head(balls,color,0,.155,.084,.355,.192,.281);
-    if(c==='N'){
-      for(const i of [-1,1])head(balls,color,i*.267,-.046,.18,.09,.24,.124);
-    }else if(c==='R'){
+    if(c==='N')return;
+    if(c==='R'){
       head(balls,color,0,.102,.25,.35,.059,.158);
       head(dots,cream,0,.33,.083,.064,.052,.062);
     }else if(c==='B'){
@@ -763,9 +762,37 @@ function toyScene(canvas){
     stick({x:p.x,y:p.y+s*.32},end,s,paint[c]);
     model(end.x,end.y,s)(dots,peach,0,.34,0,.081,.082,.08);
   }
-  const ribbonInk={G:'#58d898',B:'#60b5ff',Y:'#ffdb50',R:'#ff826f',N:'#aabac5'};
+  const ribbonInk={G:'#58d898',B:'#60b5ff',Y:'#ffdb50',R:'#ff826f'};
+  // Open the dotted edge only towards a neighbour holding this child's hand.
+  function stitching(cells,i,s){
+    const a=cells[i];
+    let mask=0;
+    for(const b of [cells[i-1],cells[i+1]])if(b)
+      mask|=b.x>a.x?1:b.y>a.y?2:b.x<a.x?4:8;
+    const tile=stamp('stitch'+mask,c=>{
+      c.fillStyle='#fffbe799';
+      c.beginPath();c.arc(0,0,58,0,2*Math.PI);
+      for(let j=0;j<4;j++){
+        if(mask&(1<<j))c.rect(0,-58,64,116);
+        c.rotate(Math.PI/2);
+      }
+      c.fill();
+      c.fillStyle=shoe;
+      for(let j=0;j<4;j++){
+        if(!(mask&(1<<j)))for(let k=-4;k<=4;k++){
+          const y=k*14;
+          const side=mask&(1<<((j+(k<0?3:1))%4));
+          if(!side&&Math.abs(k)>2)continue;
+          c.beginPath();c.arc(side?56:Math.sqrt(56*56-y*y),y,4,0,2*Math.PI);c.fill();
+        }
+        c.rotate(Math.PI/2);
+      }
+    });
+    model(a.x,a.y+s*.044,s)(tile,white,0,.01,0,.5,.5/sin,1,-Math.PI/2);
+  }
   function ribbon(cells,s,colors,active){
     for(let i=0;i<cells.length;i++){
+      if(colors[i]==='N'){stitching(cells,i,s);continue;}
       const ink=active?'#ffef7a':ribbonInk[colors[i]];
       const p=floor(cells[i].x,cells[i].y),r=s*p.k;
       put(balls,ink,p.x,.006*r,p.z+.119*r,.456*r,.037*r,.52*r);
@@ -781,14 +808,29 @@ function toyScene(canvas){
     c.lineWidth=18;c.strokeStyle='#18364a';c.stroke(shape);
     c.fillStyle=white;c.fill(shape);
   },true);
-  function arrow(a,dir,scale,s,turn){
+  const mystery=stamp('mystery',c=>{
+    c.lineCap='round';c.strokeStyle=c.fillStyle=white;c.lineWidth=22;
+    c.beginPath();c.moveTo(-30,-23);c.bezierCurveTo(-30,-62,31,-63,31,-26);
+    c.bezierCurveTo(31,-4,0,-8,0,14);c.stroke();
+    c.beginPath();c.arc(0,46,12,0,Math.PI*2);c.fill();
+  },true);
+  function hood(p,leader,t,squash){
+    const size=p.size*(1-t*t),y=p.y+p.size*(squash*.11-t*(1.44-.61*t));
+    const o=model(p.x,y,size);
+    o(balls,paint.N,0,.89,.195,.412,.262,.289,-.68);
+    for(const side of [-1,1])o(balls,paint.N,side*.305,.75,.32,.096,.21,.127,-.68);
+    const r=leader?.154:.19;
+    model(p.x+(leader?.18*size:0),y-.325*size,size)(mystery,white,0,0,0,r,r/sin,1,-Math.PI/2);
+  }
+  function arrow(a,dir,scale,s,turn,hooded){
     // Badge on the cap, between the two outer ears or frog eyes.
     const angle=dir*Math.PI/2;
-    const o=model(a.x,a.y-s*.342,scale*9.6);
+    const o=model(a.x-(hooded?s*.137:0),a.y-s*.342,scale*(hooded?8:9.6));
     // Depth-free cap decals render last, even when a runner passes.
+    const previous=layer;
     layer=2;
     o(arrowMap,white,0,.045,0,1,1.19,1,-Math.PI/2,-angle);
-    layer=1;
+    layer=previous;
     if(turn){
       const t=model(a.x+s*.32,a.y+s*.18,s);
       t(balls,shoe,0,.97,.62,.219,.095,.219);
@@ -808,7 +850,7 @@ function toyScene(canvas){
     if(!open)for(let i=-1;i<3;i++)a(boxes,'#839aab',0,.155,i*.13,.37,.04,.041);
   }
   return {
-    resize,ground,station,person,link,freeHand,arrow,ribbon,bus,bench,tunnel,
+    resize,ground,station,person,link,freeHand,arrow,hood,ribbon,bus,bench,tunnel,
 
     layer(id){layer=id;},
     start(){layer=0;for(const m of batches)m.count=0;},
@@ -907,6 +949,8 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     li=(index+LEVELS.length)%LEVELS.length;
     document.getElementById('number').textContent=li+1;
     game=R.compile(LEVELS[li]); st=shown=R.initial(game);
+    // On Butterfly, F clears the right-hand hoods on the very first tap.
+    if(li===3)game.lesson=['F'];
     game.anchors=chainTargets(game,R.visible(game,st));
     if(game.gate)game.afterDoor=chainTargets(game,game.moves.filter(m=>m!==game.gate.after));
     turns=[];undos=2;resetFeedback();warning=false;shakeAt=-Infinity;shake=0;
@@ -969,7 +1013,19 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     celebration=0;lastTap=-Infinity;burst=0;
   }
   const effects=new Map();
-  const dye=(m,i=0)=>R.hidden(game,shown,m)?'N':R.colors(game.pieces[m])[i];
+  const revealMs=360;
+  const hooded=m=>R.hidden(game,shown,m)&&!queue[0]?.cleared?.has(m);
+  const dye=(m,i=0)=>hooded(m)?'N':R.colors(game.pieces[m])[i];
+  function openHoods(q,now){
+    q.cleared=new Set();
+    for(const m of R.visible(game,q.state)){
+      if(R.hidden(game,shown,m)&&!R.hidden(game,q.state,m)){
+        q.cleared.add(m);
+        effects.set(m,{time:now,reveal:true});
+      }
+    }
+    if(q.cleared.size)Sfx.play('success');
+  }
   // Follow the exact footprint before leaving the square. Sampling
   // corners separately prevents even short snakes cutting across a tile.
   function track(m,r){
@@ -1118,11 +1174,12 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     const moving=q?.move===m,route=moving?q.route:R.plan(game,shown,m);
     const cells=geo[m].cells,n=cells.length,lead=R.vector[route.dir];
     const elapsed=moving&&route.ok?t*q.events[0].end:0;
+    const effect=effects.get(m);
+    const reveal=effect?.reveal&&!reduced?clamp((now-effect.time)/revealMs):1;
     if(!moving){
       scene.ribbon(cells,dx,cells.map((_,i)=>dye(m,i)),pv?.move===m);
-      const effect=effects.get(m);
       const spin=effect?.spin&&!reduced?1-smooth(clamp((now-effect.time)/265)):0;
-      scene.arrow(cells[0],route.dir-spin,arrowScale(),dx,game.pieces[m].turn);
+      scene.arrow(cells[0],route.dir-spin,arrowScale(),dx,game.pieces[m].turn,hooded(m)||reveal<.42);
     }
     const e=moving&&q.events[0];
     const arrived=e?arrivalAt(q,e,elapsed):0;
@@ -1158,6 +1215,14 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       const turn=refused?-Math.sin(Math.PI*pause)*2:i===0?lead[0]*.87:0;
       scene.person(p.x,p.y,k,c,moving&&!reduced&&!p.seated&&!waiting?now*.025-i*.8:0,
         turn,p.lift||0,i===0,squash,refused?pause:0);
+      if(c==='N'){
+        scene.hood(p,i===0,0,squash);
+        if(moving&&!i)scene.arrow(p,route.dir,arrowScale(),dx,false,true);
+      }else if(reveal<1&&!moving){
+        scene.layer(2);
+        scene.hood(p,i===0,reveal,0);
+        scene.layer(1);
+      }
       if(p.seated)scene.layer(2);
     }
   }
@@ -1179,7 +1244,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     if(!q.route.ok)return;
     for(const m of R.visible(game,q.state)){
       const spin=R.direction(game,shown,m)!==R.direction(game,q.state,m);
-      if(spin||R.hidden(game,shown,m)&&!R.hidden(game,q.state,m)){
+      if(spin){
         effects.set(m,{time:now,spin});Sfx.play('pick');
       }
     }
@@ -1194,12 +1259,38 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     ctx.restore();
   }
   const arrowScale=()=>dx*.025;
+  function puff(a,t){
+    ctx.save();ctx.globalAlpha=.89*(1-t);
+    for(let j=0;j<7;j++){
+      const r=dx*(.14+.36*t),angle=j*2*Math.PI/7;
+      disc(a.x+r*Math.cos(angle),a.y-dx*(.27+.22*t)+r*.71*Math.sin(angle),
+        dx*.125*Math.sin(Math.PI*t),'#fffef0');
+    }
+    ctx.restore();
+  }
   function leaders(q,now){
     for(const m of R.visible(game,shown)){
       if(q?.move===m)continue;
       const a=geo[m].cells[0];
+      if(!reduced&&hooded(m)){
+        for(const [i,p] of geo[m].cells.entries()){
+          const t=((now+2400-i*140)%2400)/620;
+          if(t<1){
+            ctx.save();ctx.globalAlpha=.82*Math.sin(Math.PI*t);
+            label('✦',p.x+dx*(t*.55-.28),p.y-dx*(.42+.08*t),dx*.27,'#fffde0');
+            ctx.restore();
+          }
+        }
+      }
       const effect=effects.get(m),phase=effect&&!reduced?clamp((now-effect.time)/530):1;
-
+      if(effect?.reveal){
+        const t=reduced?1:clamp((now-effect.time)/revealMs);
+        if(t<1){
+          for(const p of geo[m].cells)puff(p,t);
+          still=null;
+        }
+        continue;
+      }
       if(phase<1)sparkle(a.x,a.y,phase,dx*.49);
       if(phase<1&&effect.spin)still=null;
     }
@@ -1387,7 +1478,8 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     if(pv || queue.length || endedAt)return null;
     const action=game.lesson[turns.length];
     if(!action||!turns.every((turn,i)=>turn.move===game.lesson[i]))return null;
-    const move=action[0],v=R.plan(game,st,action).path[0];
+    // Point one child back on F so the finger leaves the hood below visible.
+    const move=action[0],v=game.pieces[move].cells[li===3?1:0];
     const tap=reduced?0:Math.sin(Math.PI*clamp(((now-lessonAt)%1800-250)/740));
     const a=point(v);
     if(R.direction(game,st,move)===2)a.x+=dx*.31;
@@ -1461,6 +1553,8 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     }
 
     const elapsed=f*q.timeline;
+    // The tail takes one stride beyond the last board cell.
+    if(!q.cleared&&elapsed>=q.boardMs+q.events[0].n*strideMs)openHoods(q,now);
     if(elapsed<q.walkMs) footstep(q,now);
     for(const e of q.events){
       if(elapsed<e.start) break;
@@ -1620,7 +1714,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     road: () => ({top,roadY,roadH,benches:trayY,active:atStop,progress,rollMs,
       queue:game.buses.slice(atStop+1,atStop+4),
       positions:game.buses.slice(atStop,atStop+4).map((_,i)=>roadPosition(i-progress))}),
-    crowd:()=>R.visible(game,shown).map(m=>({m,hidden:R.hidden(game,shown,m),...R.plan(game,shown,m)})),
+    crowd:()=>R.visible(game,shown).map(m=>({m,hidden:hooded(m),...R.plan(game,shown,m)})),
     stride:()=>queue[0]?.elapsed/queue[0]?.duration,
     boarding: () => queue[0]?.events || [],
     animation: () => queue[0]?.route || null,
