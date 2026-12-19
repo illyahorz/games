@@ -768,7 +768,10 @@ function toyScene(canvas){
     // Badge on the cap, between the two outer ears or frog eyes.
     const angle=dir*Math.PI/2;
     const o=model(a.x,a.y-s*.342,scale*9.6);
+    // Depth-free cap decals render last, even when a runner passes.
+    layer=2;
     o(arrowMap,white,0,.045,0,1,1.19,1,-Math.PI/2,-angle);
+    layer=1;
     if(turn){
       const t=model(a.x+s*.32,a.y+s*.18,s);
       t(balls,shoe,0,.97,.62,.219,.095,.219);
@@ -921,7 +924,6 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     for(const q of queue){
       q.track=track(q.move,q.route);
       q.exitSteps=q.track.length-geo[q.move].cells.length;
-      q.walkUnits=q.track.length+extraSteps(q.events[0]);
     }
     scene.ground({boardY,top,bottom,dx,roadY,roadH,busY,busW,slotW,trayY,slots:benches(),tray,slope:slope(),busX:busX()});
   }
@@ -959,37 +961,74 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       const count=Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/dx);
       for(let i=1;i<=count;i++)line.push(mixPoint(a,b,i/count));
     }
-    // The top opens directly onto the platform. At the other three exits
-    // the entire model clears the viewport before the next stride starts.
+    // A top exit already faces the platform. Bottom exits round the
+    // nearer corner. Keep the entire cap and both feet inside the canvas.
     if(r.dir===0)straight(end.x,walkY());
     else{
-      if(r.dir===2)straight(end.x,H+s);
-      else straight(r.dir===1?W+s:-s,end.y);
-      line.push({x:-s,y:walkY(),entry:true});
+      const inset=s*.31,right=r.dir===1||r.dir===2&&end.x>W/2;
+      const x=right?W-inset:inset;
+      if(r.dir===2)straight(end.x,H-s*.36);
+      straight(x,line.at(-1).y);
+      straight(x,walkY());
     }
+    line.platform=line.length-1;
     straight(seat().x,walkY());
     return line;
   }
   function along(line,d){
     const j=Math.min(Math.floor(d),line.length-1);
-    if(line[j+1]?.entry)return line[j];
     return mixPoint(line[j],line[j+1]||line[j],d-j);
   }
   const extraSteps=e=>e?.left?3:0;
+  const strideMs=78,fadeMs=165,turnLeadMs=80;
+  // Each child follows the same clock after leaving the last board cell.
+  // The head can already be boarding while the tail is still on the edge.
+  function approach(q,i,elapsed){
+    const line=q.track,head=q.events[0].n-1;
+    const start=head-i,last=head+q.route.path.length-1;
+    const ms=elapsed-i*strideMs-q.boardMs;
+    if(ms<0)return {...along(line,start+(last-start)*elapsed/(q.boardMs+i*strideMs)),size:s};
+    if(!q.route.dir)return {...along(line,last+(line.length-1-last)*ms/q.laneMs),size:s};
+    const after=ms-q.laneMs;
+    const d=after<0?last+(line.platform-last)*ms/q.laneMs:
+      line.platform+(line.length-1-line.platform)*after/q.platformMs;
+    const p=along(line,d);
+    // Centre the return to full size on the turn onto the platform.
+    const shrink=clamp(ms/fadeMs),grow=clamp((after+turnLeadMs)/fadeMs);
+    const k=s*(1-.3*(smooth(shrink)-smooth(grow)));
+    // While shrinking, keep a little more room for the wide hats.
+    return {x:Math.max(.43*k,Math.min(W-.43*k,p.x)),y:Math.min(H-.49*k,p.y),size:k};
+  }
   function schedule(run){
     const {move,route,events,arrival}=run,line=track(move,route),size=geo[move].cells.length;
-    const steps=line.length-1,walkMs=Math.min(740,290+(steps-size)*52);
+    const steps=line.length-1,boardMs=Math.min(230,(route.path.length-1)*strideMs);
+    // Reserve four strides for a head bound for a bench (865 + 312 ms).
+    const edge=route.ok&&route.dir!==0;
+    const platformMs=edge?Math.max(95,(steps-line.platform)*25):0;
+    const lastCell=size+route.path.length-2;
+    const laneMs=edge?
+      Math.min(865-boardMs-platformMs,Math.max(310,(line.platform-lastCell)*44)):
+      Math.min(620,250+(steps-size)*38);
+    const walkMs=boardMs+laneMs+platformMs;
     let timeline=0;
     for(const [i,e] of events.entries()){
       e.start=timeline;
-      e.end=e.start+(i===0?walkMs+(e.n+extraSteps(e)+Number(split(e)))*108:160+e.count*240);
+      e.end=e.start+(i===0?walkMs+(e.n+extraSteps(e)+Number(split(e)))*strideMs:160+e.count*240);
       timeline=e.leave=e.end+(e.closed?rollMs:0);
     }
     const doorAt=timeline;
     if(arrival)timeline+=285;
     const duration=route.ok?Math.min(endedAt?830:2250,timeline):Math.min(720,365+steps*34);
     queue.push({...run,walkMs,doorAt,timeline,track:line,exitSteps:line.length-size,
-      walkUnits:steps+1+extraSteps(events[0]),duration:reduced?duration*.54:duration,elapsed:0});
+      boardMs,laneMs,platformMs,duration:reduced?duration*.54:duration,elapsed:0});
+  }
+  // A long series of transfers can use the remaining animation budget
+  // without speeding up the edge run. Fast input still advances the queue.
+  function progressOf(q){
+    const first=q.events[0]?.end;
+    if(!first||q.duration<=first||q.duration===q.timeline)return clamp(q.elapsed/q.duration);
+    const rest=clamp((q.elapsed-first)/(q.duration-first));
+    return (Math.min(q.elapsed,first)+rest*(q.timeline-first))/q.timeline;
   }
   function refreshPreview(){
     const move=Array.from(holds.values()).at(-1)?.move,prev=pv;
@@ -1005,7 +1044,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     const ink=route.ok?paint[dye(move)]:'#ed402f';
     ctx.save();ctx.lineCap=ctx.lineJoin='round';
     ctx.beginPath();
-    for(const p of line.slice(n-1))p.entry?ctx.moveTo(p.x,p.y):ctx.lineTo(p.x,p.y);
+    for(const p of line.slice(n-1))ctx.lineTo(p.x,p.y);
     ctx.strokeStyle='#fff9e4cf';ctx.lineWidth=8;ctx.stroke();
     ctx.strokeStyle=ink;ctx.lineWidth=4;ctx.stroke();
     if(!route.ok){
@@ -1030,36 +1069,38 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   function group(m,q,t,now){
     const moving=q?.move===m,route=moving?q.route:R.plan(game,shown,m);
     const cells=geo[m].cells,n=cells.length,lead=R.vector[route.dir];
-    const d=!moving?0:route.ok?walkDistance(q,t):Math.sin(Math.PI*t)*(q.exitSteps-.78);
+    const elapsed=moving&&route.ok?t*q.events[0].end:0;
     if(!moving){
       scene.ribbon(cells,dx,cells.map((_,i)=>dye(m,i)),pv?.move===m);
       const effect=effects.get(m);
       const spin=effect?.spin&&!reduced?1-smooth(clamp((now-effect.time)/265)):0;
       scene.arrow(cells[0],route.dir-spin,arrowScale(),dx,game.pieces[m].turn);
     }
+    const arrived=moving&&route.ok?arrivalAt(q,q.events[0],elapsed):0;
     const positions=cells.map((a,i)=>{
-      const u=n-1-i+d;
-      let p=moving?along(q.track,u):a;
-      if(moving&&route.ok){
-        const left=u-(q.track.length-1);
-        if(left>=0){
-          const e=q.events[0],bus=i<e.count;
-          if(t===1||bus&&left>=1)return null;
-          const to=destination(e,i),phase=clamp(left/(bus?1:1+extraSteps(e)));
-          // Compact bench models are used only after the walk is complete.
-          if(phase===1)return {...to,seated:true,lift:.16*slotW/to.size};
-          p=bus?mixPoint(p,to,phase):platformStep(p,to,phase);
-          return {...p,size:s,boarding:bus,lift:bus?phase*.62:clamp((phase-.8)*5)*.16*slotW/s};
-        }
+      if(!moving)return {...a,size:s};
+      if(!route.ok){
+        const d=Math.sin(Math.PI*t)*(q.exitSteps-.78);
+        return {...along(q.track,n-1-i+d),size:s};
       }
-      return {...p,size:s};
+      const left=arrived-i;
+      if(left<0)return approach(q,i,elapsed);
+      const e=q.events[0],bus=i<e.count;
+      if(t===1||bus&&left>=1)return null;
+      const to=destination(e,i),phase=clamp(left/(bus?1:1+extraSteps(e)));
+      if(phase===1)return {...to,seated:true,lift:.16*slotW/to.size};
+      const door=q.track.at(-1);
+      const p=bus?mixPoint(door,to,phase):platformStep(door,to,phase);
+      return {...p,size:s,boarding:bus,lift:bus?phase*.62:clamp((phase-.8)*5)*.16*slotW/s};
     });
     for(const [i,p] of positions.entries()){
       if(!p)continue;
       const c=dye(m,i),prev=positions[i-1],next=positions[i+1],k=p.size;
       const dir=i===0&&lead[0]?lead[0]:(next||prev)?.x>p.x?-1:1;
       if(p.seated)scene.layer(0);
-      if(next&&!p.boarding&&!!p.seated===!!next.seated&&Math.hypot(next.x-p.x,next.y-p.y)<1.55*Math.max(k,next.size))
+      // Let go when running at different speeds around a corner.
+      const reach=moving&&!p.seated?1.18:1.55;
+      if(next&&!p.boarding&&!!p.seated===!!next.seated&&Math.hypot(next.x-p.x,next.y-p.y)<reach*Math.min(k,next.size))
         scene.link(p,next,Math.min(k,next.size),c,dir,dye(m,i+1));
       if(!prev||!next)scene.freeHand(p,dir,k,c);
       scene.person(p.x,p.y,k,c,moving&&!reduced&&!p.seated?now*.025-i*.8:0,i===0?lead[0]*.87:0,p.lift||0,i===0);
@@ -1149,17 +1190,6 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     return {x:busX()-busW*(.29-.25*slope()),y:busY+busW*(.095+.29*slope())};
   }
   const split=e=>e.count>0 && e.left>0;
-  // Give the last pair an extra stride to release their hands.
-  function walkDistance(q,t){
-    const e=q.events[0];
-    const elapsed=t*e.end;
-    if(elapsed<q.walkMs)return q.exitSteps*elapsed/q.walkMs;
-    const fraction=(elapsed-q.walkMs)/(e.end-q.walkMs);
-    const d=q.exitSteps+fraction*(q.walkUnits-q.exitSteps+Number(split(e)));
-    if(!split(e))return d;
-    const cut=q.exitSteps+Math.max(0,e.count-1);
-    return d-clamp((d-cut)/2);
-  }
   function destination(e,i=0){
     return i<e.count?seat():benchSeat(e.slot,i-e.count,e.left);
   }
@@ -1187,9 +1217,11 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       scene.bus(p.x,p.y,p.w,bus[0],i?bus.length:free,i===0&&!roll);
     }
   }
-  function arrivalAt(q,e,elapsed,t){
-    return e===q.events[0]?walkDistance(q,t)-(q.exitSteps):
-      (elapsed-e.start)/(e.end-e.start)*e.count;
+  function arrivalAt(q,e,elapsed){
+    if(e!==q.events[0])return (elapsed-e.start)/(e.end-e.start)*e.count;
+    const d=(elapsed-q.walkMs)/strideMs;
+    // Give the last pair an extra stride to release their hands.
+    return split(e)?d-clamp((d-e.count+1)/2):d;
   }
   function traffic(q,f,t){
     let id=shown.bus,free=shown.free,pool=shown.pool,roll=0,leaving=null;
@@ -1203,7 +1235,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
           break;
         }
         const done=elapsed>=e.end;
-        const arrival=arrivalAt(q,e,elapsed,t);
+        const arrival=arrivalAt(q,e,elapsed);
         if(arrival<0) break;
         const boarded=done?e.count:Math.min(e.count,Math.floor(arrival));
         if(i>0 && !done) {
@@ -1258,7 +1290,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     ctx.fill(hand);ctx.stroke(hand);ctx.restore();
   }
   function redraw(){
-    const now=performance.now(),q=queue[0],f=q?Math.max(0,q.elapsed/q.duration):0;
+    const now=performance.now(),q=queue[0],f=q?progressOf(q):0;
     const t=q?.route.ok?clamp(f*q.timeline/q.events[0].end):f;
     ctx.clearRect(0,0,W,H);
     // The hint pulses on the UI canvas. Reuse the last WebGL frame at rest.
@@ -1303,18 +1335,18 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   }
   function soundFrame(q,now){
     if(q.elapsed<0) return;
-    const f=clamp(q.elapsed/q.duration);
+    const f=progressOf(q);
     if(!q.route.ok){
       if(q.route.path.length>1 && (f<.4||f>.6&&f<1)) footstep(q,now);
       if(f>=.4 && !q.bumped){q.bumped=true;Sfx.play('bump');}
       return;
     }
 
-    const elapsed=f*q.timeline,t=clamp(elapsed/q.events[0].end);
-    if(t<1 && walkDistance(q,t)<q.exitSteps) footstep(q,now);
+    const elapsed=f*q.timeline;
+    if(elapsed<q.walkMs) footstep(q,now);
     for(const e of q.events){
       if(elapsed<e.start) break;
-      const arrived=arrivalAt(q,e,elapsed,t);
+      const arrived=arrivalAt(q,e,elapsed);
       const boarded=elapsed>=e.end?e.count:Math.min(e.count,Math.floor(arrived));
       e.pops??=0;
       while(e.pops<boarded) Sfx.play('pop',{combo:e.seat+e.pops++});
