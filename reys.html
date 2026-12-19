@@ -737,7 +737,30 @@ function toyScene(canvas){
     }
     o(badge(String(free)),white,0,.432,0,.20,.224,1,-Math.PI/2);
   }
-  function person(x,y,s,c,phase,turn=0,altitude=0,leader=false,squash=0,lean=0,wave=0){
+  // Owner 2026-12-19 (v35): «сделай с купол стрелка». The leader wears a
+  // team-colour dome whose prow points along the move; the arrow decal sits on it.
+  function prow(){
+    const shape=new T.Shape();
+    shape.moveTo(0,.369);
+    shape.lineTo(-.342,.068);
+    shape.lineTo(-.276,-.237);
+    shape.lineTo(.276,-.237);
+    shape.lineTo(.342,.068);
+    shape.closePath();
+    return batch(new T.ExtrudeGeometry(shape,{depth:.086,bevelSize:.057,
+      bevelThickness:.053,bevelSegments:4}),lit,32);
+  }
+  const wedge=prow();
+  function dress(head,o,lift,color,heading){
+    head(balls,color,0,.093,.074,.376,.307,.307);
+    o(wedge,color,0,lift+1.054,.347,.944,.944,1,-angle,0,-heading*Math.PI/2);
+  }
+  const sign=stamp('helmet',c=>{
+    const shape=new Path2D('M0 -50L51 -1H26V46H-26V-1H-51Z');
+    c.lineWidth=18;c.strokeStyle='#18364a';c.fillStyle=white;
+    c.stroke(shape);c.fill(shape);
+  },true);
+  function person(x,y,s,c,phase,turn=0,altitude=0,leader=false,squash=0,lean=0,wave=0,heading=0){
     const base=model(x,y,s),color=paint[c],step=Math.sin(phase);
     const sx=1+.1*squash,sy=1-.23*squash;
     const o=squash||lean?(mesh,col,a,b,z,w,h,d,...angles)=>
@@ -758,7 +781,7 @@ function toyScene(canvas){
     o(balls,color,0,lift+.309,.365,.221,.246,.192);
     o(dots,cream,0,lift+.323,.527,.127,.065,.061);
     // Faces tilt up to the camera. Cap, visor and ears share the head pivot.
-    const pitch=.68,yaw=turn*.18;
+    const pitch=.68,yaw=leader&&c!=='N'?0:turn*.18;
     function head(b,col,x,y,z,w,h,d){
       const front=z*Math.cos(pitch)-y*Math.sin(pitch);
       o(b,col,x*Math.cos(yaw)+front*Math.sin(yaw),lift+.673+y*Math.cos(pitch)+z*Math.sin(pitch),
@@ -766,6 +789,10 @@ function toyScene(canvas){
     }
     head(balls,color,0,.049,-.048,.378,.357,.353);
     head(skin,white,0,-.03,.077,.303,.279,.274);
+    if(leader&&c!=='N'){
+      dress(head,o,lift,color,heading);
+      return;
+    }
     head(balls,color,0,.155,.084,.355,.192,.281);
     if(c==='N')return;
     if(c==='R'){
@@ -864,11 +891,12 @@ function toyScene(canvas){
   function arrow(a,dir,scale,s,turn,hooded){
     // Badge on the cap, between the two outer ears or frog eyes.
     const angle=dir*Math.PI/2;
-    const o=model(a.x-(hooded?s*.137:0),a.y-s*.342,scale*(hooded?8:9.6));
+    const o=model(a.x-(hooded?s*.137:0),a.y-s*(hooded?.342:.306),scale*(hooded?8:11.2));
     // Depth-free cap decals render last, even when a runner passes.
     const previous=layer;
     layer=2;
-    o(arrowMap,white,0,.045,0,1,1.19,1,-Math.PI/2,-angle);
+    if(hooded)o(arrowMap,white,0,.045,0,1,1.19,1,-Math.PI/2,-angle);
+    else o(sign,white,0,.045,0,1,1,1,-Math.asin(sin),0,-angle);
     layer=previous;
     if(turn){
       const t=model(a.x+s*.32,a.y+s*.18,s);
@@ -1286,6 +1314,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     });
     if(!moving){
       const p=positions[0],spin=effect?.spin&&!reduced?1-smooth(clamp((now-effect.time)/265)):0;
+      p.heading=route.dir-spin;
       scene.arrow({...p,y:p.y+p.press*s*.11},route.dir-spin,arrowScale(),dx,game.pieces[m].turn,hooded(m)||reveal<.42);
     }
     if(e?.left && t<1){
@@ -1304,7 +1333,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       if(!prev||!next)scene.freeHand(p,dir,k,c);
       const press=Math.max(squash,p.press||0);
       scene.person(p.x,p.y,k,c,moving&&!reduced&&!p.seated?now*.025-i*.8:p.step||0,
-        i===0?lead[0]*.87:0,p.lift||0,i===0,press,p.lean);
+        i===0?lead[0]*.87:0,p.lift||0,i===0,press,p.lean,0,p.heading??route.dir);
       if(c==='N'){
         scene.hood(p,i===0,0,press);
         if(moving&&!i)scene.arrow(p,route.dir,arrowScale(),dx,false,true);
@@ -1851,7 +1880,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     ended: () => endedAt ? status(st)==='win' ? 'win' : 'dead_end' : null,
     preview: () => pv,
     renderer: () => "three", stats: scene.stats,
-    layout: () => ({W,H,cols:game.w,rows:game.h,cell:dx,arrow:18*arrowScale(),person:s,margin,top,bottom,
+    layout: () => ({W,H,cols:game.w,rows:game.h,cell:dx,arrow:21*arrowScale(),person:s,margin,top,bottom,
       boardY,roadY,roadH,benchH,slotW,
       benches:Array.from({length:benches()},(_,i)=>tray(i)),gates:game.gates||null}),
     road: () => ({top,roadY,roadH,benches:trayY,active:atStop,progress,rollMs,
