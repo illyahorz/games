@@ -38,7 +38,9 @@
   #restart svg { width: 22px; height: 22px; }
   #restart:focus-visible, .sfx:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
   #restart:active, .sfx:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--navy); }
-  #level {margin-right:auto}
+  #level {margin:0 auto 0 26%;font-size:13px;gap:4px}
+  #level b {font-size:19px}
+  @media(max-width:380px){#bar{right:6px} #level{font-size:12px}}
   .sfx {position:relative}
   .sfx svg {width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
   #undo span {position:absolute;right:0;bottom:0;background:#ffdc75;color:#173849;
@@ -389,23 +391,23 @@ function toyScene(canvas){
   const T=THREE,renderer=new T.WebGLRenderer({canvas,antialias:true});
   renderer.outputEncoding=T.sRGBEncoding;
   renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
-  const scene=new T.Scene(),camera=new T.PerspectiveCamera(20,1,10,12000);
+  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,10,12000);
   const sun=new T.DirectionalLight(0xfff3dc,.97);
   sun.position.set(-5,9,3);
   scene.add(new T.HemisphereLight(0xfffefa,0xffd1a8,.69),sun);
   const angle=56*Math.PI/180,sin=Math.sin(angle),cos=Math.cos(angle);
-  let W,H,D,layout;
+  let W,H,layout;
   function resize(w,h){
-    W=w;H=h;D=h*.5/Math.tan(Math.PI/18);
-    camera.aspect=w/h;camera.position.set(0,D*sin,D*cos);
+    W=w;H=h;
+    Object.assign(camera,{left:-w/2,right:w/2,top:h/2,bottom:-h/2});
+    camera.position.set(0,2000*sin,2000*cos);
     camera.lookAt(0,0,0);camera.updateProjectionMatrix();
     renderer.setSize(w,h,false);
   }
   // Inverse projection onto y=0. The plaza and the hit tests share
   // screen anchors, but every toy is rigid in world coordinates.
   function floor(x,y){
-    const k=D/(D+(y-H/2)*cos/sin);
-    return {x:(x-W/2)*k,z:(y-H/2)*k/sin,k};
+    return {x:x-W/2,z:(y-H/2)/sin};
   }
   function texture(w,h,draw) {
     const c=document.createElement('canvas');c.width=w;c.height=h;
@@ -484,7 +486,7 @@ function toyScene(canvas){
   }
   const white='#ffffff',cream='#fff7dc',shoe='#20364b',peach='#ffb880';
   function model(x,y,size){
-    const p=floor(x,y),u=size*p.k;
+    const p=floor(x,y),u=size;
     return (mesh,col,a,b,c,w,h,d,...angles)=>
       put(mesh,col,p.x+a*u,b*u,p.z+c*u,w*u,h*u,d*u,...angles);
   }
@@ -515,7 +517,7 @@ function toyScene(canvas){
   scene.add(groundPlane);
   function ground(l){
     layout=l;
-    const {boardY,top,bottom,dx,roadY,roadH,busY,busW,slotW,trayY,slots,tray}=l;
+    const {boardY,top,bottom,dx,busY,busW,slotW,trayY,slots,tray}=l;
     const near=floor(W,H+8),far=floor(W,-8),width=2*far.x+8,height=near.z-far.z;
     groundPlane.position.z=(near.z+far.z)/2;
     groundPlane.scale.set(width/2,height/2,1);
@@ -530,26 +532,33 @@ function toyScene(canvas){
       function band(y,end,color){
         c.fillStyle=color;c.fillRect(-width/2,floor(0,y).z,width,floor(0,end).z-floor(0,y).z);
       }
-      const start=roadY+roadH*.24;
-      band(start-5,boardY+6,'#719456');band(start-4,boardY+4,'#fff2cb');
-      band(start,boardY,'#778896');band(start,roadY+roadH,'#647787');
-      c.setLineDash([10,7]);c.strokeStyle='#ffffffa0';c.lineWidth=2;
-      for(let i=0;i<5;i++){
-        const p=floor(W*.043,trayY+slotW*(i-2)*.133);
-        c.fillStyle='#fff9dfaa';c.fillRect(p.x-10,p.z-2,20,4);
+      const {roadPosition}=l;
+      band(trayY-slotW*.54-5,boardY+5,'#73985a');
+      band(trayY-slotW*.54-3,boardY+3,'#fff2cb');
+      band(trayY-slotW*.54,boardY,'#91a3ac');
+      c.save();c.translate(-W/2,-H/2/sin);c.scale(1,1/sin);
+      // The same centreline drives the convoy and paints the curved kerb.
+      c.beginPath();c.moveTo(-W*.12,-W*.23);
+      for(let i=90;i>=0;i--){
+        const p=roadPosition(i/30);c.lineTo(p.x,p.y);
       }
-      const curb=floor(W,roadY+roadH);
-      c.beginPath();c.moveTo(-width/2,curb.z);c.lineTo(width/2,curb.z);c.stroke();
+      c.quadraticCurveTo(W*.11,busY+6,-W*.18,busY+6);
+      c.lineJoin='round';
+      for(const [w,color] of [[busW+22,'#668d57'],[busW+18,'#fff3ce'],[busW+11,'#657989']]){
+        c.lineWidth=w;c.strokeStyle=color;c.stroke();
+      }
+      c.lineWidth=2;c.strokeStyle='#ffffdfab';c.setLineDash([8,8]);c.stroke();
+      c.restore();
       function bay(x,y,w,h,ink,fill){
         const p=floor(x,y);
-        c.save();c.translate(p.x,p.z);c.scale(p.k,p.k/sin);
+        c.save();c.translate(p.x,p.z);c.scale(1,1/sin);
         c.beginPath();c.roundRect(-w/2,-h/2,w,h,9);c.fillStyle=fill;c.fill();
         c.strokeStyle=ink;c.lineWidth=2.4;c.setLineDash([7,4]);c.stroke();c.restore();
       }
-      bay(W*.155,busY,busW*1.10,busW*.49,'#ffdf61','#524d384a');
+      bay(roadPosition(0).x,busY-5,busW*1.10,busW*.58,'#ffdf61','#524d384a');
       for(let i=0;i<=slots;i++){
         const {x,y}=tray(i);
-        bay(x,y,slotW*.88,slotW*.69,white,i===slots?'#29645b66':'#2a415733');
+        bay(x,y,slotW*.89,slotW*.67,white,i===slots?'#29645b66':'#2a415733');
       }
       c.setLineDash([3,7]);c.lineWidth=2;c.strokeStyle='#ffffd597';
       c.beginPath();c.moveTo(0,floor(0,top-7).z);c.lineTo(0,floor(0,bottom+7).z);c.stroke();
@@ -557,9 +566,9 @@ function toyScene(canvas){
     mat.needsUpdate=true;
   }
   function station(){
-    const {roadY,roadH,boardY,top,bottom,slotW,slots,tray}=layout;
+    const {roadH,slotW,slots,tray}=layout;
     // Striped shelter with scalloped valance and clock over the boarding lane.
-    const y=roadY+roadH*.303,w=Math.min(W*.39,roadH*1.09),o=model(W*.214,y,w);
+    const y=layout.trayY-slotW*.58-5,w=Math.min(W*.36,roadH*.92),o=model(W*.545,y,w);
     shade(o,.73,.2);
     for(const i of [-1,1]){
       o(boxes,shoe,i*.41,.127,0,.018,.13,.021);
@@ -573,13 +582,13 @@ function toyScene(canvas){
     o(balls,shoe,0,.266,.101,.091,.093,.044,-.65);
     o(balls,cream,0,.283,.129,.075,.076,.035,-.65);
     for(const a of [0,2.12])o(boxes,shoe,Math.sin(a)*.018,.31+Math.cos(a)*.014,.15-Math.cos(a)*.014,.007,.027,.007,-.78,0,-a);
-    for(let i=0;i<9;i++){
-      const a=model(W*(.47+.07*i),y-7,24);
+    for(let i=0;i<4;i++){
+      const a=model(W*(.765+.065*i),y-7,W*.057);
       shade(a,.82,.53);
       a(balls,i%2?'#329d54':'#50b94e',0,.37,0,.59,.53,.5);
       a(balls,'#9fda43',-.15,.63,.04,.31,.31,.3);
     }
-    for(const x of [W*.042,W*.43,W*.953]){
+    for(const x of [W*.335,W*.75,W*.96]){
       const a=model(x,y+4,Math.min(34,roadH*.27));
       shade(a,.34,.28);
       a(boxes,shoe,0,.49,0,.054,.49,.054);
@@ -588,9 +597,9 @@ function toyScene(canvas){
       a(balls,'#1f6570',0,1.18,0,.239,.093,.239);
       a(dots,'#ffdd68',0,1.28,0,.076,.07,.076);
     }
-    for(const x of [W*.05,W*.95]){
-      for(const cy of [boardY+13,H-4]){
-        const a=model(x,cy,Math.min(32,17+Math.max(0,top-boardY-15)*.36));
+    for(const x of [W*.035,W*.965]){
+      for(const cy of [y-30,H-4]){
+        const a=model(cy===H-4?x:x<W/2?W*.82:W*.9,cy,cy===H-4?17:20);
         shade(a,1,.68);
         a(boxes,'#ce6d41',0,.18,0,.63,.19,.38);
         a(boxes,'#ffba75',0,.34,0,.68,.075,.41);
@@ -677,7 +686,7 @@ function toyScene(canvas){
     }
   }
   function stick(a,b,s,color){
-    const p=floor(a.x,a.y),q=floor(b.x,b.y),k=s*p.k;
+    const p=floor(a.x,a.y),q=floor(b.x,b.y),k=s;
     put(balls,color,(p.x+q.x)/2,k*.336,(p.z+q.z)/2,
       Math.hypot(q.x-p.x,q.z-p.z)*.59+.033*k,.089*k,.089*k,0,-Math.atan2(q.z-p.z,q.x-p.x));
   }
@@ -700,7 +709,7 @@ function toyScene(canvas){
   function ribbon(cells,s,colors,active){
     for(let i=0;i<cells.length;i++){
       const ink=active?'#ffef7a':ribbonInk[colors[i]];
-      const p=floor(cells[i].x,cells[i].y),r=s*p.k;
+      const p=floor(cells[i].x,cells[i].y),r=s;
       put(balls,ink,p.x,.006*r,p.z+.119*r,.456*r,.037*r,.52*r);
       if(!i)continue;
       const q=floor(cells[i-1].x,cells[i-1].y);
@@ -709,16 +718,38 @@ function toyScene(canvas){
         h?Math.abs(p.x-q.x)*.54:.455*r,.034*r,h?.52*r:Math.abs(p.z-q.z)*.54);
     }
   }
-  const arrowMap=stamp('arrow',c=>{
-    const shape=new Path2D('M0 -50L51 -1H26V46H-26V-1H-51Z');
-    c.lineWidth=18;c.strokeStyle='#18364a';c.stroke(shape);
-    c.fillStyle=white;c.fill(shape);
-  },true);
-  function arrow(a,dir,scale,s,open,turn){
-    const angle=dir*Math.PI/2,x=Math.sin(angle),y=-Math.cos(angle),gap=s*(open?.46:.394);
-    // Floor decals stay legible when an adjacent cap overlaps the tile edge.
-    const o=model(a.x+x*gap,a.y+y*gap,scale*13.5);
-    o(arrowMap,white,0,.045,0,1,1.19,1,-Math.PI/2,-angle);
+  const deep={G:'#007254',B:'#104199',R:'#b51925',Y:'#be6400',N:'#324860'};
+  const podium=batch(new T.CylinderGeometry(1,1,1,24),lit,72);
+  const outline=new T.Shape();
+  outline.moveTo(0,.46);
+  for(const [x,y] of [[.5,.01],[.21,.01],[.21,-.42],[-.21,-.42],[-.21,.01],[-.5,.01]])outline.lineTo(x,y);
+  outline.closePath();
+  const pointer=batch(new T.ExtrudeGeometry(outline,{depth:.08,bevelThickness:.025,bevelSize:.025,bevelSegments:2}),lit,72);
+  const glow=batch(plane,new T.MeshBasicMaterial({
+    map:texture(64,64,c=>{
+      const gradient=c.createRadialGradient(32,32,0,32,32,32);
+      gradient.addColorStop(0,'#fffedc');gradient.addColorStop(1,'#fffedc00');
+      c.fillStyle=gradient;c.fillRect(0,0,64,64);
+    }),transparent:true,depthWrite:false}),24);
+  function captain(a,c,s){
+    const o=model(a.x,a.y,s);
+    o(podium,deep[c],0,.065,.095,.365,.09,.39);
+    o(podium,white,0,.112,.095,.333,.025,.36);
+    o(podium,deep[c],0,.131,.095,.30,.02,.33);
+    // A gold, three-point crown above the cap.
+    o(boxes,'#ff9820',0,.795,.065,.16,.052,.052,-.7);
+    for(let i=-1;i<=1;i++){
+      o(boxes,'#ffcc22',i*.13,.853,.044,.046,.088,.038,-.7,0,-i*.31);
+      o(dots,'#fff5a8',i*.15,.911,-.006,.043,.042,.043);
+    }
+  }
+  function arrow(a,p,dir,scale,s,c,turn){
+    const angle=dir*Math.PI/2,x=Math.sin(angle),y=-Math.cos(angle);
+    const o=model(p.x,p.y+s*.075,scale);
+    o(glow,white,0,.11,0,.88,1,1,-Math.PI/2);
+    o(pointer,deep[c],0,.115,0,1,.94,1,-Math.PI/2,-angle);
+    o(pointer,white,0,.18,0,.97,.92,1,-Math.PI/2,-angle);
+    o(pointer,paint[c],0,.245,0,.73,.68,1,-Math.PI/2,-angle);
     if(turn){
       const t=model(a.x-y*s*.32,a.y+x*s*.32,s);
       t(balls,shoe,0,.97,.62,.219,.095,.219);
@@ -738,7 +769,7 @@ function toyScene(canvas){
     if(!open)for(let i=-1;i<3;i++)a(boxes,'#839aab',0,.155,i*.13,.37,.04,.041);
   }
   return {
-    resize,ground,station,person,link,freeHand,arrow,ribbon,bus,bench,tunnel,
+    resize,ground,station,person,link,freeHand,captain,arrow,ribbon,bus,bench,tunnel,
 
     start(){for(const m of batches)m.count=0;},
     end(){
@@ -811,13 +842,13 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
   const clamp=x=>Math.max(0,Math.min(1,x));
   let atStop,progress,roadY,roadH,benchH,boardY,unit,touch;
   const benches=()=>game.slots;
-  const rollMs=405;
+  const rollMs=535;
   let game,st,li,W,H,margin,dx,u,top,bottom,s,busY,busW,trayY,slotW,geo,pv;
 
   let queue=[],wins=0,endedAt=0,flash=null,lastTime=0,shown,lastDraw=0,still=null;
   const point=v=>({x:margin+(((v%game.w)+game.w)%game.w+.5)*dx,y:top+(Math.floor(v/game.w)+.5)*u});
-  const busX=()=>W*.155;
-  const tray=i=>({x:W*.537+(i-benches()/2)*slotW+shake,y:trayY});
+  const busX=()=>W*.15;
+  const tray=i=>({x:W*.31+(i+.5)*slotW+shake,y:trayY});
   function load(index) {
     li=(index+LEVELS.length)%LEVELS.length;
     document.getElementById('number').textContent=li+1;
@@ -836,7 +867,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
     canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
     ctx.setTransform(dpr,0,0,dpr,0,0);
     scene.resize(W,H);
-    roadY=52;
+    roadY=31;
     dx=u=(W-26)/game.w;
     margin=(W-game.w*dx)/2;
     touch=Math.max(44,dx);
@@ -845,25 +876,24 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
     boardY=Math.min(H*.39,slack-30);
     bottom=H-16-Math.max(0,slack-boardY-36)*.44;
     top=bottom-game.h*dx;
-    s=dx*.98;
-    benchH=Math.min(W*.245,(boardY-roadY)*.41);
-    roadH=boardY-roadY-benchH;
-    busW=Math.min(.259*W,roadH*1.04);
-    busY=roadY+roadH*.795;
-    trayY=boardY-benchH*.43;
-    slotW=Math.min(W*.905/(benches()+1),benchH*1.12);
+    s=dx*.66;
+    slotW=Math.min(W*.675/(benches()+1),W*.19);
+    benchH=slotW*.67;
+    roadH=boardY-roadY-46;
+    busW=Math.min(W*.245,roadH*.66);
+    busY=roadY+roadH;
+    trayY=busY-5;
     rescue.style.top=busY+'px';
     geometry();
     for(const q of queue){
       q.track=track(q.move,q.route);
       q.exitSteps=q.track.length-geo[q.move].cells.length;
-      q.walkUnits=q.track.length+Number(!!q.events[0]?.left);
     }
-    scene.ground({boardY,top,bottom,dx,roadY,roadH,busY,busW,slotW,trayY,slots:benches(),tray});
+    scene.ground({boardY,top,bottom,dx,roadH,busY,busW,slotW,trayY,slots:benches(),tray,roadPosition});
   }
 
   function geometry(){
-    geo={};
+    marked=null;geo={};
     for(const m of game.moves){
       const cells=game.pieces[m].cells.map(point);
       geo[m]={cells};
@@ -889,22 +919,18 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
       line.push(point(r.impact.cell));
       return line;
     }
-    const end=line.at(-1),left=margin-3,right=W-margin+3;
+    const end=line.at(-1),left=margin,right=W-margin;
     const side=r.dir===1?right:r.dir===3?left:end.x<W/2?left:right;
     function rim(x,y){
       const a=line.at(-1),b={x,y};
-      const count=Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/(dx*.58));
+      const count=Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/(dx*.67));
       for(let i=1;i<=count;i++)line.push(mixPoint(a,b,i/count));
     }
-    if(r.dir===2){rim(end.x,bottom+6);rim(side,bottom+6);}
+    if(r.dir===2){rim(end.x,bottom+3);rim(side,bottom+3);}
     if(r.dir%2)rim(side,end.y);
-    rim(r.dir===0?end.x:side,top-9);
-    // Approach the bus on the left of the benches. Keep this leg
-    // independent of bench shake, so the path stays put during a warning.
-    const aisle=busX()-busW*.29;
-    rim(aisle,top-9);
-    rim(aisle,busY+busW*.43);
-    rim(busX()-busW*.29,busY+busW*.34);
+    rim(r.dir===0?end.x:side,boardY+13);
+    rim(seat().x,boardY+13);
+    rim(seat().x,boardY-10);
     return line;
   }
   function along(line,d){
@@ -917,14 +943,16 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
     let timeline=0;
     for(const [i,e] of events.entries()){
       e.start=timeline;
-      e.end=e.start+(i===0?walkMs+(e.n+Number(!!e.left)+Number(split(e)))*108:140+e.count*78);
+      e.walk=300+Math.abs(tray(e.slot).x-seat().x)*1.45;
+      e.end=e.start+(i===0?walkMs+e.n*strideMs+(e.left?e.walk-strideMs:0)
+        :e.walk+e.count*strideMs);
       timeline=e.leave=e.end+(e.closed?rollMs:0);
     }
     const doorAt=timeline;
     if(arrival)timeline+=285;
     const duration=route.ok?Math.min(endedAt?830:2250,timeline):Math.min(720,365+steps*34);
     queue.push({...run,walkMs,doorAt,timeline,track:line,exitSteps:line.length-size,
-      walkUnits:steps+1+Number(!!events[0]?.left),duration:reduced?duration*.54:duration,elapsed:0});
+      duration:reduced?duration*.54:duration,elapsed:0});
   }
   function refreshPreview(){
     const move=Array.from(holds.values()).at(-1)?.move,prev=pv;
@@ -956,11 +984,51 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
       const e=events[0];
       if(e.left){const a=tray(e.slot);ring(a.x,a.y,slotW*.42,paint[dye(move,e.count)]);}
       if(e.count){
-        const a=destination(e);
+        const a=seat();
         for(let j=0;j<e.count;j++)disc(a.x+(j-(e.count-1)/2)*9,a.y+10,3.7,'#fffad1');
       }
     }
     ctx.restore();
+  }
+  // Find clear floor in front of each leader once per board position.
+  // Two leaders can point at the same gap, or at the next child's cap.
+  let marked=null;
+  function placeArrows(){
+    if(marked===shown)return;
+    marked=shown;
+    const occupied=[],visible=R.visible(game,shown);
+    if(game.gate){
+      const p=point(game.gate.cell);
+      occupied.push({x:p.x,y:p.y-.09*dx,r:.59});
+    }
+    for(const m of visible){
+      const [x,y]=R.vector[R.direction(game,shown,m)];
+      const [a,...tail]=geo[m].cells;
+      const head=geo[m].head={x:a.x-x*dx*.085,y:a.y-y*dx*.085};
+      occupied.push({x:head.x,y:head.y-.46*dx,r:.155});
+      for(const p of [head,...tail]){
+        const leader=p===head;
+        occupied.push({x:p.x,y:p.y-(leader?.24:.16)*dx,r:leader?.28:.25},
+                      {x:p.x,y:p.y+.12*dx,r:.18});
+      }
+    }
+    for(const m of visible){
+      const [x,y]=R.vector[R.direction(game,shown,m)],a=geo[m].cells[0];
+      let best=Infinity;
+      for(const side of [0,.18,-.18,.32,-.32,.42,-.42,.55,-.55,.63,-.63]){
+        for(const d of [.52,.6,.66,.46,.73]){
+          const p={x:a.x+(x*d-y*side)*dx,y:a.y+(y*d+x*side-.045)*dx};
+          if(p.x<dx*.24||p.x>W-dx*.24||p.y>H-dx*.24)continue;
+          let score=side*side+2*(d-.54)**2;
+          for(const o of occupied){
+            const overlap=o.r+.235-Math.hypot(p.x-o.x,p.y-o.y)/dx;
+            if(overlap>0)score+=150*overlap*overlap;
+          }
+          if(score<best){best=score;geo[m].marker=p;}
+        }
+      }
+      occupied.push({...geo[m].marker,r:.255});
+    }
   }
   function group(m,q,t,now){
     const moving=q?.move===m,route=moving?q.route:R.plan(game,shown,m);
@@ -970,25 +1038,25 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
       scene.ribbon(cells,dx,cells.map((_,i)=>dye(m,i)),pv?.move===m);
       const effect=effects.get(m);
       const spin=effect?.spin&&!reduced?1-smooth(clamp((now-effect.time)/265)):0;
-      scene.arrow(cells[0],route.dir-spin,arrowScale(),dx,route.ok,game.pieces[m].turn);
+      scene.arrow(cells[0],geo[m].marker,route.dir-spin,arrowScale(),dx,dye(m),game.pieces[m].turn);
     }
     const positions=cells.map((a,i)=>{
       const u=n-1-i+d;
       let p=moving?along(q.track,u):a;
-      let size=s;
+      let size=i===0?s*1.08:s;
+      if(!moving&&i===0){
+        p=geo[m].head;
+        scene.captain(p,dye(m),dx);
+        return {...p,size,lift:.16};
+      }
 
       if(moving&&route.ok){
         const left=u-(q.track.length-1);
-        const outside=clamp(u-(n+route.path.length-2));
-        const street=clamp((top-10-p.y)/Math.max(35,top-trayY));
-        size=s+(16-s)*outside+street*13;
         if(left>=0){
           const e=q.events[0];
-          if(left>=1&&i<e.count||t===1)return null;
-          const to=destination(e,i),phase=clamp(left/(i<e.count?1:2)),hop=Math.sin(Math.PI*phase);
-          p=mixPoint(p,to,phase);
-          size+=( (to.size||busW*.19)-size)*phase+hop*10;
-          return {...p,size,small:i<e.count,seat:phase===1,lift:hop*.84+phase*(i<e.count?.52:.16*slotW/size)};
+          if(t===1)return null;
+          if(i<e.count)return left>=1?null:enterBus(p,left,size);
+          return benchWalk(benchSeat(e.slot,i-e.count,e.left),clamp(left*strideMs/e.walk),size);
         }
       }
       return {...p,size};
@@ -997,7 +1065,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
       if(!p)continue;
       const c=dye(m,i),prev=positions[i-1],next=positions[i+1],k=p.size;
       const dir=i===0&&lead[0]?lead[0]:(next||prev)?.x>p.x?-1:1;
-      if(next&&!p.small&&Math.hypot(next.x-p.x,next.y-p.y)<1.55*Math.max(k,next.size))
+      if(next&&!p.boarding&&Math.hypot(next.x-p.x,next.y-p.y)<1.85*Math.max(k,next.size))
         scene.link(p,next,Math.min(k,next.size),c,dir,dye(m,i+1));
       if(!prev||!next)scene.freeHand(p,dir,k,c);
       scene.person(p.x,p.y,k,c,moving&&!reduced&&!p.seat?now*.025-i*.8:0,i===0?lead[0]*.87:0,p.lift||0);
@@ -1035,7 +1103,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
     }
     ctx.restore();
   }
-  const arrowScale=()=>Math.max(.82,Math.min(1.3,dx*.018));
+  const arrowScale=()=>dx*.475;
   function leaders(q,now){
     for(const m of R.visible(game,shown)){
       if(q?.move===m)continue;
@@ -1060,7 +1128,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
     const k=slotW;
     for(let i=0;i<game.slots;i++){
       const {x,y}=tray(i);
-      scene.bench(x,y,k,warning||pool.length>=game.slots);
+      scene.bench(x,y,k*.81,warning||pool.length>=game.slots);
     }
     for(const [slot,entry] of pool.entries()) {
       const {move:m,n}=entry,{x,y}=tray(slot),line=R.colors(game.pieces[m]).slice(-n);
@@ -1086,25 +1154,32 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
     return {x:busX()-busW*.29,y:busY+busW*.095};
   }
   const split=e=>e.count>0 && e.left>0;
-  // Give the last pair an extra stride to release their hands.
+  const strideMs=104;
   function walkDistance(q,t){
-    const e=q.events[0];
-    const elapsed=t*e.end;
+    const elapsed=t*q.events[0].end;
     if(elapsed<q.walkMs)return q.exitSteps*elapsed/q.walkMs;
-    const fraction=(elapsed-q.walkMs)/(e.end-q.walkMs);
-    const d=q.exitSteps+fraction*(q.walkUnits-q.exitSteps+Number(split(e)));
-    if(!split(e))return d;
-    const cut=q.exitSteps+Math.max(0,e.count-1);
-    return d-clamp((d-cut)/2);
+    return q.exitSteps+(elapsed-q.walkMs)/strideMs;
   }
-  function destination(e,i=0){
-    return i<e.count?seat():benchSeat(e.slot,i-e.count,e.left);
+  // The lane is clear across the full width. Only the final hop enters
+  // a bay. Reversing this path brings seated groups back to the door.
+  function benchWalk(a,t,size){
+    const lane={x:a.x,y:boardY-10};
+    const stop={x:seat().x,y:lane.y};
+    if(t<=.75)return {...mixPoint(stop,lane,t/.75),size};
+    const hop=(t-.75)*4,k=size+(a.size-size)*hop;
+    return {...mixPoint(lane,a,hop),size:k,seat:hop===1,
+      lift:Math.sin(hop*Math.PI)*.69+hop*.16*slotW/k};
+  }
+  function enterBus(start,t,size){
+    return {...mixPoint(start,seat(),t),size,boarding:true,lift:.45*t+.55*Math.sin(t*Math.PI)};
   }
   const smooth=t=>t*t*(3-2*t);
   function roadPosition(index) {
-    const q=clamp(index);
-    return {x:index<0?busX()+index*W*.32:busX()+q*W*.26+Math.max(0,index-1)*W*.23,
-      y:busY-q*roadH*.115,w:busW*(1-.17*q)};
+    if(index<0)return {x:busX()+index*W*.31,y:busY+Math.sin(-index*Math.PI)*9,w:busW};
+    const q=index/3;
+    return {x:busX()+W*(.055*Math.sin(q*Math.PI)-.042*q*q),
+      y:busY-roadH*(q+.042*Math.sin(q*Math.PI)),
+      w:busW*(1-.31*clamp(index))};
   }
   function roadTraffic(id,free,roll){
     atStop=id;progress=roll;
@@ -1115,7 +1190,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
   }
   function arrivalAt(q,e,elapsed,t){
     return e===q.events[0]?walkDistance(q,t)-(q.exitSteps):
-      (elapsed-e.start)/(e.end-e.start)*e.count;
+      (elapsed-e.start-e.walk)/strideMs;
   }
   function traffic(q,f,t){
     let id=shown.bus,free=shown.free,pool=shown.pool,roll=0,leaving=null;
@@ -1130,18 +1205,24 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
         }
         const done=elapsed>=e.end;
         const arrival=arrivalAt(q,e,elapsed,t);
-        if(arrival<0) break;
-        const boarded=done?e.count:Math.min(e.count,Math.floor(arrival));
+        const boarded=Math.max(0,Math.min(e.count,Math.floor(arrival)));
         if(i>0 && !done) {
-          leaving={move:e.move,boarded};
-          const origin=benchSeat(e.from,boarded,e.n),phase=clamp(arrival-boarded);
-          const a=mixPoint(origin,destination(e,boarded),phase);
-          scene.person(a.x,a.y-8*Math.sin(Math.PI*phase),origin.size+12*Math.sin(Math.PI*phase),R.colors(p).slice(-e.n)[boarded],phase*9,0,.57+Math.sin(Math.PI*phase)*.54);
+          leaving={move:e.move,boarded:-1};
+          for(let j=0;j<e.count;j++){
+            const age=elapsed-e.start-j*strideMs;
+            if(age<0)break;
+            leaving.boarded=j;
+            if(j<boarded)continue;
+            const origin=benchSeat(e.from,j,e.n);
+            const a=age<e.walk?benchWalk(origin,1-age/e.walk,s):
+              enterBus({x:seat().x,y:boardY-10},clamp(arrival-j),s);
+            scene.person(a.x,a.y,a.size,R.colors(p).at(j-e.n),age*.025,0,a.lift||0);
+          }
         }
         if(split(e) && !done){
-          if(i===0 && arrival>=e.count-1.5 && arrival<e.count-.5){
+          if(i===0 && arrival>=e.count-1 && arrival<e.count){
             const origin=q.track.at(-1);
-            const phase=arrival-e.count+1.5;
+            const phase=arrival-e.count+1;
             ctx.save();ctx.globalAlpha=1-phase;
             ring(origin.x,origin.y,6+phase*17,'#fff59b');ctx.restore();
           }
@@ -1197,6 +1278,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
       scene.station();
       traffic(q,f,t);
 
+      placeArrows();
       for(const m of R.visible(game,shown)) group(m,q,t,now);
       tunnel(q,f);
       scene.end();
@@ -1367,7 +1449,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
     ended: () => endedAt ? status(st)==='win' ? 'win' : 'dead_end' : null,
     preview: () => pv,
     renderer: () => "three", stats: scene.stats,
-    layout: () => ({W,H,cols:game.w,rows:game.h,cell:dx,arrow:18*arrowScale(),person:s,margin,top,bottom,
+    layout: () => ({W,H,cols:game.w,rows:game.h,cell:dx,arrow:arrowScale(),person:s,margin,top,bottom,
       boardY,roadY,roadH,benchH,slotW,
       benches:Array.from({length:benches()},(_,i)=>tray(i)),gates:game.gates||null}),
     road: () => ({top,roadY,roadH,benches:trayY,active:atStop,progress,rollMs,
