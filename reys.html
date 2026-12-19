@@ -1201,6 +1201,10 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       const p=bus?mixPoint(door,to,phase):platformStep(door,to,phase);
       return {...p,size:s,boarding:bus,lift:bus?phase*.62+Math.sin(Math.PI*phase)*.38:clamp((phase-.8)*5)*.16*slotW/s};
     });
+    if(e?.left && t<1){
+      const seated=positions.filter(p=>p?.seated).length;
+      plate(e.slot,seated,dye(m,e.count));
+    }
     for(const [i,p] of positions.entries()){
       if(!p)continue;
       const c=dye(m,i),prev=positions[i-1],next=positions[i+1],k=p.size;
@@ -1309,7 +1313,28 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       y:p.y+slotW*(back?-.092:split?.185:.075),
       size:slotW*pitch*1.18};
   }
-  function drawStop(pool,leaving,slide) {
+  // Keep the plates with the cached WebGL frame. The logical pool can
+  // already be several taps ahead of the children on screen.
+  const plates=[];
+  function plate(slot,n,color){
+    if(n && slot<benches())plates.push({slot,n,color});
+  }
+  function drawPlates(){
+    ctx.save();
+    ctx.textAlign='center';
+    ctx.font='900 19px '+FONT;
+    for(const {slot,n,color} of plates){
+      const p=tray(slot),x=Math.round(p.x),y=Math.round(p.y+.41*slotW);
+      ctx.beginPath();ctx.roundRect(x-15,y-12,30,24,7);
+      ctx.fillStyle=paint[color];ctx.fill();
+      ctx.strokeStyle='#173849';ctx.lineWidth=2;ctx.stroke();
+      ctx.lineJoin='round';ctx.lineWidth=3;
+      ctx.strokeText(n,x,y+7);
+      ctx.fillStyle='#fff';ctx.fillText(n,x,y+7);
+    }
+    ctx.restore();
+  }
+  function drawStop(pool,leaving,slide,departed) {
     const k=slotW;
     for(let i=0;i<game.slots;i++){
       const {x,y}=tray(i);
@@ -1318,6 +1343,8 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     for(const [slot,entry] of pool.entries()) {
       const {move:m,n}=entry,{x,y}=tray(slot),line=R.colors(game.pieces[m]).slice(-n);
       const bay=slot>leaving?.from?slot-slide:slot;
+      const gone=slot===leaving?.from?departed:0;
+      plate(bay,n-gone,line[gone]);
       for(let j=0;j<n;j++){
           if(m===leaving?.move && j<leaving.count) continue;
           const a=benchSeat(bay,j,n),color=line[j];
@@ -1406,6 +1433,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     scene.layer(0);
   }
   function traffic(q,f){
+    let departed=0;
     let id=shown.bus,free=shown.free,pool=shown.pool,roll=0,leaving=null,slide=0,refusal=0,bounce=0;
     if(q?.route.ok) {
       const elapsed=f*q.timeline;
@@ -1418,6 +1446,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
         if(!done){
           if(e.from>=0){
             leaving=e;
+            departed=Math.min(e.count,Math.ceil((elapsed-e.start)/e.step));
             if(!e.left)slide=smooth(clamp((elapsed-e.start)/(e.end-e.start)*2-1));
             transfer(e,elapsed,boarded);
           }
@@ -1434,7 +1463,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
         }
       }
     }
-    drawStop(pool,leaving,slide);
+    drawStop(pool,leaving,slide,departed);
     roadTraffic(id,free,roll,refusal,bounce);
     return pool.length;
   }
@@ -1506,6 +1535,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     teaching=lesson(now);
 
     if(q || pv || celebration || still!==shown){
+      plates.length=0;
       scene.start();
       scene.station();
       visibleBays=traffic(q,f);
@@ -1522,6 +1552,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       still=q||pv?null:shown;
     }
     bays(visibleBays,now);
+    drawPlates();
     leaders(q,now);
     const impact=q?.route.impact;
     if(t>=.35 && t<=.65 && impact){
