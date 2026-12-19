@@ -393,18 +393,30 @@ function toyScene(canvas){
   const sun=new T.DirectionalLight(0xfff3dc,.97);
   sun.position.set(-5,9,3);
   scene.add(new T.HemisphereLight(0xfffefa,0xffd1a8,.69),sun);
+  // Same orthographic projection for the board (1) and walking children (2).
+  // Layer 0 retains the perspective street and compact seated passengers.
+  const people=new T.OrthographicCamera();
+  scene.children.forEach(light=>light.layers.enableAll());
+  renderer.autoClear=false;
+  renderer.info.autoReset=false;
+  let layer=0;
+  const layers=[null,new Map(),new Map()];
   const angle=56*Math.PI/180,sin=Math.sin(angle),cos=Math.cos(angle);
   let W,H,D,layout;
   function resize(w,h){
     W=w;H=h;D=h*.5/Math.tan(Math.PI/18);
     camera.aspect=w/h;camera.position.set(0,D*sin,D*cos);
     camera.lookAt(0,0,0);camera.updateProjectionMatrix();
+    Object.assign(people,{left:-w/2,right:w/2,top:h/2,bottom:-h/2,near:10,far:12000});
+    people.position.copy(camera.position);
+    people.quaternion.copy(camera.quaternion);
+    people.updateProjectionMatrix();
     renderer.setSize(w,h,false);
   }
   // Inverse projection onto y=0. The plaza and the hit tests share
   // screen anchors, but every toy is rigid in world coordinates.
   function floor(x,y){
-    const k=D/(D+(y-H/2)*cos/sin);
+    const k=layer?1:D/(D+(y-H/2)*cos/sin);
     return {x:(x-W/2)*k,z:(y-H/2)*k/sin,k};
   }
   function texture(w,h,draw) {
@@ -477,6 +489,16 @@ function toyScene(canvas){
   const skin=batch(new T.SphereGeometry(1,16,10),new T.MeshLambertMaterial({map:face()}),120);
   const blobs=batch(plane,new T.MeshBasicMaterial({map:shadow,transparent:true,depthWrite:false}),180);
   function put(b,col,x,y,z,w,h,d,rx=0,ry=0,rz=0){
+    if(layer){
+      const map=layers[layer];
+      if(!map.has(b)){
+        const copy=batch(b.geometry,b.material,b.instanceMatrix.count);
+        copy.layers.set(layer);
+        copy.renderOrder=b.renderOrder;
+        map.set(b,copy);
+      }
+      b=map.get(b);
+    }
     pos.set(x,y,z);scale.set(w,h,d);
     quat.setFromEuler(euler.set(rx,ry,rz,'YXZ'));
     b.setMatrixAt(b.count,matrix.compose(pos,quat,scale));
@@ -580,7 +602,7 @@ function toyScene(canvas){
   function station(){
     const {roadY,roadH,boardY,top,bottom,slotW,slots,tray}=layout;
     // Striped shelter with scalloped valance and clock over the boarding lane.
-    const y=Math.max(68,layout.busY-W*(avenue?.25:.206)),w=Math.min(W*.35,(y-38)*2.45),o=model(W*.214,y,w);
+    const y=Math.max(68,layout.busY-W*.25),w=Math.min(W*.35,(y-38)*2.45),o=model(W*.214,y,w);
     shade(o,.73,.2);
     for(const i of [-1,1]){
       o(boxes,shoe,i*.41,.127,0,.018,.13,.021);
@@ -594,7 +616,7 @@ function toyScene(canvas){
     o(balls,shoe,0,.266,.101,.091,.093,.044,-.65);
     o(balls,cream,0,.283,.129,.075,.076,.035,-.65);
     for(const a of [0,2.12])o(boxes,shoe,Math.sin(a)*.018,.31+Math.cos(a)*.014,.15-Math.cos(a)*.014,.007,.027,.007,-.78,0,-a);
-    for(let i=0;i<(avenue?3:8);i++){
+    for(let i=0;i<3;i++){
       const a=model(W*(.47+.07*i),y-3,Math.min(24,(y-45)*.81));
       shade(a,.82,.53);
       a(balls,i%2?'#329d54':'#50b94e',0,.37,0,.59,.53,.5);
@@ -611,7 +633,8 @@ function toyScene(canvas){
       a(dots,'#ffdd68',0,1.28,0,.076,.07,.076);
     }
     for(const x of [W*.05,W*.95]){
-      for(const cy of [boardY+13,H-4]){
+      // Keep the entry walk clear of the planters on short screens.
+      for(const cy of top-boardY>56?[boardY+38,H-4]:[H-4]){
         const a=model(x,cy,Math.min(32,17+Math.max(0,top-boardY-15)*.36));
         shade(a,1,.68);
         a(boxes,'#ce6d41',0,.18,0,.63,.19,.38);
@@ -767,14 +790,24 @@ function toyScene(canvas){
   return {
     resize,ground,station,person,link,freeHand,arrow,ribbon,bus,bench,tunnel,
 
-    start(){for(const m of batches)m.count=0;},
+    layer(id){layer=id;},
+    start(){layer=0;for(const m of batches)m.count=0;},
     end(){
       for(const m of batches){
         m.visible=m.count>0;
         if(m.count>m.instanceMatrix.count) throw Error('Слишком много моделей');
         m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;
       }
+      layer=0;
+      renderer.info.reset();
+      renderer.clear();
       renderer.render(scene,camera);
+      for(const id of [1,2]){
+        if(id===2&&![...layers[2].values()].some(m=>m.visible))continue;
+        people.layers.set(id);
+        renderer.clearDepth();
+        renderer.render(scene,people);
+      }
     },
     stats:()=>({frames:renderer.info.render.frame,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,dpr:renderer.getPixelRatio()})
   };
@@ -783,7 +816,7 @@ function toyScene(canvas){
 </script>
 <script>
 'use strict';
-const avenue=true,underlay=true;
+
 const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"cells":[11,19],"dir":1,"color":"Y"},"B":{"cells":[20,12],"dir":2,"color":"Y"},"C":{"cells":[18,26,27,35],"dir":1,"color":"R"},"D":{"cells":[21,29,28,36],"dir":0,"color":"R"},"E":{"cells":[10,2,1,9,8,16,24],"dir":2,"color":"G"},"F":{"cells":[31,23,15,14,6,5,13],"dir":1,"color":"G"},"G":{"cells":[51,43,42,34,33,25,17],"dir":3,"color":"B"},"H":{"cells":[52,44,45,37,38,30,22],"dir":3,"color":"B"}},"slots":3,"buses":["BBBBBBBBBBBBBB","RRRRRRRR","GGGGGGGGGGGGGG","YYYY"],"paintSeed":48,"tutorial":true,"lesson":["G","F"]},{"name":"Тюльпан","w":8,"h":9,"seed":2002123,"pieces":{"A":{"cells":[3,11,19,27,35,34,33],"dir":1,"color":"B"},"B":{"cells":[38,37,36,28,20,12,4],"dir":1,"color":"B"},"C":{"cells":[24,16],"dir":1,"color":"B"},"D":{"cells":[31,23],"dir":2,"color":"B"},"E":{"cells":[43,51,59,67,66],"dir":1,"color":"R"},"F":{"cells":[44,52,60,68,69],"dir":0,"color":"R"},"G":{"cells":[48,49,57,58],"dir":3,"color":"R"},"H":{"cells":[61,62,54,55],"dir":3,"color":"R"},"I":{"cells":[0,8,9,17,18,26,25],"dir":1,"color":"Y"},"J":{"cells":[7,15,14,22,21,29,30],"dir":0,"color":"Y"}},"slots":3,"buses":["BBBBBB","RRRRRRRRRRRRRRRRRR","YYYYYYYYYYYYYY","BBBBBBBBBBBB"],"paintSeed":15,"lesson":["B"]},{"name":"Ракета","w":8,"h":10,"seed":3015861,"pieces":{"A":{"cells":[51,59],"dir":1,"color":"Y"},"B":{"cells":[60,52],"dir":1,"color":"Y"},"C":{"cells":[42,43,35,27,19,11,3],"dir":3,"color":"B"},"D":{"cells":[45,44,36,28,20,12,4],"dir":2,"color":"B"},"E":{"cells":[66,67,75],"dir":0,"color":"G"},"F":{"cells":[69,68,76],"dir":2,"color":"G"},"G":{"cells":[49,41,40,48,56],"dir":1,"color":"B"},"H":{"cells":[63,55,47,46,54],"dir":2,"color":"B"},"I":{"cells":[10,18,17,25,33,34,26],"dir":1,"color":"R"},"J":{"cells":[13,21,22,30,38,37,29],"dir":0,"color":"R"}},"slots":3,"buses":["YYYY","BBBBBBBBBBBBBBBBBBBBBBBB","GGGGGG","RRRRRRRRRRRRRR"],"paintSeed":12,"lesson":[]},{"name":"Бабочка","w":8,"h":9,"seed":4000293,"pieces":{"A":{"cells":[16,17,25],"dir":0,"hood":true,"color":"G"},"B":{"cells":[23,22,30],"dir":0,"hood":true,"color":"G"},"C":{"cells":[26,18,19,27,35,43,51],"dir":2,"color":"B"},"D":{"cells":[52,44,36,28,20,21,29],"dir":2,"color":"B"},"E":{"cells":[10,9,1,0,8],"dir":2,"color":"R"},"F":{"cells":[15,7,6,14,13],"dir":1,"color":"R"},"G":{"cells":[65,57,58,50,49],"dir":2,"color":"G"},"H":{"cells":[54,53,61,62,70],"dir":0,"color":"G"},"I":{"cells":[48,56],"dir":0,"color":"Y"},"J":{"cells":[63,55],"dir":3,"color":"Y"},"K":{"cells":[41,42,34],"dir":3,"color":"G"},"L":{"cells":[37,45,46],"dir":3,"color":"G"}},"slots":3,"buses":["BBBBBBBBBBBBBB","GGGGGGGGGGGGGGGGGGGGGG","RRRRRRRRRR","YYYY"],"paintSeed":5,"lesson":["D"]},{"name":"Якорь","w":8,"h":9,"seed":5004658,"pieces":{"A":{"cells":[18,10,2,3],"dir":2,"color":"R"},"B":{"cells":[4,5,13,21],"dir":2,"color":"R"},"C":{"cells":[66,67,59,51,43,35],"dir":3,"color":"Y","colors":"YRRRRR"},"D":{"cells":[69,68,60,52,44,36],"dir":1,"color":"Y","colors":"YRRRRR"},"E":{"cells":[19,27,26,25],"dir":1,"hood":true,"color":"G"},"F":{"cells":[30,29,28,20],"dir":2,"hood":true,"color":"G"},"G":{"cells":[40,48,49],"dir":0,"color":"B"},"H":{"cells":[54,55,47],"dir":3,"color":"B"},"I":{"cells":[58,57],"dir":2,"color":"B"},"J":{"cells":[62,61],"dir":2,"color":"B"}},"slots":3,"buses":["YY","BBBBBBBBBB","GGGGGGGG","RRRRRRRRRRRRRRRRRR"],"paintSeed":1,"lesson":["C","D"]},{"name":"Звезда","w":10,"h":9,"seed":6006918,"pieces":{"A":{"cells":[61,62,72,71,81],"dir":3,"color":"G"},"B":{"cells":[68,67,77,78,88],"dir":0,"color":"G"},"C":{"cells":[30,31,32,33,43,53],"dir":2,"color":"Y","colors":"YYYYYR"},"D":{"cells":[39,38,37,36,46,56],"dir":1,"color":"Y","colors":"YYYYYR"},"E":{"cells":[74,64,63],"dir":1,"hood":true,"color":"B"},"F":{"cells":[75,65,66],"dir":1,"hood":true,"color":"B"},"G":{"cells":[4,14],"dir":3,"color":"Y"},"H":{"cells":[15,5],"dir":3,"color":"Y"},"I":{"cells":[13,23,24,34,44,54],"dir":3,"color":"R","colors":"RRRRRG"},"J":{"cells":[16,26,25,35,45,55],"dir":3,"color":"R","colors":"RRRRRG"},"K":{"cells":[52,42,41],"dir":2,"color":"R"},"L":{"cells":[57,47,48],"dir":3,"color":"R"}},"slots":3,"buses":["YYYYYYYYYYYYYY","RRRRRRRRRRRRRRRRRR","GGGGGGGGGGGG","BBBBBB"],"paintSeed":18,"lesson":[]},{"name":"Краб","w":10,"h":9,"seed":7016788,"pieces":{"A":{"cells":[53,63],"dir":0,"color":"R","colors":"RY"},"B":{"cells":[56,66],"dir":3,"color":"R","colors":"RY"},"C":{"cells":[43,44,54,64],"dir":0,"color":"G"},"D":{"cells":[65,55,45,46],"dir":3,"color":"G"},"E":{"cells":[2,12,11,10,0],"dir":1,"color":"B"},"F":{"cells":[9,19,18,17,7],"dir":0,"color":"B"},"G":{"cells":[80,70,71,61],"dir":2,"color":"R"},"H":{"cells":[68,78,79,89],"dir":3,"color":"R"},"I":{"cells":[24,34,33,32,42,52,62],"dir":3,"hood":true,"color":"B"},"J":{"cells":[25,35,36,37,47,57,67],"dir":1,"hood":true,"color":"B"},"K":{"cells":[21,31,41,40],"dir":0,"color":"G"},"L":{"cells":[49,48,38,28],"dir":0,"turn":true,"color":"G"},"M":{"cells":[74,73,83],"dir":1,"color":"Y"},"N":{"cells":[75,76,86],"dir":2,"color":"Y"}},"slots":3,"buses":["BBBBBBBBBBBBBBBBBBBBBBBB","GGGGGGGGGGGGGGGG","RRRRRRRRRR","YYYYYYYY"],"paintSeed":9,"lesson":["F"]},{"name":"Снежинка","w":10,"h":10,"seed":8073223,"pieces":{"A":{"cells":[30,40,41,42],"dir":0,"color":"G"},"B":{"cells":[39,49,48,47],"dir":3,"color":"G"},"C":{"cells":[63,73,72],"dir":0,"color":"Y"},"D":{"cells":[77,76,66],"dir":2,"color":"Y"},"E":{"cells":[60,50,51],"dir":1,"color":"G"},"F":{"cells":[58,59,69],"dir":0,"color":"G"},"G":{"cells":[94,84,74,64,54,53,52],"dir":3,"hood":true,"color":"B"},"H":{"cells":[95,85,75,65,55,56,57],"dir":3,"hood":true,"color":"B"},"I":{"cells":[11,1],"dir":2,"color":"R"},"J":{"cells":[18,8],"dir":1,"color":"R"},"K":{"cells":[82,81,91],"dir":2,"color":"B","colors":"BYY"},"L":{"cells":[87,88,98],"dir":3,"color":"B","colors":"BYY"},"M":{"cells":[33,23,22,12],"dir":3,"color":"Y","colors":"YGGG"},"N":{"cells":[36,26,27,17],"dir":1,"turn":true,"color":"Y","colors":"YGGG"},"O":{"cells":[43,44,34,24,14,4],"dir":0,"color":"Y"},"P":{"cells":[46,45,35,25,15,5],"dir":2,"color":"Y"}},"slots":3,"buses":["BBBBBBBBBBBBBBBB","YYYYYYYYYYYYYYYYYYYYYYYY","GGGGGGGGGGGGGGGGGGGG","RRRR"],"paintSeed":51,"lesson":[]},{"name":"Корона","w":10,"h":9,"seed":9036232,"pieces":{"A":{"cells":[33,23,24],"dir":3,"color":"Y"},"B":{"cells":[25,26,36],"dir":3,"turn":true,"color":"Y"},"C":{"cells":[42,41,31,30,20,10],"dir":1,"color":"B"},"D":{"cells":[19,29,39,38,48,47],"dir":0,"color":"B"},"E":{"cells":[83,82,72],"dir":0,"color":"G"},"F":{"cells":[77,87,86],"dir":0,"color":"G"},"G":{"cells":[34,44,43,53,54,64],"dir":1,"color":"Y","colors":"YYYYYG"},"H":{"cells":[35,45,46,56,55,65],"dir":0,"color":"Y","colors":"YYYYYG"},"I":{"cells":[52,51,61],"dir":1,"hood":true,"color":"Y"},"J":{"cells":[57,58,68],"dir":0,"hood":true,"color":"Y"},"K":{"cells":[62,63,73,74,84],"dir":3,"color":"G"},"L":{"cells":[85,75,76,66,67],"dir":3,"color":"G"},"M":{"cells":[81,71],"dir":2,"color":"R"},"N":{"cells":[88,78],"dir":3,"color":"R"},"O":{"cells":[32,22,12,13,14,4],"dir":3,"color":"B"},"P":{"cells":[5,15,16,17,27,37],"dir":1,"color":"B"}},"slots":3,"buses":["BBBBBBBBBBBBBBBBBBBBBBBB","YYYYYYYYYYYYYYYYYYYYYY","GGGGGGGGGGGGGGGGGG","RRRR"],"paintSeed":23,"lesson":[]},{"name":"Сова","w":10,"h":12,"seed":10012462,"pieces":{"A":{"cells":[74,64,63],"dir":1,"color":"G"},"B":{"cells":[75,65,66],"dir":2,"color":"G"},"C":{"cells":[12,11,1],"dir":1,"color":"R","colors":"RRG"},"D":{"cells":[17,18,8],"dir":3,"turn":true,"color":"R","colors":"RRG"},"E":{"cells":[52,51],"dir":0,"hood":true,"color":"R"},"F":{"cells":[57,58],"dir":3,"hood":true,"color":"R"},"G":{"cells":[41,40,50],"dir":1,"color":"Y"},"H":{"cells":[59,49,48],"dir":1,"color":"Y"},"I":{"cells":[91,81,71,61,62],"dir":1,"color":"B"},"J":{"cells":[67,68,78,88,98],"dir":0,"color":"B"},"K":{"cells":[72,82,92,102,112,111],"dir":1,"color":"B"},"L":{"cells":[118,117,107,97,87,77],"dir":0,"color":"B"},"M":{"cells":[30,31,21,22,23,24,14],"dir":2,"color":"Y"},"N":{"cells":[15,25,26,27,28,38,39],"dir":0,"color":"Y"},"O":{"cells":[34,44,54,53],"dir":1,"color":"R"},"P":{"cells":[35,45,55,56],"dir":0,"color":"R"},"Q":{"cells":[73,83,84,94,93,103],"dir":0,"color":"G"},"R":{"cells":[106,96,95,85,86,76],"dir":2,"color":"G"},"S":{"cells":[93,103],"dir":0,"color":"G"}},"slots":3,"gate":{"after":"Q","cell":113,"inward":0,"move":"S"},"buses":["YYYYYYYYYYYYYYYYYYYY","RRRRRRRRRRRRRRRR","GGGGGGGGGGGGGGGGGGGGGG","BBBBBBBBBBBBBBBBBBBBBB"],"paintSeed":33,"lesson":["H"]},{"name":"Ёлка","w":10,"h":12,"seed":11006501,"pieces":{"A":{"cells":[93,94,84,74,64,54,44],"dir":2,"color":"Y"},"B":{"cells":[45,55,65,75,85,95,96],"dir":1,"color":"Y"},"C":{"cells":[70,71,72,73,63,53,43],"dir":2,"color":"G"},"D":{"cells":[79,78,77,76,66,56,46],"dir":1,"color":"G"},"E":{"cells":[114,104],"dir":1,"color":"R"},"F":{"cells":[105,115],"dir":1,"color":"R"},"G":{"cells":[113,103,102],"dir":1,"color":"R"},"H":{"cells":[107,106,116],"dir":0,"turn":true,"color":"R"},"I":{"cells":[13,23,22],"dir":1,"hood":true,"color":"G"},"J":{"cells":[27,26,16],"dir":2,"hood":true,"color":"G"},"K":{"cells":[91,101,100],"dir":1,"color":"B"},"L":{"cells":[98,108,109],"dir":1,"color":"B"},"M":{"cells":[61,62,52],"dir":0,"color":"B"},"N":{"cells":[57,67,68],"dir":3,"color":"B"},"O":{"cells":[92,82,83],"dir":1,"color":"B"},"P":{"cells":[86,87,97],"dir":2,"color":"B"},"Q":{"cells":[4,14,24,34,33,32,31],"dir":1,"color":"R","colors":"RRRRRRY"},"R":{"cells":[5,15,25,35,36,37,38],"dir":1,"color":"R","colors":"RRRRRRY"},"S":{"cells":[32,31],"dir":1,"color":"G"}},"slots":3,"gate":{"after":"Q","cell":30,"inward":1,"move":"S"},"buses":["RRRRRRRRRRRRRRRRRRRRRR","YYYYYYYYYYYYYYYY","BBBBBBBBBBBBBBBBBB","GGGGGGGGGGGGGGGGGGGGGG"],"paintSeed":194,"lesson":[]},{"name":"Кубок","w":10,"h":12,"seed":12065335,"pieces":{"A":{"cells":[43,44,34],"dir":2,"color":"Y"},"B":{"cells":[35,45,46],"dir":3,"color":"Y"},"C":{"cells":[111,112,102,103,93],"dir":3,"color":"G"},"D":{"cells":[96,106,107,117,118],"dir":3,"color":"G"},"E":{"cells":[41,51,52,53,54],"dir":0,"color":"B","colors":"BBBBY"},"F":{"cells":[48,58,57,56,55],"dir":1,"color":"B","colors":"BBBBY"},"G":{"cells":[113,114,104],"dir":3,"color":"G"},"H":{"cells":[105,115,116],"dir":3,"color":"G"},"I":{"cells":[33,23,24],"dir":2,"color":"Y"},"J":{"cells":[36,26,25],"dir":3,"color":"Y"},"K":{"cells":[62,63,64,74,73],"dir":0,"color":"R"},"L":{"cells":[76,75,65,66,67],"dir":2,"color":"R"},"M":{"cells":[4,3,13,14],"dir":1,"color":"Y"},"N":{"cells":[15,16,6,5],"dir":2,"color":"Y"},"O":{"cells":[11,12,2,1],"dir":3,"color":"R"},"P":{"cells":[18,17,7,8],"dir":1,"color":"R"},"Q":{"cells":[21,20,30,40],"dir":0,"hood":true,"color":"B"},"R":{"cells":[28,29,39,49],"dir":0,"hood":true,"color":"B"},"S":{"cells":[84,94],"dir":1,"color":"G"},"T":{"cells":[85,95],"dir":0,"turn":true,"color":"G"},"U":{"cells":[17,18],"dir":0,"color":"Y"}},"slots":3,"gate":{"after":"P","cell":19,"inward":3,"move":"U"},"buses":["GGGGGGGGGGGGGGGGGGGG","RRRRRRRRRRRRRRRRRR","BBBBBBBBBBBBBBBB","YYYYYYYYYYYYYYYYYYYYYYYY"],"paintSeed":104,"lesson":[]}];
 
 (function () {
@@ -844,11 +877,11 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
 
   let queue=[],wins=0,endedAt=0,flash=null,lastTime=0,shown,lastDraw=0,still=null;
   const point=v=>({x:margin+(((v%game.w)+game.w)%game.w+.5)*dx,y:top+(Math.floor(v/game.w)+.5)*u});
-  const busX=()=>W*(avenue?.163:.155);
-  const tray=i=>({x:W*(avenue?.354:.244)+Math.min(i,3)*slotW+shake,
+  const busX=()=>W*.163;
+  const tray=i=>({x:W*.354+Math.min(i,3)*slotW+shake,
     y:i>3?boardY:trayY});
   const walkY=()=>boardY-W*.032;
-  const slope=()=>avenue?Math.min(.29,(busY-W*.235-8)/(W*.705)):0;
+  const slope=()=>Math.min(.29,(busY-W*.235-8)/(W*.705));
   function load(index) {
     li=(index+LEVELS.length)%LEVELS.length;
     document.getElementById('number').textContent=li+1;
@@ -877,18 +910,18 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     bottom=H-16-Math.max(0,slack-boardY-36)*.44;
     top=bottom-game.h*dx;
     s=dx*.98;
-    benchH=W*(avenue?.19:.225);
+    benchH=W*.19;
     roadH=boardY-roadY-benchH;
-    busW=W*(avenue?.245:.255);
-    busY=boardY-W*(avenue?.21:.286);
-    trayY=boardY-W*(avenue?.133:.139);
-    slotW=W*(avenue?.171:.205);
+    busW=W*.245;
+    busY=boardY-W*.21;
+    trayY=boardY-W*.133;
+    slotW=W*.171;
     rescue.style.top=busY+'px';
     geometry();
     for(const q of queue){
       q.track=track(q.move,q.route);
       q.exitSteps=q.track.length-geo[q.move].cells.length;
-      q.walkUnits=q.track.length+Number(!!q.events[0]?.left);
+      q.walkUnits=q.track.length+extraSteps(q.events[0]);
     }
     scene.ground({boardY,top,bottom,dx,roadY,roadH,busY,busW,slotW,trayY,slots:benches(),tray,slope:slope(),busX:busX()});
   }
@@ -912,7 +945,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     let glitter=-Infinity,lastBoard=null;
   const effects=new Map();
   const dye=(m,i=0)=>R.hidden(game,shown,m)?'N':R.colors(game.pieces[m])[i];
-  // Follow the exact footprint before joining the perimeter. Sampling
+  // Follow the exact footprint before leaving the square. Sampling
   // corners separately prevents even short snakes cutting across a tile.
   function track(m,r){
     const line=geo[m].cells.slice().reverse().concat(r.path.slice(1).map(point));
@@ -920,42 +953,43 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       line.push(point(r.impact.cell));
       return line;
     }
-    const end=line.at(-1),left=margin-3,right=W-margin+3;
-    const side=r.dir===1?right:r.dir===3?left:end.x<W/2?left:right;
-    function rim(x,y){
+    const end=line.at(-1);
+    function straight(x,y){
       const a=line.at(-1),b={x,y};
-      const count=Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/(dx*.58));
+      const count=Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/dx);
       for(let i=1;i<=count;i++)line.push(mixPoint(a,b,i/count));
     }
-    if(r.dir===2){rim(end.x,bottom+6);rim(side,bottom+6);}
-    if(r.dir%2)rim(side,end.y);
-    rim(r.dir===0?end.x:side,top-9);
-    // Approach the bus on the left of the benches. Keep this leg
-    // independent of bench shake, so the path stays put during a warning.
-    const aisle=seat().x;
-    rim(aisle,top-9);
-    rim(aisle,walkY());
-    rim(aisle,seat().y+busW*.245);
+    // The top opens directly onto the platform. At the other three exits
+    // the entire model clears the viewport before the next stride starts.
+    if(r.dir===0)straight(end.x,walkY());
+    else{
+      if(r.dir===2)straight(end.x,H+s);
+      else straight(r.dir===1?W+s:-s,end.y);
+      line.push({x:-s,y:walkY(),entry:true});
+    }
+    straight(seat().x,walkY());
     return line;
   }
   function along(line,d){
     const j=Math.min(Math.floor(d),line.length-1);
+    if(line[j+1]?.entry)return line[j];
     return mixPoint(line[j],line[j+1]||line[j],d-j);
   }
+  const extraSteps=e=>e?.left?3:0;
   function schedule(run){
     const {move,route,events,arrival}=run,line=track(move,route),size=geo[move].cells.length;
-    const steps=line.length-1,walkMs=Math.min(1220,325+(steps-size)*25);
+    const steps=line.length-1,walkMs=Math.min(740,290+(steps-size)*52);
     let timeline=0;
     for(const [i,e] of events.entries()){
       e.start=timeline;
-      e.end=e.start+(i===0?walkMs+(e.n+Number(!!e.left)+Number(split(e)))*108:160+e.count*240);
+      e.end=e.start+(i===0?walkMs+(e.n+extraSteps(e)+Number(split(e)))*108:160+e.count*240);
       timeline=e.leave=e.end+(e.closed?rollMs:0);
     }
     const doorAt=timeline;
     if(arrival)timeline+=285;
     const duration=route.ok?Math.min(endedAt?830:2250,timeline):Math.min(720,365+steps*34);
     queue.push({...run,walkMs,doorAt,timeline,track:line,exitSteps:line.length-size,
-      walkUnits:steps+1+Number(!!events[0]?.left),duration:reduced?duration*.54:duration,elapsed:0});
+      walkUnits:steps+1+extraSteps(events[0]),duration:reduced?duration*.54:duration,elapsed:0});
   }
   function refreshPreview(){
     const move=Array.from(holds.values()).at(-1)?.move,prev=pv;
@@ -971,7 +1005,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     const ink=route.ok?paint[dye(move)]:'#ed402f';
     ctx.save();ctx.lineCap=ctx.lineJoin='round';
     ctx.beginPath();
-    for(const p of line.slice(n-1))ctx.lineTo(p.x,p.y);
+    for(const p of line.slice(n-1))p.entry?ctx.moveTo(p.x,p.y):ctx.lineTo(p.x,p.y);
     ctx.strokeStyle='#fff9e4cf';ctx.lineWidth=8;ctx.stroke();
     ctx.strokeStyle=ink;ctx.lineWidth=4;ctx.stroke();
     if(!route.ok){
@@ -998,7 +1032,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     const cells=geo[m].cells,n=cells.length,lead=R.vector[route.dir];
     const d=!moving?0:route.ok?walkDistance(q,t):Math.sin(Math.PI*t)*(q.exitSteps-.78);
     if(!moving){
-      if(underlay)scene.ribbon(cells,dx,cells.map((_,i)=>dye(m,i)),pv?.move===m);
+      scene.ribbon(cells,dx,cells.map((_,i)=>dye(m,i)),pv?.move===m);
       const effect=effects.get(m);
       const spin=effect?.spin&&!reduced?1-smooth(clamp((now-effect.time)/265)):0;
       scene.arrow(cells[0],route.dir-spin,arrowScale(),dx,game.pieces[m].turn);
@@ -1006,32 +1040,30 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     const positions=cells.map((a,i)=>{
       const u=n-1-i+d;
       let p=moving?along(q.track,u):a;
-      let size=s;
-
       if(moving&&route.ok){
         const left=u-(q.track.length-1);
-        const outside=clamp(u-(n+route.path.length-2));
-        const street=clamp((top-10-p.y)/Math.max(35,top-trayY));
-        size=s+(16-s)*outside+street*13;
         if(left>=0){
-          const e=q.events[0];
-          if(left>=1&&i<e.count||t===1)return null;
-          const to=destination(e,i),phase=clamp(left/(i<e.count?1:2)),hop=Math.sin(Math.PI*phase);
-          p=i<e.count?mixPoint(p,to,phase):platformStep(p,to,phase);
-          size+=( (to.size||busW*.19)-size)*phase+hop*10;
-          return {...p,size,small:i<e.count,seat:phase===1,lift:i<e.count?hop*.65+phase*.52:clamp((phase-.8)*5)*.16*slotW/size};
+          const e=q.events[0],bus=i<e.count;
+          if(t===1||bus&&left>=1)return null;
+          const to=destination(e,i),phase=clamp(left/(bus?1:1+extraSteps(e)));
+          // Compact bench models are used only after the walk is complete.
+          if(phase===1)return {...to,seated:true,lift:.16*slotW/to.size};
+          p=bus?mixPoint(p,to,phase):platformStep(p,to,phase);
+          return {...p,size:s,boarding:bus,lift:bus?phase*.62:clamp((phase-.8)*5)*.16*slotW/s};
         }
       }
-      return {...p,size};
+      return {...p,size:s};
     });
     for(const [i,p] of positions.entries()){
       if(!p)continue;
       const c=dye(m,i),prev=positions[i-1],next=positions[i+1],k=p.size;
       const dir=i===0&&lead[0]?lead[0]:(next||prev)?.x>p.x?-1:1;
-      if(next&&!p.small&&Math.hypot(next.x-p.x,next.y-p.y)<1.55*Math.max(k,next.size))
+      if(p.seated)scene.layer(0);
+      if(next&&!p.boarding&&!!p.seated===!!next.seated&&Math.hypot(next.x-p.x,next.y-p.y)<1.55*Math.max(k,next.size))
         scene.link(p,next,Math.min(k,next.size),c,dir,dye(m,i+1));
       if(!prev||!next)scene.freeHand(p,dir,k,c);
-      scene.person(p.x,p.y,k,c,moving&&!reduced&&!p.seat?now*.025-i*.8:0,i===0?lead[0]*.87:0,p.lift||0,!moving&&i===0);
+      scene.person(p.x,p.y,k,c,moving&&!reduced&&!p.seated?now*.025-i*.8:0,i===0?lead[0]*.87:0,p.lift||0,i===0);
+      if(p.seated)scene.layer(2);
     }
   }
   function tunnel(q,f){
@@ -1045,7 +1077,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     for(const [i,to] of geo[m].cells.entries()){
       const start={x:a.x+dx*(i-.5)*.35,y:a.y};
       const p=mixPoint(start,to,smooth(t));
-      scene.person(p.x,p.y,dx*.48+t*(s-dx*.48),c,t*12,0,.3*(1-t));
+      scene.person(p.x,p.y,s,c,t*12,0,.3*(1-t));
     }
   }
   function updateEffects(q,now){
@@ -1135,8 +1167,9 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   // Only the final hop onto a seat enters its bay.
   function platformStep(door,seat,t){
     const corner={x:door.x,y:walkY()},front={x:seat.x,y:walkY()};
-    if(t<.2)return mixPoint(door,corner,t*5);
-    if(t<.8)return mixPoint(corner,front,(t-.2)/.6);
+    const turn=door.y===walkY()?0:.2;
+    if(t<turn)return mixPoint(door,corner,t/turn);
+    if(t<.8)return mixPoint(corner,front,(t-turn)/(.8-turn));
     const edge={x:seat.x,y:trayY+slotW*.31};
     if(t<.88)return mixPoint(front,edge,(t-.8)/.08);
     return mixPoint(edge,seat,(t-.88)/.12);
@@ -1144,12 +1177,8 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   const smooth=t=>t*t*(3-2*t);
   function roadPosition(index) {
     const q=clamp(index);
-    if(avenue){
-      const offset=index*W*(index<0?.32:.235);
-      return {x:busX()+offset,y:busY-offset*slope(),w:busW*(1-.145*q)};
-    }
-    return {x:index<0?busX()+index*W*.32:busX()+q*W*.26+Math.max(0,index-1)*W*.23,
-      y:busY-q*W*.026,w:busW*(1-.17*q)};
+    const offset=index*W*(index<0?.32:.235);
+    return {x:busX()+offset,y:busY-offset*slope(),w:busW*(1-.145*q)};
   }
   function roadTraffic(id,free,roll){
     atStop=id;progress=roll;
@@ -1181,7 +1210,9 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
           leaving={move:e.move,boarded};
           const origin=benchSeat(e.from,boarded,e.n),phase=clamp(arrival-boarded);
           const a=platformStep(seat(),origin,1-phase);
-          scene.person(a.x,a.y,origin.size+4*Math.sin(Math.PI*phase),R.colors(p).slice(-e.n)[boarded],phase*16,0,Math.max(0,1-phase*4)*.16*slotW/origin.size);
+          scene.layer(2);
+          scene.person(a.x,a.y,s,R.colors(p).slice(-e.n)[boarded],phase*16,0,Math.max(0,1-phase*4)*.16*slotW/s+clamp((phase-.8)*5)*.62);
+          scene.layer(0);
         }
         if(split(e) && !done){
           if(i===0 && arrival>=e.count-1.5 && arrival<e.count-.5){
@@ -1242,8 +1273,13 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       scene.station();
       traffic(q,f,t);
 
-      for(const m of R.visible(game,shown)) group(m,q,t,now);
+      scene.layer(1);
+      for(const m of R.visible(game,shown))if(m!==q?.move)group(m,q,t,now);
       tunnel(q,f);
+      if(q){
+        scene.layer(2);
+        group(q.move,q,t,now);
+      }
       scene.end();
       still=q||pv?null:shown;
     }
