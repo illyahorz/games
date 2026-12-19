@@ -940,6 +940,76 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
 (function () {
 
   const R=window.Rules;
+  'use strict';
+// The track is axis-aligned. Before the turn, the leader and every
+// follower use the same lane clock, staggered by one stride.
+const Overlap=(()=>{
+  const exit=q=>q.events[0].n+q.route.path.length-2;
+  function laneTime(q,index){
+    const last=exit(q),end=q.route.dir?q.track.platform:q.track.length-1;
+    return q.boardMs+q.laneMs*(index-last)/(end-last);
+  }
+  // Inverse of progressOf during approach (including reduced motion
+  // and the shortened walk at the end of a level).
+  const clock=(q,ms)=>ms*(q.scale??q.duration/q.timeline);
+
+  function limits(first,next,stride,size){
+    // The front run owns the whole promenade, including all bench
+    // transfers. Hold the second leader one body short of the turn.
+    const a=first.track,b=next.track;
+    const edge=b[b.platform].y+size;
+    let stop=b.platform;
+    while(stop>exit(next)&&b[stop].y<edge)stop--;
+    // A short top exit may have less than one segment to spare.
+    const fraction=b[stop].y>edge?(b[stop].y-edge)/(b[stop].y-b[stop+1].y):0;
+    const waiting={x:b[stop].x,y:Math.min(b[stop].y,edge)};
+    const hold=clock(next,laneTime(next,stop+fraction));
+    const tail=(first.events[0].n-1)*stride;
+    let clear=Math.max(first.boardMs+tail+stride,laneTime(first,a.platform));
+    // Reserve all of the second approach, not just its starting cell.
+    // Find the last segment the tail must vacate. Expanded segment
+    // bounds also catch perpendicular crossings between samples.
+    for(let i=a.platform;i>exit(first);i--){
+      const p=a[i-1],r=a[i];
+      if(laneTime(first,i)+tail<=clear)break;
+      for(let j=next.events[0].n-1;j<=stop;j++){
+        const u=b[j],v=j===stop?waiting:b[j+1];
+        if(Math.max(p.x,r.x)+size<=Math.min(u.x,v.x)||Math.min(p.x,r.x)-size>=Math.max(u.x,v.x)||
+           Math.max(p.y,r.y)+size<=Math.min(u.y,v.y)||Math.min(p.y,r.y)-size>=Math.max(u.y,v.y))continue;
+        clear=laneTime(first,i)+tail;
+        break;
+      }
+    }
+    return {start:clock(first,clear),hold};
+  }
+
+  function advance(queue,dt,stride,size,sound,finish){
+    while(queue.length){
+      const [first,next]=queue;
+      const cost=(first.duration-first.elapsed)/first.speed;
+      const step=Math.min(dt,cost);
+      const before=first.elapsed;
+      first.elapsed=dt>=cost?first.duration:before+step*first.speed;
+      sound(first);
+      // A tunnel arrival is not on the board yet.
+      if(next&&first.arrival!==next.move){
+        const {start,hold}=first.overlap??=limits(first,next,stride,size);
+        const available=step-Math.max(0,start-before)/first.speed;
+        if(available>0&&next.elapsed<hold){
+          next.elapsed=Math.min(hold,next.elapsed+available*next.speed);
+          sound(next);
+        }
+      }
+      if(dt<cost)break;
+      finish(first);
+      queue.shift();
+      dt-=cost;
+    }
+  }
+  return {limits,advance};
+})();
+if(typeof module!=='undefined')module.exports=Overlap;
+
   const undoBtn=document.getElementById('undo'),rescue=document.getElementById('rescue');
   let turns=[],undos=2,warning=false,shakeAt=-Infinity,shake=0;
   function controls(){
@@ -1043,6 +1113,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     geometry();
     for(const q of queue){
       q.track=track(q.move,q.route);
+      q.overlap=null;
     }
     scene.ground({...pavement(),boardY,top,bottom,dx,roadY,roadH,busY,busW,slotW,trayY,slots:benches(),tray,slope:slope(),busX:busX()});
   }
@@ -1375,9 +1446,9 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     }
     ctx.restore();
   }
-  function leaders(q,now){
+  function leaders(q,next,now){
     for(const m of R.visible(game,shown)){
-      if(q?.move===m)continue;
+      if(q?.move===m||next?.move===m)continue;
       const a=geo[m].cells[0];
       if(!reduced&&hooded(m)){
         for(const [i,p] of geo[m].cells.entries()){
@@ -1653,7 +1724,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
   }
   function redraw(){
     const now=performance.now(),q=queue[0],f=q?progressOf(q):0;
-    const t=q?clamp(f*q.timeline/q.events[0].end):f;
+    const next=queue[1]?.elapsed>0?queue[1]:null;
     ctx.clearRect(0,0,W,H);
     // The hint pulses on the UI canvas. Reuse the last WebGL frame at rest.
     const wave=clamp((now-shakeAt)/560);
@@ -1669,11 +1740,12 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
       visibleBays=traffic(q,f,now);
 
       scene.layer(1);
-      for(const m of R.visible(game,shown))if(m!==q?.move)group(m,q,t,now);
+      for(const m of R.visible(game,shown))if(m!==q?.move&&m!==next?.move)group(m,null,0,now);
       tunnel(q,f);
       if(q){
         scene.layer(2);
-        group(q.move,q,t,now);
+        group(q.move,q,clamp(f*q.timeline/q.events[0].end),now);
+        if(next)group(next.move,next,progressOf(next)*next.timeline/next.events[0].end,now);
       }
       if(celebration)waveGoodbye(clamp((now-celebration)/celebrationMs()));
       scene.end();
@@ -1681,7 +1753,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     }
     bays(visibleBays,now);
     drawPlates();
-    leaders(q,now);
+    leaders(q,next,now);
     drawImpacts(now);
     drawStars(now);
     if(pv) preview(now);else ghost=null;
@@ -1742,16 +1814,9 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     lastTime=now;
     updateImpacts(now);
     if(queue.length) {
-      // Speed up the visual queue when taps arrive faster than the walk.
-      let remaining=dt;
-      while(queue.length) {
-        const q=queue[0], speed=q.speed;
-        const cost=(q.duration-q.elapsed)/speed;
-        q.elapsed=Math.min(q.duration,q.elapsed+remaining*speed);
-        soundFrame(q,now);
-        if(remaining<cost) break;
-        remaining-=cost;updateEffects(q,now);shown=q.state;queue.shift();
-      }
+      Overlap.advance(queue,dt,strideMs,s,
+        q=>q===queue[0]?soundFrame(q,now):footstep(q,now),
+        q=>{updateEffects(q,now);shown=q.state;});
       if(!queue.length){
         signal();
         if(endedAt){
