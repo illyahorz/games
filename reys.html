@@ -515,7 +515,7 @@ function toyScene(canvas){
   scene.add(groundPlane);
   function ground(l){
     layout=l;
-    const {boardY,top,bottom,dx,roadY,roadH,busY,busW,slotW,trayY,slots,tray}=l;
+    const {boardY,top,bottom,dx,roadY,roadH,busY,busW,slotW,trayY,slots,tray,slope,busX}=l;
     const near=floor(W,H+8),far=floor(W,-8),width=2*far.x+8,height=near.z-far.z;
     groundPlane.position.z=(near.z+far.z)/2;
     groundPlane.scale.set(width/2,height/2,1);
@@ -527,29 +527,50 @@ function toyScene(canvas){
       c.fillStyle='#b3df7c';
       for(let i=-10;i<10;i++)for(let j=Math.floor(far.z/step);j*step<near.z;j++)
         if((i+j)%2)c.fillRect(i*step,j*step,step+.35,step+.35);
-      function band(y,end,color){
-        c.fillStyle=color;c.fillRect(-width/2,floor(0,y).z,width,floor(0,end).z-floor(0,y).z);
+      const vertex=(x,y)=>{const p=floor(x,y);c.lineTo(p.x,p.z);};
+      const lane=x=>busY-(x-busX)*slope-busW*.08;
+      c.beginPath();
+      for(const x of [-W,W*2])vertex(x,lane(x));
+      for(const [wide,color] of [[.84,'#719456'],[.80,cream],[.71,'#627987']]){
+        c.lineWidth=busW*wide;c.strokeStyle=color;c.stroke();
       }
-      const start=roadY+roadH*.24;
-      band(start-5,boardY+6,'#719456');band(start-4,boardY+4,'#fff2cb');
-      band(start,boardY,'#778896');band(start,roadY+roadH,'#647787');
-      c.setLineDash([10,7]);c.strokeStyle='#ffffffa0';c.lineWidth=2;
-      for(let i=0;i<5;i++){
-        const p=floor(W*.043,trayY+slotW*(i-2)*.133);
-        c.fillStyle='#fff9dfaa';c.fillRect(p.x-10,p.z-2,20,4);
+      c.setLineDash([13,10]);c.strokeStyle='#fff7deab';c.lineWidth=2.5;c.stroke();c.setLineDash([]);
+      // A continuous paved apron widens below the diagonal street.
+      const edge=x=>lane(x)+busW*.315;
+      function platform(dy,color){
+        c.beginPath();
+        for(const [x,y] of [[0,edge(0)],[W,edge(W)],[W,boardY],[0,boardY]])vertex(x,y+dy);
+        c.closePath();c.fillStyle=color;c.fill();
       }
-      const curb=floor(W,roadY+roadH);
-      c.beginPath();c.moveTo(-width/2,curb.z);c.lineTo(width/2,curb.z);c.stroke();
-      function bay(x,y,w,h,ink,fill){
+      platform(8,'#6d9352');platform(6,'#8c785c');platform(4,'#c99b69');platform(0,'#f2d9ae');
+      c.save();c.clip();
+      c.lineWidth=1.2;c.strokeStyle='#c497625c';
+      for(let j=0;j<10;j++){
+        const y=boardY-j*W*.051;
+        c.beginPath();vertex(0,y);vertex(W,y);
+        for(let i=0;i<11;i++){
+          const x=W*.10*(i+(j%2)*.5);
+          c.moveTo(floor(x,y).x,floor(x,y).z);vertex(x,y-W*.051);
+        }
+        c.stroke();
+      }
+      c.beginPath();vertex(0,edge(0));vertex(W,edge(W));
+      for(const [w,color] of [[18,'#be8551'],[15,'#ffbb38'],[6,cream]]){
+        c.lineWidth=w;c.strokeStyle=color;c.stroke();
+      }
+      c.restore();
+      c.beginPath();vertex(0,boardY-1);vertex(W,boardY-1);
+      c.lineWidth=3;c.strokeStyle=cream;c.stroke();
+      function bay(x,y,w,h,ink,fill,angle=0){
         const p=floor(x,y);
-        c.save();c.translate(p.x,p.z);c.scale(p.k,p.k/sin);
+        c.save();c.translate(p.x,p.z);c.scale(p.k,p.k/sin);c.rotate(angle);
         c.beginPath();c.roundRect(-w/2,-h/2,w,h,9);c.fillStyle=fill;c.fill();
         c.strokeStyle=ink;c.lineWidth=2.4;c.setLineDash([7,4]);c.stroke();c.restore();
       }
-      bay(W*.155,busY,busW*1.10,busW*.49,'#ffdf61','#524d384a');
-      for(let i=0;i<=slots;i++){
+      bay(busX,lane(busX),busW*1.10,busW*.52,'#ffdf61','#524d384a',-Math.atan(slope));
+      for(let i=0;i<4;i++){
         const {x,y}=tray(i);
-        bay(x,y,slotW*.88,slotW*.69,white,i===slots?'#29645b66':'#2a415733');
+        bay(x,y,slotW*.88,slotW*.69,white,i===slots?'#4d997d77':'#b6783e55');
       }
       c.setLineDash([3,7]);c.lineWidth=2;c.strokeStyle='#ffffd597';
       c.beginPath();c.moveTo(0,floor(0,top-7).z);c.lineTo(0,floor(0,bottom+7).z);c.stroke();
@@ -559,7 +580,7 @@ function toyScene(canvas){
   function station(){
     const {roadY,roadH,boardY,top,bottom,slotW,slots,tray}=layout;
     // Striped shelter with scalloped valance and clock over the boarding lane.
-    const y=roadY+roadH*.303,w=Math.min(W*.39,roadH*1.09),o=model(W*.214,y,w);
+    const y=Math.max(68,layout.busY-W*(avenue?.25:.206)),w=Math.min(W*.35,(y-38)*2.45),o=model(W*.214,y,w);
     shade(o,.73,.2);
     for(const i of [-1,1]){
       o(boxes,shoe,i*.41,.127,0,.018,.13,.021);
@@ -573,14 +594,15 @@ function toyScene(canvas){
     o(balls,shoe,0,.266,.101,.091,.093,.044,-.65);
     o(balls,cream,0,.283,.129,.075,.076,.035,-.65);
     for(const a of [0,2.12])o(boxes,shoe,Math.sin(a)*.018,.31+Math.cos(a)*.014,.15-Math.cos(a)*.014,.007,.027,.007,-.78,0,-a);
-    for(let i=0;i<9;i++){
-      const a=model(W*(.47+.07*i),y-7,24);
+    for(let i=0;i<(avenue?3:8);i++){
+      const a=model(W*(.47+.07*i),y-3,Math.min(24,(y-45)*.81));
       shade(a,.82,.53);
       a(balls,i%2?'#329d54':'#50b94e',0,.37,0,.59,.53,.5);
       a(balls,'#9fda43',-.15,.63,.04,.31,.31,.3);
     }
-    for(const x of [W*.042,W*.43,W*.953]){
-      const a=model(x,y+4,Math.min(34,roadH*.27));
+    for(const x of [W*.041,W*.42,W*.964]){
+      const lampY=x>W*.9?layout.trayY-slotW*.31:y+4;
+      const a=model(x,lampY,W*.073);
       shade(a,.34,.28);
       a(boxes,shoe,0,.49,0,.054,.49,.054);
       a(boxes,shoe,0,.09,0,.125,.095,.117);
@@ -600,6 +622,7 @@ function toyScene(canvas){
         }
       }
     }
+    if(slots===4)return;
     const p=tray(slots),a=model(p.x,p.y,slotW);
     shade(a,.36,.34);
     a(balls,'#37cb63',0,.062,0,.256,.057,.256);
@@ -619,7 +642,11 @@ function toyScene(canvas){
     }
   }
   function bus(x,y,w,c,free,active){
-    const o=model(x,y,w),color=paint[c],glass='#214357';
+    const base=model(x,y,w),angle=-Math.atan(layout.slope/sin);
+    const C=Math.cos(angle),S=Math.sin(angle);
+    const o=(mesh,color,a,b,z,w,h,d,rx=0,ry=0,rz=0)=>
+      base(mesh,color,a*C-z*S,b,a*S+z*C,w,h,d,rx,ry-angle,rz);
+    const color=paint[c],glass='#214357';
     shade(o,.68,.34);
     o(boxes,color,0,.214,0,.49,.17,.211);
     o(boxes,glass,0,.27,0,.494,.091,.216);
@@ -641,7 +668,7 @@ function toyScene(canvas){
     }
     o(badge(String(free)),white,0,.432,0,.20,.224,1,-Math.PI/2);
   }
-  function person(x,y,s,c,phase,turn=0,altitude=0){
+  function person(x,y,s,c,phase,turn=0,altitude=0,leader=false){
     const o=model(x,y,s),color=paint[c],step=Math.sin(phase);
     const lift=altitude+Math.abs(step)*.056;
     if(!altitude)o(blobs,white,.053,.052,.24,.55,.43,1,-Math.PI/2);
@@ -652,7 +679,7 @@ function toyScene(canvas){
     o(balls,color,0,lift+.309,.365,.221,.246,.192);
     o(dots,cream,0,lift+.323,.527,.127,.065,.061);
     // Faces tilt up to the camera. Cap, visor and ears share the head pivot.
-    const pitch=.68,yaw=turn*.39;
+    const pitch=.68,yaw=turn*.18;
     function head(b,col,x,y,z,w,h,d){
       const front=z*Math.cos(pitch)-y*Math.sin(pitch);
       o(b,col,x*Math.cos(yaw)+front*Math.sin(yaw),lift+.673+y*Math.cos(pitch)+z*Math.sin(pitch),
@@ -670,7 +697,7 @@ function toyScene(canvas){
       head(balls,color,0,.124,.153,.36,.081,.234);
       head(balls,cream,0,.345,.056,.091,.085,.091);
     }else for(const i of [-1,1]){
-      const a=i*(c==='G'?.156:.245);
+      const a=i*(leader?.287:c==='G'?.156:.245);
       head(balls,color,a,.285,.12,.103,.112,.11);
       head(dots,c==='G'?white:'#ff8421',a,.287,.206,.075,.076,.051);
       if(c==='G')head(dots,shoe,a,.292,.251,.036,.041,.024);
@@ -714,13 +741,13 @@ function toyScene(canvas){
     c.lineWidth=18;c.strokeStyle='#18364a';c.stroke(shape);
     c.fillStyle=white;c.fill(shape);
   },true);
-  function arrow(a,dir,scale,s,open,turn){
-    const angle=dir*Math.PI/2,x=Math.sin(angle),y=-Math.cos(angle),gap=s*(open?.46:.394);
-    // Floor decals stay legible when an adjacent cap overlaps the tile edge.
-    const o=model(a.x+x*gap,a.y+y*gap,scale*13.5);
+  function arrow(a,dir,scale,s,turn){
+    // Badge on the cap, between the two outer ears or frog eyes.
+    const angle=dir*Math.PI/2;
+    const o=model(a.x,a.y-s*.342,scale*9.6);
     o(arrowMap,white,0,.045,0,1,1.19,1,-Math.PI/2,-angle);
     if(turn){
-      const t=model(a.x-y*s*.32,a.y+x*s*.32,s);
+      const t=model(a.x+s*.32,a.y+s*.18,s);
       t(balls,shoe,0,.97,.62,.219,.095,.219);
       t(balls,'#ffb826',0,1.05,.62,.196,.076,.196);
       t(stamp('turn',c=>{
@@ -756,7 +783,8 @@ function toyScene(canvas){
 </script>
 <script>
 'use strict';
-const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"cells":[33,25,24,16,8,9,10],"dir":2,"color":"G"},"B":{"cells":[13,14,15,23,31,30,38],"dir":0,"color":"G"},"C":{"cells":[2,1],"dir":2,"color":"R"},"D":{"cells":[6,5],"dir":0,"color":"R"},"E":{"cells":[51,43,42,34,35,27,26],"dir":1,"color":"B"},"F":{"cells":[29,28,36,37,45,44,52],"dir":0,"color":"B"},"G":{"cells":[11,19,18,17],"dir":3,"color":"Y"},"H":{"cells":[22,21,20,12],"dir":2,"color":"Y"}},"slots":4,"buses":["GGGGGGGGGGGGGG","YYYYYYYY","RRRR","BBBBBBBBBBBBBB"],"paintSeed":2,"tutorial":true,"lesson":["A","D"]},{"name":"Тюльпан","w":8,"h":9,"seed":2000267,"pieces":{"A":{"cells":[3,11,19,18],"dir":3,"color":"G"},"B":{"cells":[4,12,20,21],"dir":3,"color":"G"},"C":{"cells":[16,24,25,17,9,8,0],"dir":3,"color":"B"},"D":{"cells":[7,15,14,22,30,31,23],"dir":3,"color":"B"},"E":{"cells":[43,35,27,26,34,33],"dir":1,"color":"B"},"F":{"cells":[38,37,29,28,36,44],"dir":2,"color":"B"},"G":{"cells":[49,48],"dir":2,"color":"R"},"H":{"cells":[55,54],"dir":0,"color":"R"},"I":{"cells":[57,58,66,67,59,51],"dir":2,"color":"G"},"J":{"cells":[52,60,68,69,61,62],"dir":3,"color":"G"}},"slots":2,"buses":["BBBBBB","GGGGGGGGGGGGGGGGGGGG","RRRR","BBBBBBBBBBBBBBBBBBBB"],"paintSeed":9,"lesson":["C"]},{"name":"Ракета","w":8,"h":10,"seed":3001300,"pieces":{"A":{"cells":[49,41,40,48,56],"dir":2,"color":"B"},"B":{"cells":[54,46,47,55,63],"dir":3,"color":"B"},"C":{"cells":[66,67,75],"dir":2,"color":"G"},"D":{"cells":[76,68,69],"dir":3,"color":"G"},"E":{"cells":[51,59],"dir":0,"color":"B"},"F":{"cells":[60,52],"dir":2,"color":"B"},"G":{"cells":[3,11,19,27,35,43,42],"dir":0,"color":"Y"},"H":{"cells":[45,44,36,28,20,12,4],"dir":1,"color":"Y"},"I":{"cells":[10,18,17,25,33,34,26],"dir":3,"color":"R"},"J":{"cells":[29,37,38,30,22,21,13],"dir":3,"color":"R"}},"slots":2,"buses":["GGGGGG","BBBBBBBBBBBBBB","YYYYYYYYYYYYYY","RRRRRRRRRRRRRR"],"paintSeed":72,"lesson":[]},{"name":"Бабочка","w":8,"h":9,"seed":4000214,"pieces":{"A":{"cells":[1,0,8,16],"dir":2,"color":"Y"},"B":{"cells":[23,15,7,6],"dir":1,"color":"Y"},"C":{"cells":[65,57,58,50,51,43,42],"dir":2,"color":"R"},"D":{"cells":[45,44,52,53,61,62,70],"dir":0,"color":"R"},"E":{"cells":[56,48,49,41],"dir":3,"color":"G"},"F":{"cells":[63,55,54,46],"dir":3,"color":"G"},"G":{"cells":[18,10,9],"dir":2,"color":"Y"},"H":{"cells":[14,13,21],"dir":1,"color":"Y"},"I":{"cells":[19,27,26,25,17],"dir":0,"color":"Y"},"J":{"cells":[20,28,29,30,22],"dir":3,"color":"Y"},"K":{"cells":[35,34],"dir":0,"hood":true,"color":"B"},"L":{"cells":[36,37],"dir":3,"hood":true,"color":"B"}},"slots":4,"buses":["BBBB","YYYYYYYYYYYYYYYYYYYYYYYY","RRRRRRRRRRRRRR","GGGGGGGG"],"paintSeed":2,"lesson":["B"]},{"name":"Якорь","w":8,"h":9,"seed":5000307,"pieces":{"A":{"cells":[3,2],"dir":1,"color":"R"},"B":{"cells":[5,4],"dir":2,"color":"R"},"C":{"cells":[19,18,10],"dir":2,"hood":true,"color":"B"},"D":{"cells":[20,21,13],"dir":3,"hood":true,"color":"B"},"E":{"cells":[49,48,40],"dir":0,"color":"G"},"F":{"cells":[47,55,54],"dir":3,"color":"G"},"G":{"cells":[25,26,27,35,43,51],"dir":3,"color":"Y","colors":"YRRRRR"},"H":{"cells":[30,29,28,36,44,52],"dir":0,"color":"Y","colors":"YRRRRR"},"I":{"cells":[57,58,66,67,59],"dir":0,"color":"G"},"J":{"cells":[62,61,69,68,60],"dir":0,"color":"G"}},"slots":2,"buses":["YY","GGGGGGGGGGGGGGGG","BBBBBB","RRRRRRRRRRRRRR"],"paintSeed":7,"lesson":["G","H"]},{"name":"Звезда","w":10,"h":9,"seed":6003683,"pieces":{"A":{"cells":[30,31,41,42],"dir":2,"color":"R","colors":"RBBB"},"B":{"cells":[39,38,48,47],"dir":0,"color":"R","colors":"RBBB"},"C":{"cells":[4,14,13,23,33,32],"dir":3,"color":"Y"},"D":{"cells":[37,36,26,16,15,5],"dir":2,"color":"Y"},"E":{"cells":[24,34],"dir":1,"hood":true,"color":"B"},"F":{"cells":[35,25],"dir":2,"hood":true,"color":"B"},"G":{"cells":[43,44,54,64,74],"dir":2,"color":"R"},"H":{"cells":[75,65,55,45,46],"dir":3,"color":"R"},"I":{"cells":[72,71,81],"dir":0,"color":"R"},"J":{"cells":[88,78,77],"dir":3,"color":"R"},"K":{"cells":[61,62,63,53,52],"dir":0,"color":"G","colors":"GGGGR"},"L":{"cells":[68,67,66,56,57],"dir":0,"color":"G","colors":"GGGGR"}},"slots":4,"buses":["GGGGGGGG","RRRRRRRRRRRRRRRRRRRR","YYYYYYYYYYYY","BBBBBBBBBB"],"paintSeed":80,"lesson":[]},{"name":"Краб","w":10,"h":9,"seed":7002307,"pieces":{"A":{"cells":[54,44],"dir":1,"color":"R"},"B":{"cells":[45,55],"dir":0,"color":"R"},"C":{"cells":[64,63,53,43,42,41,40],"dir":0,"color":"B","colors":"BBBBBBY"},"D":{"cells":[65,66,56,46,47,48,49],"dir":0,"color":"B","colors":"BBBBBBY"},"E":{"cells":[0,10,11,12,2],"dir":3,"color":"G","colors":"GGGGB"},"F":{"cells":[9,19,18,17,7],"dir":1,"color":"G","colors":"GGGGB"},"G":{"cells":[32,31,21],"dir":0,"hood":true,"color":"R"},"H":{"cells":[37,38,28],"dir":3,"hood":true,"color":"R"},"I":{"cells":[80,70,71,61,62,52],"dir":2,"color":"R"},"J":{"cells":[57,67,68,78,79,89],"dir":3,"turn":true,"color":"R"},"K":{"cells":[74,73,83],"dir":0,"color":"Y"},"L":{"cells":[75,76,86],"dir":3,"color":"Y"},"M":{"cells":[33,34,24],"dir":0,"color":"G"},"N":{"cells":[25,35,36],"dir":3,"color":"G"}},"slots":3,"buses":["GGGGGGGGGGGGGG","RRRRRRRRRRRRRRRRRRRRRR","BBBBBBBBBBBBBB","YYYYYYYY"],"paintSeed":31,"lesson":["E"]},{"name":"Снежинка","w":10,"h":10,"seed":8000054,"pieces":{"A":{"cells":[24,23,22,12,11,1],"dir":2,"color":"G"},"B":{"cells":[8,18,17,27,26,25],"dir":3,"color":"G"},"C":{"cells":[44,54,53,52],"dir":1,"color":"G"},"D":{"cells":[57,56,55,45],"dir":1,"color":"G"},"E":{"cells":[63,64,74,84,94],"dir":3,"hood":true,"color":"B"},"F":{"cells":[66,65,75,85,95],"dir":2,"hood":true,"color":"B"},"G":{"cells":[14,4],"dir":2,"turn":true,"color":"R"},"H":{"cells":[15,5],"dir":3,"color":"R"},"I":{"cells":[73,72,82,81,91],"dir":2,"color":"B","colors":"BYYYY"},"J":{"cells":[76,77,87,88,98],"dir":2,"color":"B","colors":"BYYYY"},"K":{"cells":[30,40,41,42],"dir":0,"color":"Y"},"L":{"cells":[39,49,48,47],"dir":3,"color":"Y"},"M":{"cells":[51,50,60],"dir":2,"color":"Y","colors":"YGG"},"N":{"cells":[58,59,69],"dir":2,"color":"Y","colors":"YGG"},"O":{"cells":[43,33,34],"dir":3,"color":"Y"},"P":{"cells":[46,36,35],"dir":2,"color":"Y"}},"slots":3,"buses":["BBBBBBBBBBBB","YYYYYYYYYYYYYYYYYYYYYYYY","GGGGGGGGGGGGGGGGGGGGGGGG","RRRR"],"paintSeed":17,"lesson":[]},{"name":"Корона","w":10,"h":9,"seed":9001998,"pieces":{"A":{"cells":[82,81,71],"dir":1,"color":"B"},"B":{"cells":[87,88,78],"dir":0,"color":"B"},"C":{"cells":[62,72,73,63,64],"dir":0,"hood":true,"color":"G"},"D":{"cells":[67,77,76,66,65],"dir":0,"hood":true,"color":"G"},"E":{"cells":[83,84,74],"dir":2,"color":"Y","colors":"YYB"},"F":{"cells":[86,85,75],"dir":2,"color":"Y","colors":"YYB"},"G":{"cells":[12,13],"dir":2,"turn":true,"color":"Y"},"H":{"cells":[16,17],"dir":3,"color":"Y"},"I":{"cells":[54,44,43,42,41],"dir":1,"color":"Y"},"J":{"cells":[55,45,46,47,48],"dir":1,"color":"Y"},"K":{"cells":[10,20,30,31,32,22],"dir":3,"color":"R","colors":"RRRRRY"},"L":{"cells":[19,29,39,38,37,27],"dir":0,"color":"R","colors":"RRRRRY"},"M":{"cells":[23,33,34,24,14,4],"dir":0,"color":"R"},"N":{"cells":[5,15,25,35,36,26],"dir":3,"color":"R"},"O":{"cells":[61,51,52,53],"dir":2,"color":"B","colors":"BBBG"},"P":{"cells":[68,58,57,56],"dir":1,"color":"B","colors":"BBBG"}},"slots":3,"buses":["RRRRRRRRRRRRRRRRRRRRRR","YYYYYYYYYYYYYYYYYYYY","BBBBBBBBBBBBBB","GGGGGGGGGGGG"],"paintSeed":42,"lesson":[]},{"name":"Сова","w":10,"h":12,"seed":10001813,"pieces":{"A":{"cells":[24,14],"dir":1,"color":"R"},"B":{"cells":[15,25],"dir":0,"color":"R"},"C":{"cells":[111,112,102,103,93,94],"dir":0,"color":"Y"},"D":{"cells":[118,117,107,106,96,95],"dir":0,"color":"Y"},"E":{"cells":[1,11,12],"dir":0,"color":"B"},"F":{"cells":[8,18,17],"dir":3,"color":"B"},"G":{"cells":[53,52,62],"dir":1,"hood":true,"color":"R"},"H":{"cells":[56,57,67],"dir":2,"hood":true,"color":"R"},"I":{"cells":[30,40,41,31,21,22,23],"dir":3,"color":"G"},"J":{"cells":[39,49,48,38,28,27,26],"dir":0,"color":"G"},"K":{"cells":[63,73,72,82],"dir":3,"color":"R"},"L":{"cells":[87,77,76,66],"dir":1,"color":"R"},"M":{"cells":[71,61,51,50],"dir":3,"color":"G","colors":"GYYY"},"N":{"cells":[78,68,58,59],"dir":1,"color":"G","colors":"GYYY"},"O":{"cells":[34,44,54,64,74,84,83],"dir":3,"color":"B"},"P":{"cells":[86,85,75,65,55,45,35],"dir":1,"color":"B"},"Q":{"cells":[92,91,81],"dir":0,"color":"Y"},"R":{"cells":[88,98,97],"dir":3,"turn":true,"color":"Y"},"S":{"cells":[12,11],"dir":1,"color":"R"}},"slots":4,"gate":{"after":"E","cell":10,"inward":1,"move":"S"},"buses":["GGGGGGGGGGGGGGGG","BBBBBBBBBBBBBBBBBBBB","RRRRRRRRRRRRRRRRRRRR","YYYYYYYYYYYYYYYYYYYYYYYY"],"paintSeed":111,"lesson":["E"]},{"name":"Ёлка","w":10,"h":12,"seed":11004872,"pieces":{"A":{"cells":[63,64,54],"dir":3,"color":"R"},"B":{"cells":[55,65,66],"dir":3,"color":"R"},"C":{"cells":[61,71,70],"dir":3,"color":"Y"},"D":{"cells":[79,78,68],"dir":1,"turn":true,"color":"Y"},"E":{"cells":[94,104,103,102,101,100],"dir":0,"hood":true,"color":"Y"},"F":{"cells":[95,105,106,107,108,109],"dir":3,"hood":true,"color":"Y"},"G":{"cells":[4,14,13,23,24,34,44],"dir":1,"color":"G"},"H":{"cells":[45,35,25,26,16,15,5],"dir":1,"color":"G"},"I":{"cells":[22,32,31],"dir":1,"color":"G"},"J":{"cells":[27,37,38],"dir":0,"color":"G"},"K":{"cells":[62,52,53,43,33],"dir":3,"color":"R","colors":"RRRRY"},"L":{"cells":[67,57,56,46,36],"dir":3,"color":"R","colors":"RRRRY"},"M":{"cells":[84,74,73],"dir":3,"color":"B"},"N":{"cells":[85,75,76],"dir":1,"color":"B"},"O":{"cells":[114,113],"dir":1,"color":"B"},"P":{"cells":[116,115],"dir":0,"color":"B"},"Q":{"cells":[72,82,83,93,92,91],"dir":0,"color":"Y","colors":"YBBBBB"},"R":{"cells":[77,87,86,96,97,98],"dir":1,"color":"Y","colors":"YBBBBB"},"S":{"cells":[26,16],"dir":1,"color":"G"}},"slots":3,"gate":{"after":"H","cell":6,"inward":2,"move":"S"},"buses":["RRRRRRRRRRRRRR","GGGGGGGGGGGGGGGGGGGGGG","YYYYYYYYYYYYYYYYYYYYYY","BBBBBBBBBBBBBBBBBBBB"],"paintSeed":145,"lesson":[]},{"name":"Кубок","w":10,"h":12,"seed":12015538,"pieces":{"A":{"cells":[93,94,104,114,113,112,111],"dir":0,"color":"B"},"B":{"cells":[118,117,116,115,105,95,96],"dir":1,"color":"B"},"C":{"cells":[3,4,14],"dir":2,"turn":true,"color":"B","colors":"BBG"},"D":{"cells":[6,5,15],"dir":1,"color":"B","colors":"BBG"},"E":{"cells":[12,2,1],"dir":2,"color":"G"},"F":{"cells":[8,7,17],"dir":2,"color":"G"},"G":{"cells":[11,21,20],"dir":0,"color":"G"},"H":{"cells":[29,28,18],"dir":1,"color":"G"},"I":{"cells":[43,33,34,44,54,64],"dir":3,"color":"Y"},"J":{"cells":[46,36,35,45,55,65],"dir":1,"color":"Y"},"K":{"cells":[84,74,73,63],"dir":3,"color":"R"},"L":{"cells":[85,75,76,66],"dir":3,"color":"R"},"M":{"cells":[24,23,13],"dir":1,"color":"R"},"N":{"cells":[25,26,16],"dir":2,"color":"R"},"O":{"cells":[103,102],"dir":2,"hood":true,"color":"B"},"P":{"cells":[106,107],"dir":2,"hood":true,"color":"B"},"Q":{"cells":[53,52,62],"dir":1,"color":"Y"},"R":{"cells":[67,57,56],"dir":2,"color":"Y"},"S":{"cells":[51,41,40,30],"dir":3,"color":"R"},"T":{"cells":[39,49,48,58],"dir":0,"color":"R"},"U":{"cells":[117,118],"dir":2,"color":"R"}},"slots":4,"gate":{"after":"B","cell":119,"inward":3,"move":"U"},"buses":["RRRRRRRRRRRRRRRRRRRRRRRR","YYYYYYYYYYYYYYYYYY","BBBBBBBBBBBBBBBBBBBBBB","GGGGGGGGGGGGGG"],"paintSeed":258,"lesson":[]}];
+const avenue=true,underlay=true;
+const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"cells":[11,19],"dir":1,"color":"Y"},"B":{"cells":[20,12],"dir":2,"color":"Y"},"C":{"cells":[18,26,27,35],"dir":1,"color":"R"},"D":{"cells":[21,29,28,36],"dir":0,"color":"R"},"E":{"cells":[10,2,1,9,8,16,24],"dir":2,"color":"G"},"F":{"cells":[31,23,15,14,6,5,13],"dir":1,"color":"G"},"G":{"cells":[51,43,42,34,33,25,17],"dir":3,"color":"B"},"H":{"cells":[52,44,45,37,38,30,22],"dir":3,"color":"B"}},"slots":3,"buses":["BBBBBBBBBBBBBB","RRRRRRRR","GGGGGGGGGGGGGG","YYYY"],"paintSeed":48,"tutorial":true,"lesson":["G","F"]},{"name":"Тюльпан","w":8,"h":9,"seed":2002123,"pieces":{"A":{"cells":[3,11,19,27,35,34,33],"dir":1,"color":"B"},"B":{"cells":[38,37,36,28,20,12,4],"dir":1,"color":"B"},"C":{"cells":[24,16],"dir":1,"color":"B"},"D":{"cells":[31,23],"dir":2,"color":"B"},"E":{"cells":[43,51,59,67,66],"dir":1,"color":"R"},"F":{"cells":[44,52,60,68,69],"dir":0,"color":"R"},"G":{"cells":[48,49,57,58],"dir":3,"color":"R"},"H":{"cells":[61,62,54,55],"dir":3,"color":"R"},"I":{"cells":[0,8,9,17,18,26,25],"dir":1,"color":"Y"},"J":{"cells":[7,15,14,22,21,29,30],"dir":0,"color":"Y"}},"slots":3,"buses":["BBBBBB","RRRRRRRRRRRRRRRRRR","YYYYYYYYYYYYYY","BBBBBBBBBBBB"],"paintSeed":15,"lesson":["B"]},{"name":"Ракета","w":8,"h":10,"seed":3015861,"pieces":{"A":{"cells":[51,59],"dir":1,"color":"Y"},"B":{"cells":[60,52],"dir":1,"color":"Y"},"C":{"cells":[42,43,35,27,19,11,3],"dir":3,"color":"B"},"D":{"cells":[45,44,36,28,20,12,4],"dir":2,"color":"B"},"E":{"cells":[66,67,75],"dir":0,"color":"G"},"F":{"cells":[69,68,76],"dir":2,"color":"G"},"G":{"cells":[49,41,40,48,56],"dir":1,"color":"B"},"H":{"cells":[63,55,47,46,54],"dir":2,"color":"B"},"I":{"cells":[10,18,17,25,33,34,26],"dir":1,"color":"R"},"J":{"cells":[13,21,22,30,38,37,29],"dir":0,"color":"R"}},"slots":3,"buses":["YYYY","BBBBBBBBBBBBBBBBBBBBBBBB","GGGGGG","RRRRRRRRRRRRRR"],"paintSeed":12,"lesson":[]},{"name":"Бабочка","w":8,"h":9,"seed":4000293,"pieces":{"A":{"cells":[16,17,25],"dir":0,"hood":true,"color":"G"},"B":{"cells":[23,22,30],"dir":0,"hood":true,"color":"G"},"C":{"cells":[26,18,19,27,35,43,51],"dir":2,"color":"B"},"D":{"cells":[52,44,36,28,20,21,29],"dir":2,"color":"B"},"E":{"cells":[10,9,1,0,8],"dir":2,"color":"R"},"F":{"cells":[15,7,6,14,13],"dir":1,"color":"R"},"G":{"cells":[65,57,58,50,49],"dir":2,"color":"G"},"H":{"cells":[54,53,61,62,70],"dir":0,"color":"G"},"I":{"cells":[48,56],"dir":0,"color":"Y"},"J":{"cells":[63,55],"dir":3,"color":"Y"},"K":{"cells":[41,42,34],"dir":3,"color":"G"},"L":{"cells":[37,45,46],"dir":3,"color":"G"}},"slots":3,"buses":["BBBBBBBBBBBBBB","GGGGGGGGGGGGGGGGGGGGGG","RRRRRRRRRR","YYYY"],"paintSeed":5,"lesson":["D"]},{"name":"Якорь","w":8,"h":9,"seed":5004658,"pieces":{"A":{"cells":[18,10,2,3],"dir":2,"color":"R"},"B":{"cells":[4,5,13,21],"dir":2,"color":"R"},"C":{"cells":[66,67,59,51,43,35],"dir":3,"color":"Y","colors":"YRRRRR"},"D":{"cells":[69,68,60,52,44,36],"dir":1,"color":"Y","colors":"YRRRRR"},"E":{"cells":[19,27,26,25],"dir":1,"hood":true,"color":"G"},"F":{"cells":[30,29,28,20],"dir":2,"hood":true,"color":"G"},"G":{"cells":[40,48,49],"dir":0,"color":"B"},"H":{"cells":[54,55,47],"dir":3,"color":"B"},"I":{"cells":[58,57],"dir":2,"color":"B"},"J":{"cells":[62,61],"dir":2,"color":"B"}},"slots":3,"buses":["YY","BBBBBBBBBB","GGGGGGGG","RRRRRRRRRRRRRRRRRR"],"paintSeed":1,"lesson":["C","D"]},{"name":"Звезда","w":10,"h":9,"seed":6006918,"pieces":{"A":{"cells":[61,62,72,71,81],"dir":3,"color":"G"},"B":{"cells":[68,67,77,78,88],"dir":0,"color":"G"},"C":{"cells":[30,31,32,33,43,53],"dir":2,"color":"Y","colors":"YYYYYR"},"D":{"cells":[39,38,37,36,46,56],"dir":1,"color":"Y","colors":"YYYYYR"},"E":{"cells":[74,64,63],"dir":1,"hood":true,"color":"B"},"F":{"cells":[75,65,66],"dir":1,"hood":true,"color":"B"},"G":{"cells":[4,14],"dir":3,"color":"Y"},"H":{"cells":[15,5],"dir":3,"color":"Y"},"I":{"cells":[13,23,24,34,44,54],"dir":3,"color":"R","colors":"RRRRRG"},"J":{"cells":[16,26,25,35,45,55],"dir":3,"color":"R","colors":"RRRRRG"},"K":{"cells":[52,42,41],"dir":2,"color":"R"},"L":{"cells":[57,47,48],"dir":3,"color":"R"}},"slots":3,"buses":["YYYYYYYYYYYYYY","RRRRRRRRRRRRRRRRRR","GGGGGGGGGGGG","BBBBBB"],"paintSeed":18,"lesson":[]},{"name":"Краб","w":10,"h":9,"seed":7016788,"pieces":{"A":{"cells":[53,63],"dir":0,"color":"R","colors":"RY"},"B":{"cells":[56,66],"dir":3,"color":"R","colors":"RY"},"C":{"cells":[43,44,54,64],"dir":0,"color":"G"},"D":{"cells":[65,55,45,46],"dir":3,"color":"G"},"E":{"cells":[2,12,11,10,0],"dir":1,"color":"B"},"F":{"cells":[9,19,18,17,7],"dir":0,"color":"B"},"G":{"cells":[80,70,71,61],"dir":2,"color":"R"},"H":{"cells":[68,78,79,89],"dir":3,"color":"R"},"I":{"cells":[24,34,33,32,42,52,62],"dir":3,"hood":true,"color":"B"},"J":{"cells":[25,35,36,37,47,57,67],"dir":1,"hood":true,"color":"B"},"K":{"cells":[21,31,41,40],"dir":0,"color":"G"},"L":{"cells":[49,48,38,28],"dir":0,"turn":true,"color":"G"},"M":{"cells":[74,73,83],"dir":1,"color":"Y"},"N":{"cells":[75,76,86],"dir":2,"color":"Y"}},"slots":3,"buses":["BBBBBBBBBBBBBBBBBBBBBBBB","GGGGGGGGGGGGGGGG","RRRRRRRRRR","YYYYYYYY"],"paintSeed":9,"lesson":["F"]},{"name":"Снежинка","w":10,"h":10,"seed":8073223,"pieces":{"A":{"cells":[30,40,41,42],"dir":0,"color":"G"},"B":{"cells":[39,49,48,47],"dir":3,"color":"G"},"C":{"cells":[63,73,72],"dir":0,"color":"Y"},"D":{"cells":[77,76,66],"dir":2,"color":"Y"},"E":{"cells":[60,50,51],"dir":1,"color":"G"},"F":{"cells":[58,59,69],"dir":0,"color":"G"},"G":{"cells":[94,84,74,64,54,53,52],"dir":3,"hood":true,"color":"B"},"H":{"cells":[95,85,75,65,55,56,57],"dir":3,"hood":true,"color":"B"},"I":{"cells":[11,1],"dir":2,"color":"R"},"J":{"cells":[18,8],"dir":1,"color":"R"},"K":{"cells":[82,81,91],"dir":2,"color":"B","colors":"BYY"},"L":{"cells":[87,88,98],"dir":3,"color":"B","colors":"BYY"},"M":{"cells":[33,23,22,12],"dir":3,"color":"Y","colors":"YGGG"},"N":{"cells":[36,26,27,17],"dir":1,"turn":true,"color":"Y","colors":"YGGG"},"O":{"cells":[43,44,34,24,14,4],"dir":0,"color":"Y"},"P":{"cells":[46,45,35,25,15,5],"dir":2,"color":"Y"}},"slots":3,"buses":["BBBBBBBBBBBBBBBB","YYYYYYYYYYYYYYYYYYYYYYYY","GGGGGGGGGGGGGGGGGGGG","RRRR"],"paintSeed":51,"lesson":[]},{"name":"Корона","w":10,"h":9,"seed":9036232,"pieces":{"A":{"cells":[33,23,24],"dir":3,"color":"Y"},"B":{"cells":[25,26,36],"dir":3,"turn":true,"color":"Y"},"C":{"cells":[42,41,31,30,20,10],"dir":1,"color":"B"},"D":{"cells":[19,29,39,38,48,47],"dir":0,"color":"B"},"E":{"cells":[83,82,72],"dir":0,"color":"G"},"F":{"cells":[77,87,86],"dir":0,"color":"G"},"G":{"cells":[34,44,43,53,54,64],"dir":1,"color":"Y","colors":"YYYYYG"},"H":{"cells":[35,45,46,56,55,65],"dir":0,"color":"Y","colors":"YYYYYG"},"I":{"cells":[52,51,61],"dir":1,"hood":true,"color":"Y"},"J":{"cells":[57,58,68],"dir":0,"hood":true,"color":"Y"},"K":{"cells":[62,63,73,74,84],"dir":3,"color":"G"},"L":{"cells":[85,75,76,66,67],"dir":3,"color":"G"},"M":{"cells":[81,71],"dir":2,"color":"R"},"N":{"cells":[88,78],"dir":3,"color":"R"},"O":{"cells":[32,22,12,13,14,4],"dir":3,"color":"B"},"P":{"cells":[5,15,16,17,27,37],"dir":1,"color":"B"}},"slots":3,"buses":["BBBBBBBBBBBBBBBBBBBBBBBB","YYYYYYYYYYYYYYYYYYYYYY","GGGGGGGGGGGGGGGGGG","RRRR"],"paintSeed":23,"lesson":[]},{"name":"Сова","w":10,"h":12,"seed":10012462,"pieces":{"A":{"cells":[74,64,63],"dir":1,"color":"G"},"B":{"cells":[75,65,66],"dir":2,"color":"G"},"C":{"cells":[12,11,1],"dir":1,"color":"R","colors":"RRG"},"D":{"cells":[17,18,8],"dir":3,"turn":true,"color":"R","colors":"RRG"},"E":{"cells":[52,51],"dir":0,"hood":true,"color":"R"},"F":{"cells":[57,58],"dir":3,"hood":true,"color":"R"},"G":{"cells":[41,40,50],"dir":1,"color":"Y"},"H":{"cells":[59,49,48],"dir":1,"color":"Y"},"I":{"cells":[91,81,71,61,62],"dir":1,"color":"B"},"J":{"cells":[67,68,78,88,98],"dir":0,"color":"B"},"K":{"cells":[72,82,92,102,112,111],"dir":1,"color":"B"},"L":{"cells":[118,117,107,97,87,77],"dir":0,"color":"B"},"M":{"cells":[30,31,21,22,23,24,14],"dir":2,"color":"Y"},"N":{"cells":[15,25,26,27,28,38,39],"dir":0,"color":"Y"},"O":{"cells":[34,44,54,53],"dir":1,"color":"R"},"P":{"cells":[35,45,55,56],"dir":0,"color":"R"},"Q":{"cells":[73,83,84,94,93,103],"dir":0,"color":"G"},"R":{"cells":[106,96,95,85,86,76],"dir":2,"color":"G"},"S":{"cells":[93,103],"dir":0,"color":"G"}},"slots":3,"gate":{"after":"Q","cell":113,"inward":0,"move":"S"},"buses":["YYYYYYYYYYYYYYYYYYYY","RRRRRRRRRRRRRRRR","GGGGGGGGGGGGGGGGGGGGGG","BBBBBBBBBBBBBBBBBBBBBB"],"paintSeed":33,"lesson":["H"]},{"name":"Ёлка","w":10,"h":12,"seed":11006501,"pieces":{"A":{"cells":[93,94,84,74,64,54,44],"dir":2,"color":"Y"},"B":{"cells":[45,55,65,75,85,95,96],"dir":1,"color":"Y"},"C":{"cells":[70,71,72,73,63,53,43],"dir":2,"color":"G"},"D":{"cells":[79,78,77,76,66,56,46],"dir":1,"color":"G"},"E":{"cells":[114,104],"dir":1,"color":"R"},"F":{"cells":[105,115],"dir":1,"color":"R"},"G":{"cells":[113,103,102],"dir":1,"color":"R"},"H":{"cells":[107,106,116],"dir":0,"turn":true,"color":"R"},"I":{"cells":[13,23,22],"dir":1,"hood":true,"color":"G"},"J":{"cells":[27,26,16],"dir":2,"hood":true,"color":"G"},"K":{"cells":[91,101,100],"dir":1,"color":"B"},"L":{"cells":[98,108,109],"dir":1,"color":"B"},"M":{"cells":[61,62,52],"dir":0,"color":"B"},"N":{"cells":[57,67,68],"dir":3,"color":"B"},"O":{"cells":[92,82,83],"dir":1,"color":"B"},"P":{"cells":[86,87,97],"dir":2,"color":"B"},"Q":{"cells":[4,14,24,34,33,32,31],"dir":1,"color":"R","colors":"RRRRRRY"},"R":{"cells":[5,15,25,35,36,37,38],"dir":1,"color":"R","colors":"RRRRRRY"},"S":{"cells":[32,31],"dir":1,"color":"G"}},"slots":3,"gate":{"after":"Q","cell":30,"inward":1,"move":"S"},"buses":["RRRRRRRRRRRRRRRRRRRRRR","YYYYYYYYYYYYYYYY","BBBBBBBBBBBBBBBBBB","GGGGGGGGGGGGGGGGGGGGGG"],"paintSeed":194,"lesson":[]},{"name":"Кубок","w":10,"h":12,"seed":12065335,"pieces":{"A":{"cells":[43,44,34],"dir":2,"color":"Y"},"B":{"cells":[35,45,46],"dir":3,"color":"Y"},"C":{"cells":[111,112,102,103,93],"dir":3,"color":"G"},"D":{"cells":[96,106,107,117,118],"dir":3,"color":"G"},"E":{"cells":[41,51,52,53,54],"dir":0,"color":"B","colors":"BBBBY"},"F":{"cells":[48,58,57,56,55],"dir":1,"color":"B","colors":"BBBBY"},"G":{"cells":[113,114,104],"dir":3,"color":"G"},"H":{"cells":[105,115,116],"dir":3,"color":"G"},"I":{"cells":[33,23,24],"dir":2,"color":"Y"},"J":{"cells":[36,26,25],"dir":3,"color":"Y"},"K":{"cells":[62,63,64,74,73],"dir":0,"color":"R"},"L":{"cells":[76,75,65,66,67],"dir":2,"color":"R"},"M":{"cells":[4,3,13,14],"dir":1,"color":"Y"},"N":{"cells":[15,16,6,5],"dir":2,"color":"Y"},"O":{"cells":[11,12,2,1],"dir":3,"color":"R"},"P":{"cells":[18,17,7,8],"dir":1,"color":"R"},"Q":{"cells":[21,20,30,40],"dir":0,"hood":true,"color":"B"},"R":{"cells":[28,29,39,49],"dir":0,"hood":true,"color":"B"},"S":{"cells":[84,94],"dir":1,"color":"G"},"T":{"cells":[85,95],"dir":0,"turn":true,"color":"G"},"U":{"cells":[17,18],"dir":0,"color":"Y"}},"slots":3,"gate":{"after":"P","cell":19,"inward":3,"move":"U"},"buses":["GGGGGGGGGGGGGGGGGGGG","RRRRRRRRRRRRRRRRRR","BBBBBBBBBBBBBBBB","YYYYYYYYYYYYYYYYYYYYYYYY"],"paintSeed":104,"lesson":[]}];
 
 (function () {
 
@@ -766,7 +794,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
   function controls(){
     undoBtn.disabled=!undos||!turns.length;
     undoBtn.querySelector('span').textContent=undos;
-    rescue.hidden=!endedAt||status(st)!=='loss'||!!queue.length;
+    rescue.hidden=!endedAt||status(st)!=='loss'||!!queue.length||game.slots>3;
   }
   function remember(move){
     turns.push({before:st,move});
@@ -816,8 +844,11 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
 
   let queue=[],wins=0,endedAt=0,flash=null,lastTime=0,shown,lastDraw=0,still=null;
   const point=v=>({x:margin+(((v%game.w)+game.w)%game.w+.5)*dx,y:top+(Math.floor(v/game.w)+.5)*u});
-  const busX=()=>W*.155;
-  const tray=i=>({x:W*.537+(i-benches()/2)*slotW+shake,y:trayY});
+  const busX=()=>W*(avenue?.163:.155);
+  const tray=i=>({x:W*(avenue?.354:.244)+Math.min(i,3)*slotW+shake,
+    y:i>3?boardY:trayY});
+  const walkY=()=>boardY-W*.032;
+  const slope=()=>avenue?Math.min(.29,(busY-W*.235-8)/(W*.705)):0;
   function load(index) {
     li=(index+LEVELS.length)%LEVELS.length;
     document.getElementById('number').textContent=li+1;
@@ -846,12 +877,12 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
     bottom=H-16-Math.max(0,slack-boardY-36)*.44;
     top=bottom-game.h*dx;
     s=dx*.98;
-    benchH=Math.min(W*.245,(boardY-roadY)*.41);
+    benchH=W*(avenue?.19:.225);
     roadH=boardY-roadY-benchH;
-    busW=Math.min(.259*W,roadH*1.04);
-    busY=roadY+roadH*.795;
-    trayY=boardY-benchH*.43;
-    slotW=Math.min(W*.905/(benches()+1),benchH*1.12);
+    busW=W*(avenue?.245:.255);
+    busY=boardY-W*(avenue?.21:.286);
+    trayY=boardY-W*(avenue?.133:.139);
+    slotW=W*(avenue?.171:.205);
     rescue.style.top=busY+'px';
     geometry();
     for(const q of queue){
@@ -859,7 +890,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
       q.exitSteps=q.track.length-geo[q.move].cells.length;
       q.walkUnits=q.track.length+Number(!!q.events[0]?.left);
     }
-    scene.ground({boardY,top,bottom,dx,roadY,roadH,busY,busW,slotW,trayY,slots:benches(),tray});
+    scene.ground({boardY,top,bottom,dx,roadY,roadH,busY,busW,slotW,trayY,slots:benches(),tray,slope:slope(),busX:busX()});
   }
 
   function geometry(){
@@ -901,10 +932,10 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
     rim(r.dir===0?end.x:side,top-9);
     // Approach the bus on the left of the benches. Keep this leg
     // independent of bench shake, so the path stays put during a warning.
-    const aisle=busX()-busW*.29;
+    const aisle=seat().x;
     rim(aisle,top-9);
-    rim(aisle,busY+busW*.43);
-    rim(busX()-busW*.29,busY+busW*.34);
+    rim(aisle,walkY());
+    rim(aisle,seat().y+busW*.245);
     return line;
   }
   function along(line,d){
@@ -917,7 +948,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
     let timeline=0;
     for(const [i,e] of events.entries()){
       e.start=timeline;
-      e.end=e.start+(i===0?walkMs+(e.n+Number(!!e.left)+Number(split(e)))*108:140+e.count*78);
+      e.end=e.start+(i===0?walkMs+(e.n+Number(!!e.left)+Number(split(e)))*108:160+e.count*240);
       timeline=e.leave=e.end+(e.closed?rollMs:0);
     }
     const doorAt=timeline;
@@ -967,10 +998,10 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
     const cells=geo[m].cells,n=cells.length,lead=R.vector[route.dir];
     const d=!moving?0:route.ok?walkDistance(q,t):Math.sin(Math.PI*t)*(q.exitSteps-.78);
     if(!moving){
-      scene.ribbon(cells,dx,cells.map((_,i)=>dye(m,i)),pv?.move===m);
+      if(underlay)scene.ribbon(cells,dx,cells.map((_,i)=>dye(m,i)),pv?.move===m);
       const effect=effects.get(m);
       const spin=effect?.spin&&!reduced?1-smooth(clamp((now-effect.time)/265)):0;
-      scene.arrow(cells[0],route.dir-spin,arrowScale(),dx,route.ok,game.pieces[m].turn);
+      scene.arrow(cells[0],route.dir-spin,arrowScale(),dx,game.pieces[m].turn);
     }
     const positions=cells.map((a,i)=>{
       const u=n-1-i+d;
@@ -986,9 +1017,9 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
           const e=q.events[0];
           if(left>=1&&i<e.count||t===1)return null;
           const to=destination(e,i),phase=clamp(left/(i<e.count?1:2)),hop=Math.sin(Math.PI*phase);
-          p=mixPoint(p,to,phase);
+          p=i<e.count?mixPoint(p,to,phase):platformStep(p,to,phase);
           size+=( (to.size||busW*.19)-size)*phase+hop*10;
-          return {...p,size,small:i<e.count,seat:phase===1,lift:hop*.84+phase*(i<e.count?.52:.16*slotW/size)};
+          return {...p,size,small:i<e.count,seat:phase===1,lift:i<e.count?hop*.65+phase*.52:clamp((phase-.8)*5)*.16*slotW/size};
         }
       }
       return {...p,size};
@@ -1000,7 +1031,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
       if(next&&!p.small&&Math.hypot(next.x-p.x,next.y-p.y)<1.55*Math.max(k,next.size))
         scene.link(p,next,Math.min(k,next.size),c,dir,dye(m,i+1));
       if(!prev||!next)scene.freeHand(p,dir,k,c);
-      scene.person(p.x,p.y,k,c,moving&&!reduced&&!p.seat?now*.025-i*.8:0,i===0?lead[0]*.87:0,p.lift||0);
+      scene.person(p.x,p.y,k,c,moving&&!reduced&&!p.seat?now*.025-i*.8:0,i===0?lead[0]*.87:0,p.lift||0,!moving&&i===0);
     }
   }
   function tunnel(q,f){
@@ -1035,7 +1066,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
     }
     ctx.restore();
   }
-  const arrowScale=()=>Math.max(.82,Math.min(1.3,dx*.018));
+  const arrowScale=()=>dx*.025;
   function leaders(q,now){
     for(const m of R.visible(game,shown)){
       if(q?.move===m)continue;
@@ -1083,7 +1114,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
   }
 
   function seat() {
-    return {x:busX()-busW*.29,y:busY+busW*.095};
+    return {x:busX()-busW*(.29-.25*slope()),y:busY+busW*(.095+.29*slope())};
   }
   const split=e=>e.count>0 && e.left>0;
   // Give the last pair an extra stride to release their hands.
@@ -1100,11 +1131,25 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
   function destination(e,i=0){
     return i<e.count?seat():benchSeat(e.slot,i-e.count,e.left);
   }
+  // All transfers run along the front promenade and turn at the door.
+  // Only the final hop onto a seat enters its bay.
+  function platformStep(door,seat,t){
+    const corner={x:door.x,y:walkY()},front={x:seat.x,y:walkY()};
+    if(t<.2)return mixPoint(door,corner,t*5);
+    if(t<.8)return mixPoint(corner,front,(t-.2)/.6);
+    const edge={x:seat.x,y:trayY+slotW*.31};
+    if(t<.88)return mixPoint(front,edge,(t-.8)/.08);
+    return mixPoint(edge,seat,(t-.88)/.12);
+  }
   const smooth=t=>t*t*(3-2*t);
   function roadPosition(index) {
     const q=clamp(index);
+    if(avenue){
+      const offset=index*W*(index<0?.32:.235);
+      return {x:busX()+offset,y:busY-offset*slope(),w:busW*(1-.145*q)};
+    }
     return {x:index<0?busX()+index*W*.32:busX()+q*W*.26+Math.max(0,index-1)*W*.23,
-      y:busY-q*roadH*.115,w:busW*(1-.17*q)};
+      y:busY-q*W*.026,w:busW*(1-.17*q)};
   }
   function roadTraffic(id,free,roll){
     atStop=id;progress=roll;
@@ -1135,8 +1180,8 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000082,"pieces":{"A":{"
         if(i>0 && !done) {
           leaving={move:e.move,boarded};
           const origin=benchSeat(e.from,boarded,e.n),phase=clamp(arrival-boarded);
-          const a=mixPoint(origin,destination(e,boarded),phase);
-          scene.person(a.x,a.y-8*Math.sin(Math.PI*phase),origin.size+12*Math.sin(Math.PI*phase),R.colors(p).slice(-e.n)[boarded],phase*9,0,.57+Math.sin(Math.PI*phase)*.54);
+          const a=platformStep(seat(),origin,1-phase);
+          scene.person(a.x,a.y,origin.size+4*Math.sin(Math.PI*phase),R.colors(p).slice(-e.n)[boarded],phase*16,0,Math.max(0,1-phase*4)*.16*slotW/origin.size);
         }
         if(split(e) && !done){
           if(i===0 && arrival>=e.count-1.5 && arrival<e.count-.5){
