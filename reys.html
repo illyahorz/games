@@ -817,46 +817,50 @@ function toyScene(canvas){
     stick({x:p.x,y:p.y+s*.32},end,s,paint[c]);
     model(end.x,end.y,s)(dots,peach,0,.34,0,.081,.082,.08);
   }
-  const ribbonInk={G:'#58d898',B:'#60b5ff',Y:'#ffdb50',R:'#ff826f'};
-  // Open the dotted edge only towards a neighbour holding this child's hand.
-  function stitching(cells,i,s){
-    const a=cells[i];
-    let mask=0;
-    for(const b of [cells[i-1],cells[i+1]])if(b)
-      mask|=b.x>a.x?1:b.y>a.y?2:b.x<a.x?4:8;
-    const tile=stamp('stitch'+mask,c=>{
-      c.fillStyle='#fffbe799';
-      c.beginPath();c.arc(0,0,58,0,2*Math.PI);
-      for(let j=0;j<4;j++){
-        if(mask&(1<<j))c.rect(0,-58,64,116);
-        c.rotate(Math.PI/2);
-      }
-      c.fill();
+  // v38 (owner 2026-12-19: «дружный рейс с узкой наклейкой сделаем пока основным»):
+  // the chain line is a saturated sticker with a white rim, 0.42 of a cell wide.
+  const solid={R:'#ef3023',Y:'#ffb400',B:'#0473ef',G:'#00b963',N:'#e3e8da'};
+  // One disc and two half-links per child per coat. Stop each colour at
+  // the midpoint of the handhold, including on two-colour chains.
+  const flat=new T.MeshBasicMaterial();
+  const caps=batch(new T.CylinderGeometry(1,1,2,32),flat,840);
+  const bars=batch(new T.BoxGeometry(2,2,2),flat,1680);
+  function stitching(mask){
+    return stamp('seam'+mask,c=>{
       c.fillStyle=shoe;
       for(let j=0;j<4;j++){
-        if(!(mask&(1<<j)))for(let k=-4;k<=4;k++){
-          const y=k*14;
-          const side=mask&(1<<((j+(k<0?3:1))%4));
-          if(!side&&Math.abs(k)>2)continue;
-          c.beginPath();c.arc(side?56:Math.sqrt(56*56-y*y),y,4,0,2*Math.PI);c.fill();
+        if(!(mask&(1<<j)))for(let k=-2;k<=2;k++){
+          const y=k*14,side=mask&(1<<((j+(k<0?3:1))%4));
+          c.beginPath();c.arc(side?47:Math.sqrt(47*47-y*y),y,4,0,2*Math.PI);c.fill();
         }
         c.rotate(Math.PI/2);
       }
     });
-    model(a.x,a.y+s*.044,s)(tile,white,0,.01,0,.5,.5/sin,1,-Math.PI/2);
   }
   function ribbon(cells,s,colors,active){
-    for(let i=0;i<cells.length;i++){
-      if(colors[i]==='N'){stitching(cells,i,s);continue;}
-      const ink=active?'#ffef7a':ribbonInk[colors[i]];
-      const p=floor(cells[i].x,cells[i].y),r=s*p.k;
-      put(balls,ink,p.x,.006*r,p.z+.119*r,.456*r,.037*r,.52*r);
-      if(!i)continue;
-      const q=floor(cells[i-1].x,cells[i-1].y);
-      const h=Math.abs(p.x-q.x)>Math.abs(p.z-q.z);
-      put(boxes,ink,(p.x+q.x)/2,.006*r,(p.z+q.z)/2+.119*r,
-        h?Math.abs(p.x-q.x)*.54:.455*r,.034*r,h?.52*r:Math.abs(p.z-q.z)*.54);
-    }
+    cells.forEach((a,i)=>{
+      const color=colors[i],o=model(a.x,a.y+s*.075,s);
+      let mask=0;
+      for(const b of [cells[i-1],cells[i+1]])if(b)
+        mask|=b.x>a.x?1:b.y>a.y?2:b.x<a.x?4:8;
+      function coat(radius,ink,top,depth=.003){
+        const y=top-depth/2;
+        o(caps,ink,0,y,0,radius,depth/2,radius/sin);
+        for(let j=0;j<4;j++)if(mask&(1<<j)){
+          const x=j%2?0:j===0 ? .25 : -.25,z=j%2?(j===1 ? .25 : -.25):0;
+          o(bars,ink,x,y,z/sin,x ? .25 : radius,depth/2,(x?radius:.25)/sin);
+        }
+      }
+      if(active){
+        coat(.496,shoe,.002);
+        coat(.448,white,.006);
+        coat(.392,'#fff35a',.01);
+      }else{
+        coat(.42,white,.002);
+        coat(.42-Math.min(.088,2.8/s),solid[color],.007);
+      }
+      if(color==='N')o(stitching(mask),white,0,.02,0,.43,.43/sin,1,-Math.PI/2);
+    });
   }
   const arrowMap=stamp('arrow',c=>{
     const shape=new Path2D('M0 -50L51 -1H26V46H-26V-1H-51Z');
