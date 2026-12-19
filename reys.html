@@ -577,7 +577,7 @@ function toyScene(canvas){
       c.beginPath();move(-2,boardY);vertex(side,boardY);vertex(side,H-base);
       vertex(W-side,H-base);vertex(W-side,boardY);vertex(W+2,boardY);
       vertex(W+2,H+2);vertex(-2,H+2);c.closePath();
-      c.fillStyle='#dfdfb5';c.fill();
+      c.fillStyle='#f2d9ae';c.fill();
       c.beginPath();
       for(let y=H-base;y>boardY;y-=base){
         move(0,y);vertex(side,y);move(W-side,y);vertex(W,y);
@@ -585,8 +585,8 @@ function toyScene(canvas){
       for(let x=W/2;x<W-side;x+=base)for(const a of [x,W-x]){
         move(a,H-base);vertex(a,H+2);
       }
-      c.lineWidth=1;c.strokeStyle='#a6aa86';c.stroke();
-      kerb(side,'#889968',3);kerb(side-1,'#fff4ce',2);
+      c.lineWidth=1;c.strokeStyle='#c497625c';c.stroke();
+      kerb(side,'#c99b69',2.5);kerb(side-1,'#fff4ce',1.5);
       const lane=x=>busY-(x-busX)*slope-busW*.08;
       c.beginPath();
       for(const x of [-W,W*2])vertex(x,lane(x));
@@ -997,7 +997,8 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     queue=[];holds.clear();lessonAt=performance.now();endedAt=0;pv=flash=null;
     controls();layout();
   }
-  const pavement=()=>({side:s*.62,base:s*.72});
+  // Owner 2026-12-19: «тротуары можно сделать меньше и цвета платформы».
+  const pavement=()=>({side:s*.44,base:s*.5});
   function layout(){
     still=null;
     const dpr=Math.min(devicePixelRatio||1,2);
