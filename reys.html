@@ -737,23 +737,12 @@ function toyScene(canvas){
     }
     o(badge(String(free)),white,0,.432,0,.20,.224,1,-Math.PI/2);
   }
-  // Owner 2026-12-19 (v35): «сделай с купол стрелка». The leader wears a
-  // team-colour dome whose prow points along the move; the arrow decal sits on it.
-  function prow(){
-    const shape=new T.Shape();
-    shape.moveTo(0,.369);
-    shape.lineTo(-.342,.068);
-    shape.lineTo(-.276,-.237);
-    shape.lineTo(.276,-.237);
-    shape.lineTo(.342,.068);
-    shape.closePath();
-    return batch(new T.ExtrudeGeometry(shape,{depth:.086,bevelSize:.057,
-      bevelThickness:.053,bevelSegments:4}),lit,32);
-  }
-  const wedge=prow();
-  function dress(head,o,lift,color,heading){
-    head(balls,color,0,.093,.074,.376,.307,.307);
-    o(wedge,color,0,lift+1.054,.347,.944,.944,1,-angle,0,-heading*Math.PI/2);
+  // Owner 2026-12-19 (v36): «а сделай с каской вместо купола стрелки». The leader
+  // wears a team-colour hard hat with a brim over the eyes; the arrow sits on the dome.
+  function dress(head,o,lift,color){
+    head(balls,color,0,.145,.083,.409,.356,.347);
+    head(balls,color,0,.054,.304,.42,.061,.193);
+    head(balls,color,0,.419,.085,.069,.094,.213);
   }
   const sign=stamp('helmet',c=>{
     const shape=new Path2D('M0 -50L51 -1H26V46H-26V-1H-51Z');
@@ -891,7 +880,7 @@ function toyScene(canvas){
   function arrow(a,dir,scale,s,turn,hooded){
     // Badge on the cap, between the two outer ears or frog eyes.
     const angle=dir*Math.PI/2;
-    const o=model(a.x-(hooded?s*.137:0),a.y-s*(hooded?.342:.306),scale*(hooded?8:11.2));
+    const o=model(a.x-(hooded?s*.137:0),a.y-s*(hooded?.342:.306),scale*(hooded?8:12));
     // Depth-free cap decals render last, even when a runner passes.
     const previous=layer;
     layer=2;
@@ -1880,7 +1869,7 @@ const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"
     ended: () => endedAt ? status(st)==='win' ? 'win' : 'dead_end' : null,
     preview: () => pv,
     renderer: () => "three", stats: scene.stats,
-    layout: () => ({W,H,cols:game.w,rows:game.h,cell:dx,arrow:21*arrowScale(),person:s,margin,top,bottom,
+    layout: () => ({W,H,cols:game.w,rows:game.h,cell:dx,arrow:22.5*arrowScale(),person:s,margin,top,bottom,
       boardY,roadY,roadH,benchH,slotW,
       benches:Array.from({length:benches()},(_,i)=>tray(i)),gates:game.gates||null}),
     road: () => ({top,roadY,roadH,benches:trayY,active:atStop,progress,rollMs,
