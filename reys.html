@@ -23,14 +23,14 @@
   canvas { position:absolute; inset:0; pointer-events:none; width:100%; height:100%; }
   #board { pointer-events:auto; display: block; width: 100%; height: 100%; touch-action: none; }
   #bar {
-    position:absolute; inset:0 16px auto; height:48px; display:flex;
-    justify-content:space-between; align-items:center; gap:8px;
+    position:absolute; inset:0 6px auto; height:48px; display:flex;
+    justify-content:flex-end; align-items:center; gap:4px;
   }
   #level {
     display:flex; height:46px; align-items:center; line-height:1; text-shadow:0 2px 3px #174539,0 0 6px #174539;font-weight:850;
     color:#fffdeb; font-size:16px; gap:7px; min-width:64px;
   }
-  #level b {font-size:24px;color:#fff5c7;}
+  #level b {color:#fff5c7;}
   #restart, .sfx {
     flex: 0 0 46px; width: 46px; height: 46px; border-radius: 23px; border: 2px solid #add2d6; padding: 0;
     background: var(--pill); color: var(--ink); box-shadow: 0 3px 0 var(--navy); display: grid; place-items: center; cursor: pointer;
@@ -38,7 +38,8 @@
   #restart svg { width: 22px; height: 22px; }
   #restart:focus-visible, .sfx:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
   #restart:active, .sfx:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--navy); }
-  #level {margin-right:auto}
+  #level {position:absolute; left:7px; transform:translateY(-50%); font-size:14px}
+  #level b {font-size:19px}
   .sfx {position:relative}
   .sfx svg {width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
   #undo span {position:absolute;right:0;bottom:0;background:#ffdc75;color:#173849;
@@ -190,11 +191,11 @@
     const moves=Object.keys(level.pieces),bit={},owners=[],near={},rays={};
     const g={...level,moves,bit,owners,near,rays,cache:new Map(),futures:new Map()};
     moves.forEach((m,i)=>{
-      bit[m]=1<<i;
+      bit[m]=1n<<BigInt(i);
       for(const v of g.pieces[m].cells)(owners[v]??=[]).push(m);
     });
     for(const m of moves){
-      near[m]=0;
+      near[m]=0n;
       for(const v of g.pieces[m].cells)for(let d=0;d<4;d++)
         for(const k of owners[step(g,v,d)]||[])if(k!==m)near[m]|=bit[k];
       rays[m]=vector.map((_,d)=>{
@@ -206,7 +207,7 @@
     }
     return g;
   }
-  const initial=g=>({mask:(1<<g.moves.length)-1,bus:0,free:g.buses[0].length,pool:[]});
+  const initial=g=>({mask:(1n<<BigInt(g.moves.length))-1n,bus:0,free:g.buses[0].length,pool:[]});
   const key=(g,s)=>[s.mask,s.bus,s.free,...s.pool.map(p=>p.move+p.n)].join('/');
   const sleeping=(g,s,m)=>g.gate?.move===m&&!!(s.mask&g.bit[g.gate.after]);
   const present=(g,s,m)=>!!(s.mask&g.bit[m])&&!sleeping(g,s,m);
@@ -214,13 +215,13 @@
   function direction(g,s,m){
     let d=g.pieces[m].dir;
     if(g.pieces[m].turn){
-      for(let k=g.near[m]&~s.mask;k;k&=k-1)d++;
+      for(let k=g.near[m]&~s.mask;k;k&=k-1n)d++;
     }
     return d%4;
   }
   function plan(g,s,m){
     if(!present(g,s,m))return null;
-    const k=s.mask*32+g.moves.indexOf(m);
+    const k=s.mask*64n+BigInt(g.moves.indexOf(m));
     if(g.cache.has(k))return g.cache.get(k);
     const dir=direction(g,s,m),path=[g.pieces[m].cells[0]];
     let impact=null;
@@ -267,7 +268,7 @@
     const runs=[first];
     // Finish the only remaining group in the same turn. No choice is
     // offered between runs, and undo restores both as one action.
-    if(t!==s&&!result(g,t)&&!(t.mask&(t.mask-1))){
+    if(t!==s&&!result(g,t)&&!(t.mask&(t.mask-1n))){
       const last=available(g,t)[0];
       if(last)runs.push(send(g,t,last));
     }
@@ -289,9 +290,9 @@
   function validate(l){
     const errors=[],g=compile(l),{gate}=l;
     const sorted=s=>[...s].sort().join('');
-    // Four buses in both editions. Keep masks below the signed bit.
-    const groups=l.big?30:24,seats=l.big?60:24;
-    if(g.moves.length>groups||l.slots<1||l.buses.length>4||l.buses.some(b=>!/^([RYBG])\1*$/.test(b)||b.length>seats)||
+    // The owl now has more than 32 independently moving groups.
+    const groups=l.big?38:24,seats=l.big?60:24;
+    if(g.moves.length>groups||l.slots<1||l.buses.length>(l.big?28:11)||l.buses.some(b=>!/^([RYBG])\1*$/.test(b)||b.length>seats)||
       sorted(g.moves.map(m=>colors(l.pieces[m])).join(''))!==sorted(l.buses.join('')))errors.push('Места');
     for(const m of g.moves){
       const {cells,dir}=g.pieces[m];
@@ -536,7 +537,7 @@ function toyScene(canvas){
         c.translate(64,64);c.lineJoin='round';c.textAlign='center';c.textBaseline='middle';
         draw(c);
       });
-      const b=batch(plane,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,depthTest:!always}),32);
+      const b=batch(plane,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,depthTest:!always}),48);
       b.renderOrder=always?4:2;
       stamps.set(key,b);
     }
@@ -589,7 +590,11 @@ function toyScene(canvas){
       kerb(side,'#c99b69',2.5);kerb(side-1,'#fff4ce',1.5);
       const lane=x=>busY-(x-busX)*slope-busW*.08;
       c.beginPath();
-      for(const x of [-W,W*2])vertex(x,lane(x));
+      for(let i=-20;i<=360;i++){
+        const p=l.roadPosition(i/40);
+        vertex(p.x,p.y-busW*.08);
+      }
+      c.lineJoin='round';
       for(const [wide,color] of [[.84,'#719456'],[.80,cream],[.71,'#627987']]){
         c.lineWidth=busW*wide;c.strokeStyle=color;c.stroke();
       }
@@ -638,37 +643,6 @@ function toyScene(canvas){
   }
   function station(){
     const {roadY,roadH,boardY,top,bottom,slotW,slots,tray}=layout;
-    // Striped shelter with scalloped valance and clock over the boarding lane.
-    const y=Math.max(68,layout.busY-W*.25),w=Math.min(W*.35,(y-38)*2.45),o=model(W*.214,y,w);
-    shade(o,.73,.2);
-    for(const i of [-1,1]){
-      o(boxes,shoe,i*.41,.127,0,.018,.13,.021);
-      o(boxes,cream,i*.41,.04,0,.035,.04,.035);
-    }
-    for(let i=-5;i<=5;i++){
-      const color=i%2?'#ff6745':'#ffedb3';
-      o(boxes,color,i*.09,.247,0,.046,.023,.117,.30);
-      o(balls,color,i*.09,.199,.11,.046,.043,.027);
-    }
-    o(balls,shoe,0,.266,.101,.091,.093,.044,-.65);
-    o(balls,cream,0,.283,.129,.075,.076,.035,-.65);
-    for(const a of [0,2.12])o(boxes,shoe,Math.sin(a)*.018,.31+Math.cos(a)*.014,.15-Math.cos(a)*.014,.007,.027,.007,-.78,0,-a);
-    for(let i=0;i<3;i++){
-      const a=model(W*(.47+.07*i),y-3,Math.min(24,(y-45)*.81));
-      shade(a,.82,.53);
-      a(balls,i%2?'#329d54':'#50b94e',0,.37,0,.59,.53,.5);
-      a(balls,'#9fda43',-.15,.63,.04,.31,.31,.3);
-    }
-    for(const x of [W*.041,W*.42,W*.964]){
-      const lampY=x>W*.9?layout.trayY-slotW*.31:y+4;
-      const a=model(x,lampY,W*.073);
-      shade(a,.34,.28);
-      a(boxes,shoe,0,.49,0,.054,.49,.054);
-      a(boxes,shoe,0,.09,0,.125,.095,.117);
-      a(balls,'#fffbd1',0,1,0,.192,.234,.192);
-      a(balls,'#1f6570',0,1.18,0,.239,.093,.239);
-      a(dots,'#ffdd68',0,1.28,0,.076,.07,.076);
-    }
     // Lamps and flowering shrubs on the outside lip, clear of the running lane.
     const k=Math.min(16,layout.side*.65);
     for(const x of [k*.34,W-k*.34]){
@@ -703,11 +677,11 @@ function toyScene(canvas){
       o(boxes,warning?'#ff7356':'#ffba53',0,.158,.04+i*.067,.38,.034,.061);
     }
   }
-  function bus(x,y,w,c,free,active,capacity){
-    const base=model(x,y,w),angle=-Math.atan(layout.slope/sin);
+  function bus(x,y,w,c,free,active,capacity,heading){
+    const base=model(x,y,w),angle=Math.atan2(Math.sin(heading)/sin,Math.cos(heading));
     const C=Math.cos(angle),S=Math.sin(angle);
     const o=(mesh,color,a,b,z,w,h,d,rx=0,ry=0,rz=0)=>
-      base(mesh,color,a*C-z*S,b,a*S+z*C,w,h,d,rx,ry-angle,rz);
+      base(mesh,color,a*C-z*S*Math.sign(C),b,a*S+z*C*Math.sign(C),w,h,d,rx,ry-angle,rz);
     const color=paint[c],glass='#214357';
     shade(o,.68,.34);
     o(boxes,color,0,.214,0,.49,.17,.211);
@@ -735,7 +709,7 @@ function toyScene(canvas){
       o(boxes,i===1?'#ff6434':'#ffffcd',i*.448,.126,.201,.034,.028,.013);
       o(boxes,color,i*.345,.42,0,.073,.018,.124);
     }
-    o(badge(String(free)),white,0,.432,0,.20,.224,1,-Math.PI/2);
+    base(badge(String(free)),white,0,.432,0,.20,.224,1,-Math.PI/2);
   }
   // Owner 2026-12-19 (v36): «а сделай с каской вместо купола стрелки». The leader
   // wears a team-colour hard hat with a brim over the eyes; the arrow sits on the dome.
@@ -847,8 +821,9 @@ function toyScene(canvas){
         const y=top-depth/2;
         o(caps,ink,0,y,0,radius,depth/2,radius/sin);
         for(let j=0;j<4;j++)if(mask&(1<<j)){
-          const x=j%2?0:j===0 ? .25 : -.25,z=j%2?(j===1 ? .25 : -.25):0;
-          o(bars,ink,x,y,z/sin,x ? .25 : radius,depth/2,(x?radius:.25)/sin);
+          const half=.25*layout.row/s;
+          const x=j%2?0:j===0 ? .25 : -.25,z=j%2?(j===1 ? half : -half):0;
+          o(bars,ink,x,y,z/sin,x ? .25 : radius,depth/2,(x?radius:half)/sin);
         }
       }
       if(active){
@@ -940,7 +915,7 @@ function toyScene(canvas){
 <script>
 'use strict';
 
-const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"cells":[11,19],"dir":1,"color":"Y"},"B":{"cells":[20,12],"dir":2,"color":"Y"},"C":{"cells":[18,26,27,35],"dir":1,"color":"R"},"D":{"cells":[21,29,28,36],"dir":0,"color":"R"},"E":{"cells":[10,2,1,9,8,16,24],"dir":2,"color":"G"},"F":{"cells":[31,23,15,14,6,5,13],"dir":1,"color":"G"},"G":{"cells":[51,43,42,34,33,25,17],"dir":3,"color":"B"},"H":{"cells":[52,44,45,37,38,30,22],"dir":3,"color":"B"}},"slots":3,"buses":["BBBBBBBBBBBBBB","RRRRRRRR","GGGGGGGGGGGGGG","YYYY"],"paintSeed":48,"tutorial":true,"lesson":["G","F"]},{"name":"Тюльпан","w":8,"h":9,"seed":2002123,"pieces":{"A":{"cells":[3,11,19,27,35,34,33],"dir":1,"color":"B"},"B":{"cells":[38,37,36,28,20,12,4],"dir":1,"color":"B"},"C":{"cells":[24,16],"dir":1,"color":"B"},"D":{"cells":[31,23],"dir":2,"color":"B"},"E":{"cells":[43,51,59,67,66],"dir":1,"color":"R"},"F":{"cells":[44,52,60,68,69],"dir":0,"color":"R"},"G":{"cells":[48,49,57,58],"dir":3,"color":"R"},"H":{"cells":[61,62,54,55],"dir":3,"color":"R"},"I":{"cells":[0,8,9,17,18,26,25],"dir":1,"color":"Y"},"J":{"cells":[7,15,14,22,21,29,30],"dir":0,"color":"Y"}},"slots":3,"buses":["BBBBBB","RRRRRRRRRRRRRRRRRR","YYYYYYYYYYYYYY","BBBBBBBBBBBB"],"paintSeed":15,"lesson":["B"]},{"name":"Ракета","w":8,"h":10,"seed":3015861,"pieces":{"A":{"cells":[51,59],"dir":1,"color":"Y"},"B":{"cells":[60,52],"dir":1,"color":"Y"},"C":{"cells":[42,43,35,27,19,11,3],"dir":3,"color":"B"},"D":{"cells":[45,44,36,28,20,12,4],"dir":2,"color":"B"},"E":{"cells":[66,67,75],"dir":0,"color":"G"},"F":{"cells":[69,68,76],"dir":2,"color":"G"},"G":{"cells":[49,41,40,48,56],"dir":1,"color":"B"},"H":{"cells":[63,55,47,46,54],"dir":2,"color":"B"},"I":{"cells":[10,18,17,25,33,34,26],"dir":1,"color":"R"},"J":{"cells":[13,21,22,30,38,37,29],"dir":0,"color":"R"}},"slots":3,"buses":["YYYY","BBBBBBBBBBBBBBBBBBBBBBBB","GGGGGG","RRRRRRRRRRRRRR"],"paintSeed":12,"lesson":[]},{"name":"Бабочка","w":8,"h":9,"seed":4000293,"pieces":{"A":{"cells":[16,17,25],"dir":0,"hood":true,"color":"G"},"B":{"cells":[23,22,30],"dir":0,"hood":true,"color":"G"},"C":{"cells":[26,18,19,27,35,43,51],"dir":2,"color":"B"},"D":{"cells":[52,44,36,28,20,21,29],"dir":2,"color":"B"},"E":{"cells":[10,9,1,0,8],"dir":2,"color":"R"},"F":{"cells":[15,7,6,14,13],"dir":1,"color":"R"},"G":{"cells":[65,57,58,50,49],"dir":2,"color":"G"},"H":{"cells":[54,53,61,62,70],"dir":0,"color":"G"},"I":{"cells":[48,56],"dir":0,"color":"Y"},"J":{"cells":[63,55],"dir":3,"color":"Y"},"K":{"cells":[41,42,34],"dir":3,"color":"G"},"L":{"cells":[37,45,46],"dir":3,"color":"G"}},"slots":3,"buses":["BBBBBBBBBBBBBB","GGGGGGGGGGGGGGGGGGGGGG","RRRRRRRRRR","YYYY"],"paintSeed":5,"lesson":["D"]},{"name":"Якорь","w":8,"h":9,"seed":5004658,"pieces":{"A":{"cells":[18,10,2,3],"dir":2,"color":"R"},"B":{"cells":[4,5,13,21],"dir":2,"color":"R"},"C":{"cells":[66,67,59,51,43,35],"dir":3,"color":"Y","colors":"YRRRRR"},"D":{"cells":[69,68,60,52,44,36],"dir":1,"color":"Y","colors":"YRRRRR"},"E":{"cells":[19,27,26,25],"dir":1,"hood":true,"color":"G"},"F":{"cells":[30,29,28,20],"dir":2,"hood":true,"color":"G"},"G":{"cells":[40,48,49],"dir":0,"color":"B"},"H":{"cells":[54,55,47],"dir":3,"color":"B"},"I":{"cells":[58,57],"dir":2,"color":"B"},"J":{"cells":[62,61],"dir":2,"color":"B"}},"slots":3,"buses":["YY","BBBBBBBBBB","GGGGGGGG","RRRRRRRRRRRRRRRRRR"],"paintSeed":1,"lesson":["C","D"]},{"name":"Звезда","w":10,"h":9,"seed":6006918,"pieces":{"A":{"cells":[61,62,72,71,81],"dir":3,"color":"G"},"B":{"cells":[68,67,77,78,88],"dir":0,"color":"G"},"C":{"cells":[30,31,32,33,43,53],"dir":2,"color":"Y","colors":"YYYYYR"},"D":{"cells":[39,38,37,36,46,56],"dir":1,"color":"Y","colors":"YYYYYR"},"E":{"cells":[74,64,63],"dir":1,"hood":true,"color":"B"},"F":{"cells":[75,65,66],"dir":1,"hood":true,"color":"B"},"G":{"cells":[4,14],"dir":3,"color":"Y"},"H":{"cells":[15,5],"dir":3,"color":"Y"},"I":{"cells":[13,23,24,34,44,54],"dir":3,"color":"R","colors":"RRRRRG"},"J":{"cells":[16,26,25,35,45,55],"dir":3,"color":"R","colors":"RRRRRG"},"K":{"cells":[52,42,41],"dir":2,"color":"R"},"L":{"cells":[57,47,48],"dir":3,"color":"R"}},"slots":3,"buses":["YYYYYYYYYYYYYY","RRRRRRRRRRRRRRRRRR","GGGGGGGGGGGG","BBBBBB"],"paintSeed":18,"lesson":[]},{"name":"Краб","w":10,"h":9,"seed":7016788,"pieces":{"A":{"cells":[53,63],"dir":0,"color":"R","colors":"RY"},"B":{"cells":[56,66],"dir":3,"color":"R","colors":"RY"},"C":{"cells":[43,44,54,64],"dir":0,"color":"G"},"D":{"cells":[65,55,45,46],"dir":3,"color":"G"},"E":{"cells":[2,12,11,10,0],"dir":1,"color":"B"},"F":{"cells":[9,19,18,17,7],"dir":0,"color":"B"},"G":{"cells":[80,70,71,61],"dir":2,"color":"R"},"H":{"cells":[68,78,79,89],"dir":3,"color":"R"},"I":{"cells":[24,34,33,32,42,52,62],"dir":3,"hood":true,"color":"B"},"J":{"cells":[25,35,36,37,47,57,67],"dir":1,"hood":true,"color":"B"},"K":{"cells":[21,31,41,40],"dir":0,"color":"G"},"L":{"cells":[49,48,38,28],"dir":0,"turn":true,"color":"G"},"M":{"cells":[74,73,83],"dir":1,"color":"Y"},"N":{"cells":[75,76,86],"dir":2,"color":"Y"}},"slots":3,"buses":["BBBBBBBBBBBBBBBBBBBBBBBB","GGGGGGGGGGGGGGGG","RRRRRRRRRR","YYYYYYYY"],"paintSeed":9,"lesson":["F"]},{"name":"Снежинка","w":10,"h":10,"seed":8073223,"pieces":{"A":{"cells":[30,40,41,42],"dir":0,"color":"G"},"B":{"cells":[39,49,48,47],"dir":3,"color":"G"},"C":{"cells":[63,73,72],"dir":0,"color":"Y"},"D":{"cells":[77,76,66],"dir":2,"color":"Y"},"E":{"cells":[60,50,51],"dir":1,"color":"G"},"F":{"cells":[58,59,69],"dir":0,"color":"G"},"G":{"cells":[94,84,74,64,54,53,52],"dir":3,"hood":true,"color":"B"},"H":{"cells":[95,85,75,65,55,56,57],"dir":3,"hood":true,"color":"B"},"I":{"cells":[11,1],"dir":2,"color":"R"},"J":{"cells":[18,8],"dir":1,"color":"R"},"K":{"cells":[82,81,91],"dir":2,"color":"B","colors":"BYY"},"L":{"cells":[87,88,98],"dir":3,"color":"B","colors":"BYY"},"M":{"cells":[33,23,22,12],"dir":3,"color":"Y","colors":"YGGG"},"N":{"cells":[36,26,27,17],"dir":1,"turn":true,"color":"Y","colors":"YGGG"},"O":{"cells":[43,44,34,24,14,4],"dir":0,"color":"Y"},"P":{"cells":[46,45,35,25,15,5],"dir":2,"color":"Y"}},"slots":3,"buses":["BBBBBBBBBBBBBBBB","YYYYYYYYYYYYYYYYYYYYYYYY","GGGGGGGGGGGGGGGGGGGG","RRRR"],"paintSeed":51,"lesson":[]},{"name":"Корона","w":10,"h":9,"seed":9036232,"pieces":{"A":{"cells":[33,23,24],"dir":3,"color":"Y"},"B":{"cells":[25,26,36],"dir":3,"turn":true,"color":"Y"},"C":{"cells":[42,41,31,30,20,10],"dir":1,"color":"B"},"D":{"cells":[19,29,39,38,48,47],"dir":0,"color":"B"},"E":{"cells":[83,82,72],"dir":0,"color":"G"},"F":{"cells":[77,87,86],"dir":0,"color":"G"},"G":{"cells":[34,44,43,53,54,64],"dir":1,"color":"Y","colors":"YYYYYG"},"H":{"cells":[35,45,46,56,55,65],"dir":0,"color":"Y","colors":"YYYYYG"},"I":{"cells":[52,51,61],"dir":1,"hood":true,"color":"Y"},"J":{"cells":[57,58,68],"dir":0,"hood":true,"color":"Y"},"K":{"cells":[62,63,73,74,84],"dir":3,"color":"G"},"L":{"cells":[85,75,76,66,67],"dir":3,"color":"G"},"M":{"cells":[81,71],"dir":2,"color":"R"},"N":{"cells":[88,78],"dir":3,"color":"R"},"O":{"cells":[32,22,12,13,14,4],"dir":3,"color":"B"},"P":{"cells":[5,15,16,17,27,37],"dir":1,"color":"B"}},"slots":3,"buses":["BBBBBBBBBBBBBBBBBBBBBBBB","YYYYYYYYYYYYYYYYYYYYYY","GGGGGGGGGGGGGGGGGG","RRRR"],"paintSeed":23,"lesson":[]},{"name":"Сова","w":10,"h":12,"seed":10012462,"pieces":{"A":{"cells":[74,64,63],"dir":1,"color":"G"},"B":{"cells":[75,65,66],"dir":2,"color":"G"},"C":{"cells":[12,11,1],"dir":1,"color":"R","colors":"RRG"},"D":{"cells":[17,18,8],"dir":3,"turn":true,"color":"R","colors":"RRG"},"E":{"cells":[52,51],"dir":0,"hood":true,"color":"R"},"F":{"cells":[57,58],"dir":3,"hood":true,"color":"R"},"G":{"cells":[41,40,50],"dir":1,"color":"Y"},"H":{"cells":[59,49,48],"dir":1,"color":"Y"},"I":{"cells":[91,81,71,61,62],"dir":1,"color":"B"},"J":{"cells":[67,68,78,88,98],"dir":0,"color":"B"},"K":{"cells":[72,82,92,102,112,111],"dir":1,"color":"B"},"L":{"cells":[118,117,107,97,87,77],"dir":0,"color":"B"},"M":{"cells":[30,31,21,22,23,24,14],"dir":2,"color":"Y"},"N":{"cells":[15,25,26,27,28,38,39],"dir":0,"color":"Y"},"O":{"cells":[34,44,54,53],"dir":1,"color":"R"},"P":{"cells":[35,45,55,56],"dir":0,"color":"R"},"Q":{"cells":[73,83,84,94,93,103],"dir":0,"color":"G"},"R":{"cells":[106,96,95,85,86,76],"dir":2,"color":"G"},"S":{"cells":[93,103],"dir":0,"color":"G"}},"slots":3,"gate":{"after":"Q","cell":113,"inward":0,"move":"S"},"buses":["YYYYYYYYYYYYYYYYYYYY","RRRRRRRRRRRRRRRR","GGGGGGGGGGGGGGGGGGGGGG","BBBBBBBBBBBBBBBBBBBBBB"],"paintSeed":33,"lesson":["H"]},{"name":"Ёлка","w":10,"h":12,"seed":11006501,"pieces":{"A":{"cells":[93,94,84,74,64,54,44],"dir":2,"color":"Y"},"B":{"cells":[45,55,65,75,85,95,96],"dir":1,"color":"Y"},"C":{"cells":[70,71,72,73,63,53,43],"dir":2,"color":"G"},"D":{"cells":[79,78,77,76,66,56,46],"dir":1,"color":"G"},"E":{"cells":[114,104],"dir":1,"color":"R"},"F":{"cells":[105,115],"dir":1,"color":"R"},"G":{"cells":[113,103,102],"dir":1,"color":"R"},"H":{"cells":[107,106,116],"dir":0,"turn":true,"color":"R"},"I":{"cells":[13,23,22],"dir":1,"hood":true,"color":"G"},"J":{"cells":[27,26,16],"dir":2,"hood":true,"color":"G"},"K":{"cells":[91,101,100],"dir":1,"color":"B"},"L":{"cells":[98,108,109],"dir":1,"color":"B"},"M":{"cells":[61,62,52],"dir":0,"color":"B"},"N":{"cells":[57,67,68],"dir":3,"color":"B"},"O":{"cells":[92,82,83],"dir":1,"color":"B"},"P":{"cells":[86,87,97],"dir":2,"color":"B"},"Q":{"cells":[4,14,24,34,33,32,31],"dir":1,"color":"R","colors":"RRRRRRY"},"R":{"cells":[5,15,25,35,36,37,38],"dir":1,"color":"R","colors":"RRRRRRY"},"S":{"cells":[32,31],"dir":1,"color":"G"}},"slots":3,"gate":{"after":"Q","cell":30,"inward":1,"move":"S"},"buses":["RRRRRRRRRRRRRRRRRRRRRR","YYYYYYYYYYYYYYYY","BBBBBBBBBBBBBBBBBB","GGGGGGGGGGGGGGGGGGGGGG"],"paintSeed":194,"lesson":[]},{"name":"Кубок","w":10,"h":12,"seed":12065335,"pieces":{"A":{"cells":[43,44,34],"dir":2,"color":"Y"},"B":{"cells":[35,45,46],"dir":3,"color":"Y"},"C":{"cells":[111,112,102,103,93],"dir":3,"color":"G"},"D":{"cells":[96,106,107,117,118],"dir":3,"color":"G"},"E":{"cells":[41,51,52,53,54],"dir":0,"color":"B","colors":"BBBBY"},"F":{"cells":[48,58,57,56,55],"dir":1,"color":"B","colors":"BBBBY"},"G":{"cells":[113,114,104],"dir":3,"color":"G"},"H":{"cells":[105,115,116],"dir":3,"color":"G"},"I":{"cells":[33,23,24],"dir":2,"color":"Y"},"J":{"cells":[36,26,25],"dir":3,"color":"Y"},"K":{"cells":[62,63,64,74,73],"dir":0,"color":"R"},"L":{"cells":[76,75,65,66,67],"dir":2,"color":"R"},"M":{"cells":[4,3,13,14],"dir":1,"color":"Y"},"N":{"cells":[15,16,6,5],"dir":2,"color":"Y"},"O":{"cells":[11,12,2,1],"dir":3,"color":"R"},"P":{"cells":[18,17,7,8],"dir":1,"color":"R"},"Q":{"cells":[21,20,30,40],"dir":0,"hood":true,"color":"B"},"R":{"cells":[28,29,39,49],"dir":0,"hood":true,"color":"B"},"S":{"cells":[84,94],"dir":1,"color":"G"},"T":{"cells":[85,95],"dir":0,"turn":true,"color":"G"},"U":{"cells":[17,18],"dir":0,"color":"Y"}},"slots":3,"gate":{"after":"P","cell":19,"inward":3,"move":"U"},"buses":["GGGGGGGGGGGGGGGGGGGG","RRRRRRRRRRRRRRRRRR","BBBBBBBBBBBBBBBB","YYYYYYYYYYYYYYYYYYYYYYYY"],"paintSeed":104,"lesson":[]}];
+const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"cells":[11,19],"dir":1,"color":"G"},"B":{"cells":[20,12],"dir":2,"color":"G"},"C":{"cells":[18,26,27,35],"dir":1,"color":"R"},"D":{"cells":[21,29,28,36],"dir":0,"color":"R"},"E":{"cells":[10,2,1,9,8,16,24],"dir":2,"color":"G"},"F":{"cells":[31,23,15,14,6,5,13],"dir":1,"color":"G"},"G":{"cells":[51,43,42,34,33,25,17],"dir":3,"color":"B"},"H":{"cells":[52,44,45,37,38,30,22],"dir":3,"color":"B"}},"slots":3,"buses":["BBBBBBBBBBBBBB","RRRRRRRR","GGGGGGGGGGGGGGGGGG"],"paintSeed":48,"tutorial":true,"lesson":["G","F"]},{"name":"Тюльпан","w":8,"h":9,"seed":2002123,"pieces":{"A":{"cells":[3,11,19,27,35,34,33],"dir":1,"color":"B"},"B":{"cells":[38,37,36,28,20,12,4],"dir":1,"color":"B"},"C":{"cells":[24,16],"dir":1,"color":"B"},"D":{"cells":[31,23],"dir":2,"color":"B"},"E":{"cells":[43,51,59,67,66],"dir":1,"color":"R"},"F":{"cells":[44,52,60,68,69],"dir":0,"color":"R"},"G":{"cells":[48,49,57,58],"dir":3,"color":"R"},"H":{"cells":[61,62,54,55],"dir":3,"color":"R"},"I":{"cells":[0,8,9,17,18,26,25],"dir":1,"color":"Y"},"J":{"cells":[7,15,14,22,21,29,30],"dir":0,"color":"Y"}},"slots":3,"buses":["BBBBBB","RRRRRRRRRRRRRRRRRR","YYYYYYYYYYYYYY","BBBBBBBBBBBB"],"paintSeed":15,"lesson":["B"]},{"name":"Ракета","w":8,"h":10,"seed":3015861,"pieces":{"A":{"cells":[51,59],"dir":1,"color":"Y"},"B":{"cells":[60,52],"dir":1,"color":"Y"},"C":{"cells":[42,43,35,27,19,11,3],"dir":3,"color":"B"},"D":{"cells":[45,44,36,28,20,12,4],"dir":2,"color":"B"},"E":{"cells":[66,67,75],"dir":0,"color":"G"},"F":{"cells":[69,68,76],"dir":2,"color":"G"},"G":{"cells":[49,41,40,48,56],"dir":1,"color":"B"},"H":{"cells":[63,55,47,46,54],"dir":2,"color":"B"},"I":{"cells":[10,18,17,25,33,34,26],"dir":1,"color":"R"},"J":{"cells":[13,21,22,30,38,37,29],"dir":0,"color":"R"}},"slots":3,"buses":["YYYY","BBBBBBBBBBBBBBBBBBBBBBBB","GGGGGG","RRRRRRRRRRRRRR"],"paintSeed":12,"lesson":[]},{"name":"Бабочка","w":8,"h":9,"seed":4000729,"pieces":{"A":{"cells":[8,0,1],"dir":2,"color":"Y"},"B":{"cells":[15,7,6],"dir":3,"color":"Y"},"C":{"cells":[56,48],"dir":2,"color":"B"},"D":{"cells":[55,63],"dir":0,"color":"B"},"E":{"cells":[35,43,42,41,49,57,65],"dir":0,"color":"R"},"F":{"cells":[70,62,54,46,45,44,36],"dir":1,"color":"R"},"G":{"cells":[51,50,58],"dir":1,"color":"Y"},"H":{"cells":[61,53,52],"dir":1,"color":"Y"},"I":{"cells":[34,26,25],"dir":2,"color":"G"},"J":{"cells":[37,29,30],"dir":2,"color":"G"},"K":{"cells":[16,17,9,10],"dir":2,"hood":true,"color":"B"},"L":{"cells":[13,14,22,23],"dir":3,"hood":true,"color":"B"},"M":{"cells":[27,19,18],"dir":1,"color":"R"},"N":{"cells":[28,20,21],"dir":2,"color":"R"}},"slots":3,"buses":["BBBBBBBBBBBB","RRRRRRRRRR","YYYYYYYYYYYY","RRRRRRRRRR","GGGGGG"],"paintSeed":2,"lesson":["C"]},{"name":"Якорь","w":8,"h":9,"seed":5004658,"pieces":{"A":{"cells":[18,10,2,3],"dir":2,"color":"R"},"B":{"cells":[4,5,13,21],"dir":2,"color":"R"},"C":{"cells":[66,67,59,51,43,35],"dir":3,"color":"Y","colors":"YRRRRR"},"D":{"cells":[69,68,60,52,44,36],"dir":1,"color":"Y","colors":"YRRRRR"},"E":{"cells":[19,27,26,25],"dir":1,"hood":true,"color":"G"},"F":{"cells":[30,29,28,20],"dir":2,"hood":true,"color":"G"},"G":{"cells":[40,48,49],"dir":0,"color":"B"},"H":{"cells":[54,55,47],"dir":3,"color":"B"},"I":{"cells":[58,57],"dir":2,"color":"B"},"J":{"cells":[62,61],"dir":2,"color":"B"}},"slots":3,"buses":["YY","RRRRRRR","BBBBBBBBBB","GGGGGGGG","RRRRRRRRRRR"],"paintSeed":1,"lesson":["C","D"]},{"name":"Звезда","w":10,"h":9,"seed":6002098,"pieces":{"A":{"cells":[72,71,81],"dir":1,"color":"G"},"B":{"cells":[77,78,88],"dir":0,"color":"G"},"C":{"cells":[32,33],"dir":0,"color":"Y"},"D":{"cells":[37,36],"dir":1,"color":"Y"},"E":{"cells":[4,14,13],"dir":1,"color":"B","colors":"BRR"},"F":{"cells":[5,15,16],"dir":1,"color":"B","colors":"BRR"},"G":{"cells":[30,31,41,42,43],"dir":3,"color":"Y"},"H":{"cells":[46,47,48,38,39],"dir":2,"color":"Y"},"I":{"cells":[74,64,63],"dir":1,"color":"Y","colors":"YYR"},"J":{"cells":[75,65,66],"dir":2,"color":"Y","colors":"YYR"},"K":{"cells":[23,24,34],"dir":0,"hood":true,"color":"Y"},"L":{"cells":[35,25,26],"dir":3,"hood":true,"color":"Y"},"M":{"cells":[61,62,52,53,54,44],"dir":2,"color":"R"},"N":{"cells":[45,55,56,57,67,68],"dir":0,"color":"R"}},"slots":3,"buses":["BB","YYYYYYYYYYYY","RRRRRRR","YYYYYYYYYYYY","RRRRRRRRRRR","GGGGGG"],"paintSeed":2,"lesson":[]},{"name":"Краб","w":10,"h":9,"seed":7001653,"pieces":{"A":{"cells":[80,70,71],"dir":3,"color":"B"},"B":{"cells":[89,79,78],"dir":3,"color":"B"},"C":{"cells":[42,52,62,61],"dir":3,"color":"R","colors":"RYYY"},"D":{"cells":[47,57,67,68],"dir":1,"color":"R","colors":"RYYY"},"E":{"cells":[10,0],"dir":1,"color":"G"},"F":{"cells":[19,9],"dir":2,"color":"G"},"G":{"cells":[74,73,83],"dir":0,"color":"Y"},"H":{"cells":[75,76,86],"dir":0,"color":"Y"},"I":{"cells":[2,12,11,21],"dir":0,"color":"Y","colors":"YYYB"},"J":{"cells":[7,17,18,28],"dir":3,"turn":true,"color":"Y","colors":"YYYB"},"K":{"cells":[64,54,53,63],"dir":1,"hood":true,"color":"B"},"L":{"cells":[66,56,55,65],"dir":1,"hood":true,"color":"B"},"M":{"cells":[32,33,43,44,34,24],"dir":2,"color":"R"},"N":{"cells":[25,35,45,46,36,37],"dir":3,"color":"R"},"O":{"cells":[40,41,31],"dir":3,"color":"Y"},"P":{"cells":[38,48,49],"dir":3,"color":"Y"}},"slots":3,"buses":["RRRRR","YYYYYYYYYYYY","RRRRRRRRR","BBBBBBBB","YYYYYYYYYYYY","GGGG","BBBBBBBB"],"paintSeed":42,"lesson":["O"]},{"name":"Снежинка","w":10,"h":10,"seed":8073223,"pieces":{"A":{"cells":[30,40,41,42],"dir":0,"color":"G"},"B":{"cells":[39,49,48,47],"dir":3,"color":"G"},"C":{"cells":[63,73,72],"dir":0,"color":"Y"},"D":{"cells":[77,76,66],"dir":2,"color":"Y"},"E":{"cells":[60,50,51],"dir":1,"color":"G"},"F":{"cells":[58,59,69],"dir":0,"color":"G"},"G":{"cells":[94,84,74,64,54,53,52],"dir":3,"hood":true,"color":"B"},"H":{"cells":[95,85,75,65,55,56,57],"dir":3,"hood":true,"color":"B"},"I":{"cells":[11,1],"dir":2,"color":"R"},"J":{"cells":[18,8],"dir":1,"color":"R"},"K":{"cells":[82,81,91],"dir":2,"color":"B","colors":"BYY"},"L":{"cells":[87,88,98],"dir":3,"color":"B","colors":"BYY"},"M":{"cells":[33,23,22,12],"dir":3,"color":"Y","colors":"YGGG"},"N":{"cells":[36,26,27,17],"dir":1,"turn":true,"color":"Y","colors":"YGGG"},"O":{"cells":[43,44,34,24,14,4],"dir":0,"color":"Y"},"P":{"cells":[46,45,35,25,15,5],"dir":2,"color":"Y"}},"slots":3,"buses":["BBBBBBBB","YYYYYYYYYY","BBBBBBBB","YYYYY","GGGGGGGG","YYYYYYYYY","GGGGGGGGGGGG","RRRR"],"paintSeed":51,"lesson":[]},{"name":"Корона","w":10,"h":9,"seed":9036232,"pieces":{"A":{"cells":[33,23,24],"dir":3,"color":"Y"},"B":{"cells":[25,26,36],"dir":3,"turn":true,"color":"Y"},"C":{"cells":[42,41,31,30,20,10],"dir":1,"color":"G"},"D":{"cells":[19,29,39,38,48,47],"dir":0,"color":"G"},"E":{"cells":[83,82,72],"dir":0,"color":"Y"},"F":{"cells":[77,87,86],"dir":0,"color":"Y"},"G":{"cells":[34,44,43,53,54,64],"dir":1,"color":"B","colors":"BYYYYY"},"H":{"cells":[35,45,46,56,55,65],"dir":0,"color":"B","colors":"BYYYYY"},"I":{"cells":[52,51,61],"dir":1,"hood":true,"color":"B"},"J":{"cells":[57,58,68],"dir":0,"hood":true,"color":"B"},"K":{"cells":[62,63,73,74,84],"dir":3,"color":"B"},"L":{"cells":[85,75,76,66,67],"dir":3,"color":"B"},"M":{"cells":[81,71],"dir":2,"color":"R"},"N":{"cells":[88,78],"dir":3,"color":"R"},"O":{"cells":[32,22,12,13,14,4],"dir":3,"color":"G"},"P":{"cells":[5,15,16,17,27,37],"dir":1,"color":"G"}},"slots":3,"buses":["GGGGGGGGGGGG","BBBBBBBB","YYYYYY","BBBB","GGGGGGGGGGGG","YYYYYYYYYY","BBBBBB","RRRR","YYYYYY"],"paintSeed":27,"lesson":[]},{"name":"Сова","w":10,"h":12,"seed":10012462,"pieces":{"A":{"cells":[74,64,63],"dir":1,"color":"R","colors":"RRG"},"B":{"cells":[75,65,66],"dir":2,"color":"R","colors":"RRG"},"C":{"cells":[12,11,1],"dir":1,"color":"R"},"D":{"cells":[17,18,8],"dir":3,"turn":true,"color":"R"},"E":{"cells":[52,51],"dir":0,"hood":true,"color":"G"},"F":{"cells":[57,58],"dir":3,"hood":true,"color":"G"},"G":{"cells":[41,40,50],"dir":1,"color":"B"},"H":{"cells":[59,49,48],"dir":1,"color":"B"},"I":{"cells":[91,81,71,61,62],"dir":1,"color":"Y"},"J":{"cells":[67,68,78,88,98],"dir":0,"color":"Y"},"K":{"cells":[72,82,92,102,112,111],"dir":1,"color":"G"},"L":{"cells":[118,117,107,97,87,77],"dir":0,"color":"G"},"M":{"cells":[30,31,21,22,23,24,14],"dir":2,"color":"R"},"N":{"cells":[15,25,26,27,28,38,39],"dir":0,"color":"R"},"O":{"cells":[34,44,54,53],"dir":1,"color":"B"},"P":{"cells":[35,45,55,56],"dir":0,"color":"B"},"Q":{"cells":[73,83,84,94,93,103],"dir":0,"color":"Y"},"R":{"cells":[106,96,95,85,86,76],"dir":2,"color":"Y"},"S":{"cells":[93,103],"dir":0,"color":"Y"}},"slots":3,"gate":{"after":"Q","cell":113,"inward":0,"move":"S"},"buses":["BBBBBBBB","RRRRRRRRRRRR","BBBBBB","RRRRRRR","YYYYYYYYYYY","GGGGGGGGGG","YYYYYYYY","RRRRR","YYYYY","GGGGGGGG"],"paintSeed":30,"lesson":["H"]},{"name":"Ёлка","w":10,"h":12,"seed":11006501,"pieces":{"A":{"cells":[93,94,84,74,64,54,44],"dir":2,"color":"G"},"B":{"cells":[45,55,65,75,85,95,96],"dir":1,"color":"G"},"C":{"cells":[70,71,72,73,63,53,43],"dir":2,"color":"B"},"D":{"cells":[79,78,77,76,66,56,46],"dir":1,"color":"B"},"E":{"cells":[114,104],"dir":1,"color":"Y"},"F":{"cells":[105,115],"dir":1,"color":"Y"},"G":{"cells":[113,103,102],"dir":1,"color":"Y"},"H":{"cells":[107,106,116],"dir":0,"turn":true,"color":"Y"},"I":{"cells":[13,23,22],"dir":1,"hood":true,"color":"R"},"J":{"cells":[27,26,16],"dir":2,"hood":true,"color":"R"},"K":{"cells":[91,101,100],"dir":1,"color":"G"},"L":{"cells":[98,108,109],"dir":1,"color":"G"},"M":{"cells":[61,62,52],"dir":0,"color":"R"},"N":{"cells":[57,67,68],"dir":3,"color":"R"},"O":{"cells":[92,82,83],"dir":1,"color":"B"},"P":{"cells":[86,87,97],"dir":2,"color":"B"},"Q":{"cells":[4,14,24,34,33,32,31],"dir":1,"color":"Y","colors":"YRRRRRR"},"R":{"cells":[5,15,25,35,36,37,38],"dir":1,"color":"Y","colors":"YRRRRRR"},"S":{"cells":[32,31],"dir":1,"color":"Y"}},"slots":3,"gate":{"after":"Q","cell":30,"inward":1,"move":"S"},"buses":["YYYYYYY","GGGGGGGGGG","BBBBB","RRRRRRRRRR","YYYYYYY","BBBBBBB","GGGGGGGGGG","RRRRRRRRR","BBBBBBBB","RRRRR"],"paintSeed":89,"lesson":[]},{"name":"Кубок","w":10,"h":12,"seed":12065335,"pieces":{"A":{"cells":[43,44,34],"dir":2,"color":"Y"},"B":{"cells":[35,45,46],"dir":3,"color":"Y"},"C":{"cells":[111,112,102,103,93],"dir":3,"color":"G"},"D":{"cells":[96,106,107,117,118],"dir":3,"color":"G"},"E":{"cells":[41,51,52,53,54],"dir":0,"color":"B","colors":"BBBBY"},"F":{"cells":[48,58,57,56,55],"dir":1,"color":"B","colors":"BBBBY"},"G":{"cells":[113,114,104],"dir":3,"color":"G"},"H":{"cells":[105,115,116],"dir":3,"color":"G"},"I":{"cells":[33,23,24],"dir":2,"color":"Y"},"J":{"cells":[36,26,25],"dir":3,"color":"Y"},"K":{"cells":[62,63,64,74,73],"dir":0,"color":"R"},"L":{"cells":[76,75,65,66,67],"dir":2,"color":"R"},"M":{"cells":[4,3,13,14],"dir":1,"color":"Y"},"N":{"cells":[15,16,6,5],"dir":2,"color":"Y"},"O":{"cells":[11,12,2,1],"dir":3,"color":"R"},"P":{"cells":[18,17,7,8],"dir":1,"color":"R"},"Q":{"cells":[21,20,30,40],"dir":0,"hood":true,"color":"B"},"R":{"cells":[28,29,39,49],"dir":0,"hood":true,"color":"B"},"S":{"cells":[84,94],"dir":1,"color":"G"},"T":{"cells":[85,95],"dir":0,"turn":true,"color":"G"},"U":{"cells":[17,18],"dir":0,"color":"Y"}},"slots":3,"gate":{"after":"P","cell":19,"inward":3,"move":"U"},"buses":["GGGGGG","RRRRRR","BBBBBBBB","GGGGGG","YYYYYYYYYYYY","RRRRR","GGGGGGGG","BBBBBBBB","YYYYYY","RRRRRRR","YYYYYY"],"paintSeed":104,"lesson":[]}];
 
 (function () {
 
@@ -1071,17 +1046,16 @@ if(typeof module!=='undefined')module.exports=Overlap;
 
   let queue=[],wins=0,endedAt=0,flash=null,lastTime=0,shown,lastDraw=0,still=null;
   const point=v=>({x:margin+(((v%game.w)+game.w)%game.w+.5)*dx,y:top+(Math.floor(v/game.w)+.5)*u});
-  const busX=()=>W*.163;
-  const tray=i=>({x:W*.354+Math.min(i,3)*slotW+shake,
+  const busX=()=>W*.15;
+  const tray=i=>({x:W*.39+Math.min(i,3)*W*.16+shake,
     y:i>3?boardY:trayY});
   const walkY=()=>boardY-W*.032;
-  const slope=()=>Math.min(.29,(busY-W*.235-8)/(W*.705));
+  const slope=()=>.14;
   function load(index) {
     li=(index+LEVELS.length)%LEVELS.length;
     document.getElementById('number').textContent=li+1;
     game=R.compile(LEVELS[li]); st=shown=R.initial(game);
-    // On Butterfly, F clears the right-hand hoods on the very first tap.
-    if(li===3)game.lesson=['F'];
+
     game.anchors=chainTargets(game,R.visible(game,st));
     if(game.gate)game.afterDoor=chainTargets(game,game.moves.filter(m=>m!==game.gate.after));
     turns=[];undos=2;resetFeedback();warning=false;shakeAt=-Infinity;shake=0;
@@ -1090,7 +1064,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
     controls();layout();
   }
   // Owner 2026-12-19: «тротуары можно сделать меньше и цвета платформы».
-  const pavement=()=>({side:s*.44,base:s*.5});
+  const pavement=()=>({side:s*.44,base:s*.45});
   function layout(){
     still=null;
     const dpr=Math.min(devicePixelRatio||1,2);
@@ -1104,23 +1078,28 @@ if(typeof module!=='undefined')module.exports=Overlap;
     touch=Math.max(44,dx);
     unit=dx/52;
     const slack=H-game.h*dx;
-    boardY=Math.min(H*.39,slack-30);
-    bottom=H-16-Math.max(0,slack-boardY-36)*.44;
-    top=bottom-game.h*dx;
+    const oldEdge=Math.min(H*.39,slack-30);
+    boardY=Math.min(W*.59,oldEdge-W*.025);
+    const gain=Math.min((oldEdge-boardY)*.86,game.h*dx*.09);
+    u=dx+gain/game.h;
+    bottom=H-16-Math.max(0,slack-gain-boardY-36)*.44;
+    top=bottom-game.h*u;
     s=dx*.98;
-    benchH=W*.19;
+    const scale=.75;
+    benchH=W*.19*scale;
     roadH=boardY-roadY-benchH;
-    busW=W*.245;
-    busY=boardY-W*.21;
-    trayY=boardY-W*.133;
-    slotW=W*.171;
+    busW=W*.234;
+    busY=boardY-W*.18;
+    document.getElementById("level").style.top=(busY-W*.161)+"px";
+    trayY=boardY-W*.104;
+    slotW=W*.171*scale;
     rescue.style.top=busY+'px';
     geometry();
     for(const q of queue){
       q.track=track(q.move,q.route);
       q.overlap=null;
     }
-    scene.ground({...pavement(),boardY,top,bottom,dx,roadY,roadH,busY,busW,slotW,trayY,slots:benches(),tray,slope:slope(),busX:busX()});
+    scene.ground({...pavement(),boardY,top,bottom,dx,roadY,roadH,busY,busW,slotW,trayY,slots:benches(),tray,slope:slope(),busX:busX(),roadPosition,row:u});
   }
 
   function geometry(){
@@ -1584,20 +1563,34 @@ if(typeof module!=='undefined')module.exports=Overlap;
     return mixPoint(edge,seat,(t-.88)/.12);
   }
   const smooth=t=>t*t*(3-2*t);
+  // Sample this same centreline for both the asphalt and the moving buses.
+  // Increasing index follows the queue backwards from the stop.
   function roadPosition(index) {
-    const q=clamp(index);
-    const offset=index*W*(index<0?.32:.235);
-    return {x:busX()+offset,y:busY-offset*slope(),w:busW*(1-.145*q)};
+    const pitch=.219*W,offset=Math.min(3,index)*(index<0?.32*W:pitch);
+    let x=busX()+offset,y=busY-offset*slope(),angle=-Math.atan(slope());
+    if(index>3){
+      const r=.092*W,arc=Math.PI+angle;
+      // The first gap includes the bend. On the return lane keep one
+      // short pitch between vehicles, including the one entering from left.
+      const t=index-3;
+      const travel=W*.185*t+(r*arc+W*.136)*clamp(t);
+      const end=angle-Math.min(arc,travel/r),tail=Math.max(0,travel-r*arc);
+      x+=r*(Math.sin(angle)-Math.sin(end))+tail*Math.cos(end);
+      y+=r*(Math.cos(end)-Math.cos(angle))+tail*Math.sin(end);
+      angle=end;
+    }
+    return {x,y,angle,w:busW*(1-.145*clamp(index)-.20*clamp((index-3)*3))};
   }
   function roadTraffic(id,free,roll,refusal,bounce){
     atStop=id;progress=roll;
-    for(let i=0;i<4&&game.buses[id+i];i++){
+    for(let i=0;i<8&&game.buses[id+i];i++){
       const bus=game.buses[id+i],p=roadPosition(i-roll);
+      if(p.x < -p.w || p.y < -p.w)continue;
       if(!i&&!reduced){
         p.x+=Math.sin(refusal*6*Math.PI)*6*(1-refusal);
         p.y-=Math.sin(Math.PI*bounce)*9;
       }
-      scene.bus(p.x,p.y,p.w,bus[0],i?bus.length:free,!i&&!refusal&&free>0,bus.length);
+      scene.bus(p.x,p.y,p.w,bus[0],i?bus.length:free,!i&&!refusal&&free>0,bus.length,p.angle);
       if(!i&&refusal>0&&refusal<1){
         const door=seat(),x=door.x+p.x-busX(),y=door.y-busW*.09;
         const k=Math.min(1,refusal*8,(1-refusal)*8)*(1+.17*Math.sin(Math.min(1,refusal*3)*Math.PI));
@@ -1690,7 +1683,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
   // The whole class waves together after the last bus clears the stop.
   function waveGoodbye(t){
     scene.layer(2);
-    const cols=Math.max(...game.buses.map(b=>b.length)),k=Math.min(W/cols,W*.064);
+    const cols=Math.max(...game.buses.map(b=>b.length)),k=Math.min(W/cols,W*.064,(H-boardY)/(3+game.buses.length*1.1));
     for(const [row,bus] of game.buses.entries()){
       for(let j=0;j<bus.length;j++){
         const x=W/2+(j-(bus.length-1)/2)*k;
@@ -1840,7 +1833,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
     const anchors=game.gate&&!R.sleeping(game,st,game.gate.move)?game.afterDoor:game.anchors;
     return R.visible(game,st).map(move=>{
       const p=anchors[move];
-      return {move,x:margin+(p.x+.5)*dx-touch/2,y:top+(p.y+.5)*dx-touch/2,w:touch,h:touch};
+      return {move,x:margin+(p.x+.5)*dx-touch/2,y:top+(p.y+.5)*u-touch/2,w:touch,h:touch};
     });
   }
   function hit(x, y, pad = 0) {
@@ -1855,10 +1848,29 @@ if(typeof module!=='undefined')module.exports=Overlap;
     return list.sort((a, b) => Math.hypot(x - a.cx, y - a.cy) - Math.hypot(x - b.cx, y - b.cy))[0];
   }
   const pos = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  const under = (h, p) => { const z = hit(p.x, p.y, 8); return z ? z.move : Math.hypot(p.x - h.x0, p.y - h.y0) < 26 ? h.start : null; };
+  function under(h,p){
+    // A leader can be just 2 px outside the next chain's 44 px square.
+    // Keep the pressed chain through finger jitter, but allow dragging.
+    const distance=Math.hypot(p.x-h.x0,p.y-h.y0);
+    if(distance<=6)return h.start;
+    return hit(p.x,p.y,8)?.move??(distance<26?h.start:null);
+  }
   canvas.addEventListener('pointerdown', e => {
     e.preventDefault();
     const p = pos(e), z = hit(p.x, p.y);
+    if(!endedAt&&!z){
+      // Benches are automatic. Touching a bay calls attention to it
+      // without consuming a move or interrupting a transfer.
+      for(let slot=0;slot<benches();slot++){
+        const {x,y}=tray(slot);
+        if(Math.abs(p.x-x)<=slotW/2&&Math.abs(p.y-y)<=slotW*.65){
+          benchPulse={slot,time:performance.now()};
+          Sfx.play('tap');
+          log.push({move:null,result:'bench',slot});
+          redraw();return;
+        }
+      }
+    }
     if (!z) {
       log.push({move:null,result:endedAt ? 'ended' : 'miss'});
       flash={...p,start:performance.now()}; redraw(); return;
@@ -1939,12 +1951,12 @@ if(typeof module!=='undefined')module.exports=Overlap;
     ended: () => endedAt ? status(st)==='win' ? 'win' : 'dead_end' : null,
     preview: () => pv,
     renderer: () => "three", stats: scene.stats,
-    layout: () => ({W,H,cols:game.w,rows:game.h,cell:dx,arrow:22.5*arrowScale(),person:s,margin,top,bottom,
+    layout: () => ({W,H,cols:game.w,rows:game.h,cell:dx,row:u,arrow:22.5*arrowScale(),person:s,margin,top,bottom,
       boardY,roadY,roadH,benchH,slotW,
       benches:Array.from({length:benches()},(_,i)=>tray(i)),gates:game.gates||null}),
     road: () => ({top,roadY,roadH,benches:trayY,active:atStop,progress,rollMs,
-      queue:game.buses.slice(atStop+1,atStop+4),
-      positions:game.buses.slice(atStop,atStop+4).map((_,i)=>roadPosition(i-progress))}),
+      queue:game.buses.slice(atStop+1,atStop+7),
+      positions:game.buses.slice(atStop,atStop+7).map((_,i)=>roadPosition(i-progress))}),
     crowd:()=>R.visible(game,shown).map(m=>({m,hidden:hooded(m),...R.plan(game,shown,m)})),
     colliding:()=>impacts.size>0,
     stride:()=>queue[0]?.elapsed/queue[0]?.duration,
