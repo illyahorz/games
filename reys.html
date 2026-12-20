@@ -867,24 +867,17 @@ function toyScene(canvas){
     c.lineWidth=18;c.strokeStyle='#18364a';c.stroke(shape);
     c.fillStyle=white;c.fill(shape);
   },true);
-  const mystery=stamp('mystery',c=>{
-    c.lineCap='round';c.strokeStyle=c.fillStyle=white;c.lineWidth=22;
-    c.beginPath();c.moveTo(-30,-23);c.bezierCurveTo(-30,-62,31,-63,31,-26);
-    c.bezierCurveTo(31,-4,0,-8,0,14);c.stroke();
-    c.beginPath();c.arc(0,46,12,0,Math.PI*2);c.fill();
-  },true);
   function hood(p,leader,t,squash){
     const size=p.size*(1-t*t),y=p.y+p.size*(squash*.11-t*(1.44-.61*t));
     const o=model(p.x,y,size);
     o(balls,paint.N,0,.89,.195,.412,.262,.289,-.68);
     for(const side of [-1,1])o(balls,paint.N,side*.305,.75,.32,.096,.21,.127,-.68);
-    const r=leader?.154:.19;
-    model(p.x+(leader?.18*size:0),y-.325*size,size)(mystery,white,0,0,0,r,r/sin,1,-Math.PI/2);
+    // v39 (owner 2026-12-20): no «?» on hidden kids; the leader's arrow is full size.
   }
   function arrow(a,dir,scale,s,turn,hooded){
     // Badge on the cap, between the two outer ears or frog eyes.
     const angle=dir*Math.PI/2;
-    const o=model(a.x-(hooded?s*.137:0),a.y-s*(hooded?.342:.306),scale*(hooded?8:12));
+    const o=model(a.x,a.y-s*(hooded?.342:.306),scale*12);
     // Depth-free cap decals render last, even when a runner passes.
     const previous=layer;
     layer=2;
