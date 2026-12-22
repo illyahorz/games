@@ -1524,6 +1524,6 @@ document.querySelector('#restart').onclick=()=>load(level);
 window.addEventListener('resize',layout);
 window.__game={level:()=>level+1,goto:n=>load(n-1),wins:()=>wins,point,taps:()=>taps.slice(),targets,
   ended:()=>end?(end.win?'win':'dead_end'):null};
-load(0);requestAnimationFrame(frame);
+load(2);requestAnimationFrame(frame);
 </script>
 </html>

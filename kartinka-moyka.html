@@ -1049,6 +1049,6 @@ window.__game={
   ended:()=>endedAt?R.status(game,live)==='loss'?'dead_end':'win':null,
   state:()=>({key:st.heads.join(","),grid:grid(),open:R.available(game,live),preview:R.targets(game,st,Array.from(holds.values()).at(-1)?.move||"-"),draws:scene.stats(),belt:live.slots.slice(),free:R.free(st),road:live.road.map(t=>({...t})),fullSince,depth,placed:live.filled,phase})
 };
-load(0);requestAnimationFrame(frame);
+load(2);requestAnimationFrame(frame);
 </script>
 </html>

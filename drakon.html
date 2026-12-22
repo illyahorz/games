@@ -2376,7 +2376,7 @@ if(typeof module!=='undefined')module.exports=Fear;
     animation: () => queue[0]?.route || null,
     state: () => ({key:R.key(game,st),status:status(st),segment:st.segment,free:st.free,pool:st.pool.length,waiting:st.pool,capacity:game.slots,hint:game.lesson[0]})
   };
-  load(0);
+  load(5);
   requestAnimationFrame(frame);
   redraw();
 })();
