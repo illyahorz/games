@@ -478,8 +478,8 @@ function landscape(){
   round(x-5,y-5,w+10,h+10,13,'#b97436');
   round(x-4,y-5,w+8,h+8,12,'#fff1c3');
   ctx.save();ctx.beginPath();ctx.roundRect(x,y,w,h,9);ctx.clip();
-  field.surface();
-  ctx.restore();dirty=false;ctx=overlay;
+  dirty=field.surface();
+  ctx.restore();ctx=overlay;
 }
 const bottomOf=p=>p.y+p.h;
 const trucks=[],chips=[];
@@ -718,44 +718,97 @@ function makeField(g){
       p.closePath();
     }
   }
-  const paths={},settled=new Set();
+  function layer(){
+    const c=document.createElement('canvas');
+    c.width=bg.canvas.width;c.height=Math.ceil((g.y+g.h+2)*2);
+    const pen=c.getContext('2d');
+    pen.scale(2,2);pen.lineJoin='round';
+    return pen;
+  }
+  function pattern(pen){
+    const p=bg.createPattern(pen.canvas,'no-repeat');
+    p.setTransform(new DOMMatrix().scale(.5));
+    return p;
+  }
+  // Рисунок целиком, без разбиения на зоны. Под сглаженными краями
+  // лежит песок соседнего цвета, чтобы не просвечивала подложка.
+  const sand=layer(),paper=layer(),lines=layer();
+  paper.fillStyle='#fff4d9';paper.fillRect(0,0,W,H);
+  sand.fillStyle=textures[art[0]];sand.fillRect(0,0,W,H);
+  for(const [c,p] of Object.entries(byColor)){
+    paper.fillStyle=paper.strokeStyle=c==='W'?'#f4faff':paint[c];
+    paper.lineWidth=1.6;paper.stroke(p);paper.fill(p);
+    sand.strokeStyle=textures[c];sand.lineWidth=1.6;sand.stroke(p);
+    lines.lineWidth=.95;lines.strokeStyle='#193c515e';lines.stroke(p);
+  }
+  for(const [c,p] of Object.entries(byColor)){
+    sand.fillStyle=textures[c];sand.fill(p);
+  }
+  paper.fillStyle='#fff9e77a';paper.fillRect(0,0,W,H);
+  lines.strokeStyle='#193c517d';lines.stroke(cuts);
+  const pictureSand=pattern(sand),inkLines=pattern(lines);
+  function draw(pen,source){
+    const c=source.canvas;
+    pen.drawImage(c,0,0,c.width/2,c.height/2);
+  }
+
+  // Отверстия в сплошном слое песка — только незавершённые зоны.
+  // Даже на развилке внутри готового пятна нет рёбер для обводки.
+  const spare=[];
+  function stage(open){
+    const holes=new Path2D(),exposed=new Path2D();
+    for(const q of open)holes.addPath(q.path);
+    exposed.rect(0,0,W,H);exposed.addPath(holes);
+    const edges=spare.pop()??layer();
+    edges.clearRect(0,0,W,H);
+    if(open.length===targets.all.length)draw(edges,lines);
+    else if(open.length){
+      edges.save();edges.clip(holes);
+      edges.shadowColor='#472e2080';edges.shadowBlur=6;edges.shadowOffsetY=3;
+      edges.fill(exposed,'evenodd');edges.restore();
+      edges.save();edges.clip(exposed,'evenodd');edges.lineWidth=3;
+      edges.translate(-1,-1);edges.strokeStyle='#371d112c';edges.stroke(holes);
+      edges.translate(2,2);edges.strokeStyle='#fff7cc49';edges.stroke(holes);
+      edges.restore();
+      // Оставляем исходную ширину и плотность линий у пустых мест.
+      edges.strokeStyle=inkLines;edges.lineWidth=2.5;edges.stroke(holes);
+    }
+    return {at:clock,count:open.length,exposed,edges};
+  }
+  const stages=[],fade=200;
+  let blend;
   function surface(){
-    groups=targets.groups;
-    const fresh=[];
-    for(const q of targets.all){
-      if(!q.n&&!settled.has(q)){
-        (paths[q.c]??=new Path2D()).addPath(q.path);
-        settled.add(q);
-      }else if(q.n&&q.n<q.cells.length)fresh.push(q);
+    groups=targets.groups;arrange();
+    const open=targets.all.filter(q=>q.n),count=open.length;
+    while(stages.length>1&&clock-stages[1].at>=fade)spare.push(stages.shift().edges);
+    if(stages.at(-1)?.count!==count)stages.push(stage(open));
+    if(count){
+      draw(ctx,paper);
+      for(const q of open)if(q.n<q.cells.length){
+        const top=g.y+Math.max(...q.space.map(b=>b.y+b.h))*g.ch;
+        ctx.save();ctx.clip(q.path);
+        ctx.fillStyle=textures[q.c];ctx.fillRect(g.x,top,g.w,g.y+g.h-top);
+        ctx.restore();
+      }
     }
-    arrange();
-    ctx.fillStyle='#fff4d9';ctx.fillRect(g.x,g.y,g.w,g.h);
-    ctx.lineJoin='round';
-    for(const c in byColor){
-      ctx.fillStyle=ctx.strokeStyle=c==='W'?'#f4faff':paint[c];ctx.lineWidth=1.6;ctx.stroke(byColor[c]);ctx.fill(byColor[c]);
+    if(count<targets.all.length){
+      ctx.fillStyle=pictureSand;ctx.fill(stages.at(-1).exposed,'evenodd');
     }
-    ctx.fillStyle='#fff9e77a';ctx.fillRect(g.x,g.y,g.w,g.h);
-    for(const c in paths){
-      const p=paths[c];
-      ctx.save();ctx.shadowColor='#472e2080';ctx.shadowBlur=6;ctx.shadowOffsetY=3;
-      ctx.fillStyle=textures[c];ctx.fill(p);
-      ctx.restore();
-      ctx.save();ctx.clip(p);ctx.lineWidth=3;
-      ctx.translate(-1,-1);ctx.strokeStyle='#371d112c';ctx.stroke(p);
-      ctx.translate(2,2);ctx.strokeStyle='#fff7cc49';ctx.stroke(p);
-      ctx.restore();
+    if(stages.length===1){
+      if(count)draw(ctx,stages[0].edges);
+      return false;
     }
-    for(const q of fresh){
-      const top=g.y+Math.max(...q.space.map(b=>b.y+b.h))*g.ch;
-      ctx.save();ctx.clip(q.path);
-      ctx.fillStyle=textures[q.c];ctx.fillRect(g.x,top,g.w,g.y+g.h-top);
-      ctx.restore();
+    // При параллельных рейсах у каждого завершения свои 200 мс.
+    // Складываем премультиплицированные слои с суммарным весом 1.
+    blend??=layer();blend.clearRect(0,0,W,H);
+    blend.globalCompositeOperation='lighter';
+    let weight=1;
+    for(const [i,s] of stages.entries()){
+      const next=stages[i+1],f=next?smooth(clamp((clock-next.at)/fade)):0;
+      blend.globalAlpha=weight-f;draw(blend,s.edges);weight=f;
     }
-    ctx.save();
-    ctx.lineWidth=.95;ctx.strokeStyle='#193c515e';
-    for(const path of Object.values(byColor))ctx.stroke(path);
-    ctx.strokeStyle='#193c517d';ctx.stroke(cuts);
-    ctx.restore();
+    draw(ctx,blend);
+    return true;
   }
   return {surface};
 }
