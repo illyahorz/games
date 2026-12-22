@@ -616,7 +616,7 @@ function landscapeYard(){
   }
   ctx.restore();
 }
-const approachMs=400,tipMs=85,spreadMs=102,flightMs=123,exitMs=165;
+const approachMs=400,tipMs=85,exitMs=165;
 const dock=i=>wash?{x:318,y:(37+83*i)*washScale/uy,a:0}:{x:313-117*i,y:18,a:Math.PI/2};
 // Касательная к траектории задаёт направление кабины, на заднем ходу знак обратный.
 function curve(p,q,u,r1,r2,reverse=false){
@@ -645,82 +645,128 @@ function leaving(age){
   return wash?curve(dock(0),{x:462,y:76,a:Math.PI/2},u,84,70):
     {...dock(0),x:313+150*u*u};
 }
+// Время в мс. Полёт короче шага, поэтому в воздухе не больше одного кирпича.
+// На 83-й мс борта ещё соприкасаются. Пропускаем очередь после выезда.
+const stepMs=170,flightMs=80,releaseMs=exitMs;
+let air;
+
 function drive(dt){
+  const delay=Math.max(0,releaseMs-(exits[0]?.age??releaseMs));
   for(const t of exits)t.age+=dt;
   exits=exits.filter(t=>t.age<exitMs);
-  for(const [i,t] of trips.entries()){
-    const prev=trips[i-1];
-    if(prev&&(!prev.arrived||(!t.age&&prev.place>i-1)))break;
-    // Не пересекаем занятую полосу. Уже принятый заказ ждёт у выезда.
-    if(!t.age){
-      if(exits.length&&wash&&+t.truck.m===0)break;
-      if(i&&(wash?+t.truck.m<i:+t.truck.m>2-i))break;
-      t.place=i;
-      t.pose=bay(t.truck.m);
+  if(air){
+    air.age+=dt;
+    if(air.age>=flightMs){
+      air=null;
+      Sfx.play('clack');
     }
-    t.age+=dt;
+  }
+  // В пределах одного кадра у следующей машины есть только остаток
+  // времени после прибытия предыдущей и открытия дороги.
+  let start=delay;
+  for(const [i,t] of trips.entries()){
+    if(!t.age){
+      if(start>=dt||+t.truck.m<i||(i&&trips[i-1].place>i-1))break;
+      t.place=i;
+    }
+    const before=t.age;
+    const wait=before?0:start;
+    t.age+=dt-wait;
     if(!t.arrived){
       t.pose=approach(t.truck.m,t.place,Math.min(t.age,approachMs));
-      t.arrived=t.age>=approachMs;
-      if(!t.arrived)continue;
+      t.arrived=t.age>=approachMs-1e-8;
+      if(!t.arrived){
+        if(!t.place)t.tilt=clamp(1-(approachMs-t.age)/tipMs);
+        break;
+      }
     }
+    start=Math.max(delay,wait+approachMs-before);
     if(t.place>i){
-      if(exits.length)continue;
-      t.place=Math.max(i,t.place-dt/170);
-      t.pose=dock(t.place);
+      t.place=Math.max(i,t.place-Math.max(0,dt-start)/stepMs);
+      if(t.place-i<1e-8)t.place=i;
     }
-    if(i||t.place>0)continue;
-    if(t.spill){
-      const s=t.spill;
-      s.age+=dt;
-      while(s.next<s.slots.length&&s.age>=flightMs+s.next*spreadMs/s.slots.length){
-        const slot=s.slots[s.next++];
-        R.dump(live,1);
-        live.slots[slot]=live.inlet.shift();
-        if(!finishAt)Sfx.play('clack');
-      }
-      if(s.next===s.slots.length){
-        t.spill=null;
-        if(!t.truck.left){
-          exits.push({pack:t.truck.pack,age:0});trips.shift();return;
+    t.pose=dock(t.place);
+    if(!i)t.tilt=clamp(1-t.place*stepMs/tipMs);
+  }
+}
+
+function pass(slot,at){
+  const t=trips[0];
+  if(t?.tilt!==1||live.slots[slot])return;
+  R.dump(live,1);
+  const color=live.slots[slot]=live.inlet.shift();
+  air={slot,color,age:0};
+  if(!t.truck.left){
+    exits.push({pack:t.truck.pack,age:0});
+    trips.shift();
+  }
+  if(!R.free(live)&&R.status(game,live)==='loss')fullSince=at;
+}
+
+function motor(time){
+  if(time<=lastTick)return;
+  if(endedAt&&!finishAt)return;
+  const {pitch}=trackGeometry();
+  const q=game.capacity/2-(dock(0).x*ux-W/2)/pitch;
+  const slot=Math.floor(q),cross=q-slot;
+  // Два события в каждом шаге: борт и поворот нумерации мест.
+  // Если ось совпала с целым местом, сначала поворачиваем ленту.
+  while(!finishAt&&lastTick<time){
+    const next=phase<cross?cross:1;
+    const dt=Math.min(time-lastTick,(next-phase)*stepMs);
+    drive(dt);
+    lastTick+=dt;
+    phase+=dt/stepMs;
+    if(next-phase>1e-9)break;
+    phase=next;
+    if(next===1){
+      phase=0;
+      if(air)air.slot=(air.slot+1)%game.capacity;
+      const {placed}=R.tick(game,live,false);
+      if(placed>=0){
+        pops[placed]=lastTick+174;
+        flights.push({id:placed,at:lastTick,combo:combo++%6});
+        if(live.count===game.blocks.length){
+          flights.at(-1).final=true;
+          finishAt=pops[placed];
+          break;
         }
-      }
-    }else{
-      t.tilt=clamp(t.tilt+(R.free(live)?1:-1)*dt/tipMs);
-      if(t.tilt===1){
-        const {pos}=trackGeometry();
-        const distance=j=>{
-          const p=pos(j+phase);
-          return Math.hypot(p.x-(wash?318:295)*ux,base-p.y);
-        };
-        const slots=live.slots.map((c,j)=>j).filter(j=>!live.slots[j])
-          .sort((a,b)=>distance(a)-distance(b)).slice(0,t.truck.left);
-        t.spill={slots,age:0,next:0};
-      }
+      }else combo=0;
+    }
+    if(phase===cross)pass(slot,lastTick);
+  }
+  if(finishAt){
+    lastTick=time;
+    if(!endedAt&&time>=finishAt){endedAt=finishAt;wins++}
+    if(time>=finishAt+920)load((li+1)%levels.length);
+  }else if(fullSince!==null){
+    const seconds=Math.floor((time-fullSince)/1000);
+    if(seconds>=4){
+      endedAt=fullSince+4000;Sfx.play('lose');
+      const stamp=t0;
+      setTimeout(()=>{if(t0===stamp)load(li)},1220);
+    }else if(seconds>beat){
+      beat=seconds;Sfx.play('clack');
     }
   }
 }
+
 function movingTrucks(pos,size){
   for(const t of trips){
     if(!t.age)continue;
-    const {pack,left}=t.truck,s=t.spill;
-    let remaining=left;
-    const falling=[];
-    if(s)for(let j=s.next;j<s.slots.length;j++){
-      const u=(s.age-j*spreadMs/s.slots.length)/flightMs;
-      if(u<0)break;
-      remaining--;
-      falling.push({u,to:pos(s.slots[j]+phase)});
-    }
-    const {lip,number}=scene.truck(pack,t.pose,remaining,smooth(t.tilt));
-    if(!s&&remaining)text(remaining,number.x,number.y,18,'#ffdb56',5);
-    for(const {u,to} of falling){
-      scene.flight(pack[0],lip.x+(to.x-lip.x)*u,lip.y+(to.y-size*.5-lip.y)*u-24*Math.sin(Math.PI*u),
-        13+(size-13)*u,Math.PI*u);
-    }
+    const {pack,left}=t.truck;
+    const {number}=scene.truck(pack,t.pose,left,smooth(t.tilt));
+    text(left,number.x,number.y,18,'#ffdb56',5);
   }
   for(const t of exits)scene.truck(t.pack,leaving(t.age),0,1-smooth(clamp(t.age/106)));
+  if(air){
+    const u=air.age/flightMs,to=pos(air.slot+phase);
+    const x=dock(0).x*ux;
+    scene.flight(air.color,x+(to.x-x)*u,base+(to.y-size*.5-base)*u-10*Math.sin(Math.PI*u),
+      13+(size-13)*u,Math.PI*u);
+  }
 }
+
 function queues(time,preview){
   st.heads.forEach((q,i)=>{
     const moving=trips.filter(t=>+t.truck.m===i);
@@ -806,69 +852,24 @@ function landscape(){
   }
   landscapeYard();
 }
-let fullSince,beat,live,phase,lastTick,finishAt,finishRate,bump,combo,trips,exits;
+let fullSince,beat,live,phase,lastTick,finishAt,bump,combo,trips,exits;
 function load(index){
   li=index;game=levels[li];live=R.initial(game);st=live;t0=performance.now();
   fullSince=null;beat=-1;
   endedAt=finishAt=phase=combo=0;lastTick=t0;
-  holds.clear();pops={};flights=[];trips=[];exits=[];
+  holds.clear();pops={};flights=[];trips=[];exits=[];air=null;
   bump=null;paint.B=['#47b3ea','#39adeb','#47bddd','#23559b','#57beef'][li];
   layout();
 }
 function move(m){
   const now=performance.now();
+  motor(now);
   if(endedAt||finishAt||!R.start(game,live,m)){
     Sfx.play('bump');bump={m,at:now};log.push({move:m,result:'blocked'});return;
   }
   const truck=live.road.at(-1);
   trips.push({truck,age:0,tilt:0});
   bump=null;Sfx.play('move');log.push({move:m,result:'applied'});
-  if(live.heads.every((n,i)=>n===live.queues[i].length)){
-    const copy=R.copy(live);
-    let ticks=0;
-    while(R.active(game,copy)){R.tick(game,copy);ticks++}
-    if(R.status(game,copy)!=='win')return;
-    lastTick=now;finishRate=(ticks*190+trips.length*1700)/680;finishAt=now+680;
-    const stamp=t0;
-    setTimeout(()=>{if(t0===stamp)load((li+1)%levels.length)},1510);
-  }
-}
-
-function motor(time){
-  const dt=Math.max(0,time-lastTick);lastTick=time;
-  if(endedAt){drive(dt);return}
-  let elapsed=dt*(finishAt?finishRate:1);
-  while(elapsed>0){
-    const slice=Math.min(elapsed,190*(1-phase));
-    drive(slice);elapsed-=slice;
-    phase+=slice/190;
-    if(phase<1-1e-9)break;
-    phase=0;
-    const spill=trips[0]?.spill;
-    if(spill)spill.slots=spill.slots.map(i=>(i+1)%game.capacity);
-    const {loaded,placed}=R.tick(game,live,false);
-    const at=time-Math.min(110,elapsed/(finishAt?finishRate:1));
-    if(placed>=0||R.free(live)||live.inlet.length||finishAt){
-      fullSince=null;beat=-1;
-    }else if(fullSince===null)fullSince=time-elapsed;
-    if(loaded&&!finishAt)Sfx.play('clack');
-    if(placed>=0){
-      pops[placed]=at+174;flights.push({id:placed,at,combo:combo++%6});
-    }else combo=0;
-    if(live.count===game.blocks.length){
-      endedAt=time;phase=0;wins++;flights.at(-1).final=true;break;
-    }
-  }
-  if(fullSince!==null){
-    const seconds=Math.floor((time-fullSince)/1000);
-    if(seconds>=4&&R.status(game,live)==='loss'){
-      endedAt=time;Sfx.play('lose');
-      const stamp=t0;
-      setTimeout(()=>{if(t0===stamp)load(li)},1220);
-    }else if(seconds>beat){
-      beat=seconds;Sfx.play('clack');
-    }
-  }
 }
 function trackGeometry(){
   const r=radius,cy=base-20*beltScale-r,a=W/2-25-r;
@@ -910,7 +911,7 @@ function conveyor(time){
       const length=pitch*.5*Math.hypot(Math.cos(angle),Math.sin(angle)*1.42);
       scene.tread(x,y,length*.96,Math.atan2(1.42*Math.sin(angle),Math.cos(angle)),!j);
     }
-    if(live.slots[i]){
+    if(live.slots[i]&&air?.slot!==i){
       const {x,y,angle}=pos(i+phase);
       scene.brick(live.slots[i],x,y,size,0,-angle);
     }
@@ -923,11 +924,11 @@ function drawTravel(time,points){
     const t=clamp((time-f.at)/174),p=points[f.id],c=game.blocks[f.id].c;
     if(t>=1){
       mosaic.fill(f.id);
-      if(!finishAt||f.final||f.combo===0)Sfx.play('pop',{combo:f.combo});
+      Sfx.play('pop',{combo:f.combo});
       if(f.final)Sfx.play('win');
       return false;
     }
-    if(finishAt&&flights.length>28&&f.combo!==0&&!f.final)return true;
+
     const x=from.x+(p.x-from.x)*smooth(t),y=from.y+(p.y-from.y)*t-20*Math.sin(Math.PI*t);
     scene.flight(c,x,y,18-7*t,Math.PI*2*t);
     return true;
@@ -975,7 +976,7 @@ function picture(time,preview,reveal){
 function frame(time){
   motor(time);
   const win=endedAt&&R.status(game,live)==='win',elapsed=time-endedAt;
-  const reveal=win?clamp((time-finishAt-174)/510):0;
+  const reveal=win?clamp(elapsed/680):0;
   const preview=Array.from(holds.values()).at(-1)?.move;
   overlay.clearRect(0,0,W,H);scene.begin();
   landscape();queues(time,preview);ctx=overlay;
@@ -987,12 +988,16 @@ function frame(time){
     round(W/2-105,H*.24-29,210,58,22,'#a93824',ivory,3);
     text('Ходов нет',W/2,H*.24+1,30,ivory);
   }
-  if(reveal>0&&elapsed<990){
+  if(reveal>0&&elapsed<680){
     for(let i=0;i<65;i++){
-      const t=clamp((elapsed-130)/580);
+      const t=clamp(elapsed/680);
       ctx.save();ctx.translate((i*33.37%100)/100*W,(t*(1.1+(i%13)*.06)-i%5*.1)*H);
       ctx.rotate(t*9+i);ctx.fillStyle=paint['RYGB'[i%4]];ctx.fillRect(-4,-6,8,12);ctx.restore();
     }
+  }
+  if(win&&elapsed>=680){
+    ctx.fillStyle='rgba(255,255,255,'+clamp((elapsed-680)/240)+')';
+    ctx.fillRect(0,0,W,H);
   }
   requestAnimationFrame(frame);
 }
