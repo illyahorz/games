@@ -26,11 +26,12 @@
     position:absolute; inset:0 6px auto; height:48px; display:flex;
     justify-content:flex-end; align-items:center; gap:4px;
   }
-  #level {
+  .level {
     display:flex; height:46px; align-items:center; line-height:1; text-shadow:0 2px 3px #174539,0 0 6px #174539;font-weight:850;
     color:#fffdeb; font-size:16px; gap:7px; min-width:64px;
   }
-  #level b {color:#fff5c7;}
+  .level b {color:#fff5c7;}
+  #bar > button { z-index:1; }
   #restart, .sfx {
     flex: 0 0 46px; width: 46px; height: 46px; border-radius: 23px; border: 2px solid #add2d6; padding: 0;
     background: var(--pill); color: var(--ink); box-shadow: 0 3px 0 var(--navy); display: grid; place-items: center; cursor: pointer;
@@ -38,8 +39,8 @@
   #restart svg { width: 22px; height: 22px; }
   #restart:focus-visible, .sfx:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
   #restart:active, .sfx:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--navy); }
-  #level {position:absolute; left:7px; transform:translateY(-50%); font-size:14px}
-  #level b {font-size:19px}
+  .level {position:absolute; left:7px; transform:translateY(-50%); font-size:14px}
+  .level b {font-size:19px}
   .sfx {position:relative}
   .sfx svg {width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
   #undo span {position:absolute;right:0;bottom:0;background:#ffdc75;color:#173849;
@@ -55,7 +56,7 @@
   <canvas id="toys"></canvas>
   <canvas id="board" aria-label="Игровое поле: друзья за руки, сверху автобусы и скамейки"></canvas>
   <header id="bar">
-  <div id="level">Уровень<b id="number"></b></div>
+  <div id="level" class="level">Уровень<b id="number"></b></div>
   <button class="sfx" id="undo" type="button" aria-label="Отменить ход" disabled>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 10l6 6M4 10h10a7 7 0 0 1 7 7v2"/></svg>
     <span>2</span>
@@ -1219,25 +1220,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
     queue.push({...run,walkMs,doorAt,timeline,track:line,
       boardMs,laneMs,platformMs,duration:reduced?timeline*.54:timeline,elapsed:0,speed:1});
   }
-  // Keep the station choreography at real speed. On long endings
-  // shorten only the two approaches from the square.
-  function paceFinal(runs){
-    const travel=q=>q.events[0].end;
-    const walks=runs.reduce((sum,q)=>sum+travel(q),0);
-    const station=runs.reduce((sum,q)=>sum+q.timeline-travel(q),0);
-    const scale=Math.max(.35,Math.min(1,(4000-station)/walks));
-    for(const q of runs){
-      q.scale=scale;
-      q.saved=travel(q)*(1-scale);
-      q.duration-=q.saved;
-    }
-  }
-  function progressOf(q){
-    if(!q.saved)return clamp(q.elapsed/q.duration);
-    const e=q.events[0];
-    if(q.elapsed>=e.end-q.saved)return clamp((q.elapsed+q.saved)/q.timeline);
-    return q.elapsed/q.scale/q.timeline;
-  }
+  const progressOf=q=>clamp(q.elapsed/q.duration);
   // A refusal never enters the boarding queue. Keep offsets in cell units
   // so a resize during the step still lands on the right child.
   function bump(move,route,now){
@@ -1805,10 +1788,49 @@ if(typeof module!=='undefined')module.exports=Overlap;
     }
   }
   const resultCue=()=>Sfx.play(status(st)==='win'?'win':'lose');
-  const celebrationMs=()=>burst>=3?310:680;
+  const celebrationMs=()=>680;
+  const app=document.getElementById('app');
+  let fade=null;
+  function changeField(now){
+    // Copy both layers in the same frame as the WebGL render.
+    redraw();
+    const old=document.createElement('canvas');
+    old.width=canvas.width;old.height=canvas.height;
+    const copy=old.getContext('2d');
+    copy.drawImage(document.getElementById('toys'),0,0,old.width,old.height);
+    copy.drawImage(canvas,0,0);
+    const layer=document.createElement('div');
+    layer.style.cssText='position:absolute;inset:0;pointer-events:none';
+    layer.append(old);
+    const label=document.getElementById('level').cloneNode(true);
+    label.removeAttribute('id');label.firstElementChild.removeAttribute('id');
+    label.style.left='13px';
+    layer.append(label);
+    app.append(layer);
+    app.inert=true;
+    load(li+1);
+    fade={layer,start:now};
+    redraw();
+  }
+  function finishFade(){
+    fade.layer.remove();
+    fade=null;
+    app.inert=false;
+  }
   function frame(now){
     const dt=Math.max(0,now-lastTime);
     lastTime=now;
+    if(fade){
+      const t=clamp((now-fade.start)/240);
+      fade.layer.style.opacity=1-t;
+      if(t===1){
+        finishFade();
+        wins++;
+        window.dispatchEvent(new Event('levelready'));
+      }
+      requestAnimationFrame(frame);
+      return;
+    }
     updateImpacts(now);
     if(queue.length) {
       Overlap.advance(queue,dt,strideMs,s,
@@ -1818,17 +1840,22 @@ if(typeof module!=='undefined')module.exports=Overlap;
         signal();
         if(endedAt){
           resultCue();
-          if(status(st)==='win')celebration=now;
+          if(status(st)==='win'){
+            celebration=now;
+            window.dispatchEvent(new Event('finalmotionend'));
+          }
         }
       }
     } else if(celebration && now-celebration>=celebrationMs()){
-      wins++; load(li+1);
+      changeField(now);
+      requestAnimationFrame(frame);
+      return;
     }
     if(still!==shown || pv || impacts.size || stars.length || queue.length || endedAt || now-lastDraw>65) {redraw();lastDraw=now;}
     requestAnimationFrame(frame);
   }
   function zones() {
-    if(endedAt)return [];
+    if(fade||endedAt)return [];
     const anchors=game.gate&&!R.sleeping(game,st,game.gate.move)?game.afterDoor:game.anchors;
     return R.visible(game,st).map(move=>{
       const p=anchors[move];
@@ -1918,10 +1945,15 @@ if(typeof module!=='undefined')module.exports=Overlap;
       const remaining=queue.reduce((sum,q)=>sum+(q.duration-q.elapsed)/q.speed,0);
       if(remaining>ms)for(const q of queue)q.speed*=remaining/ms;
     }
-    fitQueue(420);
-    for(const run of runs)schedule(run);
-    if(endedAt&&burst>=3)fitQueue(1210);
-    else if(endedAt&&!reduced&&status(st)==='win')paceFinal(queue.slice(-runs.length));
+    // Keep elapsed positions, including a second group already walking.
+    if(status(st)==='win'){
+      for(const q of queue)q.speed=1;
+      for(const run of runs)schedule(run);
+    }else{
+      fitQueue(420);
+      for(const run of runs)schedule(run);
+      if(endedAt&&burst>=3)fitQueue(1210);
+    }
     refreshPreview();
   }
   restartBtn.addEventListener('click', () => { Sfx.play('tap');load(li); redraw(); });
@@ -1936,7 +1968,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
     recovery:()=>({warning,undos,rescue:!rescue.hidden}),
     cues:()=>({teaching,ghost}),
     cells: m=>game.pieces[m].cells,
-    goto: n => { load(n-1); redraw(); },
+    goto: n => { if(fade)finishFade(); load(n-1); redraw(); },
     wins: () => wins,
     point(move,{fx=0,fy=0}={}) {
       const r=canvas.getBoundingClientRect(),p=geo[move]?.cells[0];

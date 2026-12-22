@@ -26,6 +26,7 @@
     position:absolute; inset:0 6px auto; height:48px; display:flex;
     justify-content:flex-end; align-items:center; gap:4px;
   }
+  #bar > button { z-index:1; }
   #restart, .sfx {
     flex: 0 0 46px; width: 46px; height: 46px; border-radius: 23px; border: 2px solid #add2d6; padding: 0;
     background: var(--pill); color: var(--ink); box-shadow: 0 3px 0 var(--navy); display: grid; place-items: center; cursor: pointer;
@@ -1085,7 +1086,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
     controls();
   }
   function restore(state){
-    rush=null;defeated=false;queue=[];pv=flash=null;chips.length=0;holds.clear();
+    rush=null;frozen=false;queue=[];pv=flash=null;chips.length=0;holds.clear();
     endedAt=0;shown=st=state;
     lost=R.removed(game,state);
     shakeAt=-Infinity;shake=0;
@@ -1119,7 +1120,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
   let visibleBays,atStop,progress,roadY,roadH,towerH,boardY,unit,touch;
   const towerSlots=()=>game.slots;
   const rollMs=270;
-  let celebration=0,defeated=false;
+  let celebration=0,frozen=false;
   let game,st,li,W,H,margin,dx,u,top,bottom,s,trayY,slotW,geo,pv;
 
   let queue=[],wins=0,endedAt=0,flash=null,lastTime=0,shown,lastDraw=0,still=null;
@@ -1128,7 +1129,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
   const walkY=()=>boardY-W*.032;
   function load(index) {
     li=(index+LEVELS.length)%LEVELS.length;
-    started=rush=null;biteAt=distance=attached=lost=0;defeated=false;chips.length=0;
+    started=rush=null;biteAt=distance=attached=lost=0;frozen=false;chips.length=0;
     game=R.compile(LEVELS[li]); st=shown=R.initial(game);
 
     game.anchors=chainTargets(game,R.visible(game,st));
@@ -1651,11 +1652,10 @@ if(typeof module!=='undefined')module.exports=Overlap;
     distance=attached+piecePitch()*gap;
   }
   function crawl(now){
-    attached=trail.length*R.head(game,now-started,lost);
     if(rush){
-      const t=clamp((now-rush.time)/2200);
-      attached=Math.max(attached,rush.from+(trail.length-rush.from)*t*t);
-    }
+      const t=clamp((now-rush.time)/3500);
+      attached=rush.from+(trail.length-rush.from)*t;
+    }else attached=trail.length*R.head(game,now-started,lost);
     follow(now);
   }
   function flyingPiece(p,t,step,width){
@@ -1969,7 +1969,6 @@ if(typeof module!=='undefined')module.exports=Overlap;
       }
       if(e.closed&&!e.rewarded&&boarded===e.count){
         e.rewarded=true;
-        if(e.next===game.segments.length)defeated=true;
         stars.push({time:now,count:Math.min(3,++streak)});
         Sfx.play('success');
       }
@@ -1988,11 +1987,46 @@ if(typeof module!=='undefined')module.exports=Overlap;
     }
   }
   const resultCue=()=>Sfx.play(status(st)==='win'?'win':'lose');
-  const celebrationMs=()=>460;
+  const celebrationMs=()=>680;
+  const app=document.getElementById('app');
+  let fade=null;
+  function changeField(now){
+    // Copy both layers in the same frame as the WebGL render.
+    redraw();
+    const old=document.createElement('canvas');
+    old.width=canvas.width;old.height=canvas.height;
+    const copy=old.getContext('2d');
+    copy.drawImage(document.getElementById('toys'),0,0,old.width,old.height);
+    copy.drawImage(canvas,0,0);
+    const layer=document.createElement('div');
+    layer.style.cssText='position:absolute;inset:0;pointer-events:none';
+    layer.append(old);
+    app.append(layer);
+    app.inert=true;
+    load(li+1);
+    fade={layer,start:now};
+    redraw();
+  }
+  function finishFade(){
+    fade.layer.remove();
+    fade=null;
+    app.inert=false;
+  }
   function frame(now){
     const dt=Math.max(0,now-lastTime);
     lastTime=now;
-    if(started!==null&&!biteAt&&!celebration&&!defeated){
+    if(fade){
+      const t=clamp((now-fade.start)/240);
+      fade.layer.style.opacity=1-t;
+      if(t===1){
+        finishFade();
+        wins++;
+        window.dispatchEvent(new Event('levelready'));
+      }
+      requestAnimationFrame(frame);
+      return;
+    }
+    if(started!==null&&!biteAt&&!celebration&&!frozen){
       crawl(now);
       if(distance>=trail.length){
         rush=null;biteAt=endedAt=now;distance=attached=trail.length;
@@ -2002,7 +2036,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
         queue=[];holds.clear();pv=null;resetFeedback();controls();Sfx.play('lose');
       }
     }
-    if(defeated)follow(now);
+    if(frozen)follow(now);
     if(biteAt&&now-biteAt>=1250)load(li);
     updateImpacts(now);
     if(queue.length) {
@@ -2013,18 +2047,23 @@ if(typeof module!=='undefined')module.exports=Overlap;
         signal();
         if(endedAt){
           resultCue();
-          if(status(st)==='win')celebration=now;
+          if(status(st)==='win'){
+            celebration=now;
+            window.dispatchEvent(new Event('finalmotionend'));
+          }
           else if(st.pool.length===game.slots)rush={time:now,from:attached};
         }
       }
     } else if(celebration && now-celebration>=celebrationMs()){
-      wins++; load(li+1);
+      changeField(now);
+      requestAnimationFrame(frame);
+      return;
     }
     if(started!==null || still!==shown || pv || impacts.size || stars.length || queue.length || endedAt || now-lastDraw>65) {redraw();lastDraw=now;}
     requestAnimationFrame(frame);
   }
   function zones() {
-    if(endedAt)return [];
+    if(fade||endedAt)return [];
     const anchors=game.gate&&!R.sleeping(game,st,game.gate.move)?game.afterDoor:game.anchors;
     return R.visible(game,st).map(move=>{
       const p=anchors[move];
@@ -2107,15 +2146,22 @@ if(typeof module!=='undefined')module.exports=Overlap;
     }
     st=state;
     if(status(st)!=='play')endedAt=performance.now();
+    frozen=status(st)==='win';
     // An automatic second run isn't a second tap. Only accelerate for
     // real backlogs, retaining every attack and every queued move.
     function fitQueue(ms){
       const remaining=queue.reduce((sum,q)=>sum+(q.duration-q.elapsed)/q.speed,0);
       if(remaining>ms)for(const q of queue)q.speed*=remaining/ms;
     }
-    fitQueue(380);
-    for(const run of runs)schedule(run);
-    if(endedAt)fitQueue(1080);
+    // Keep elapsed positions, including a second group already walking.
+    if(frozen){
+      for(const q of queue)q.speed=1;
+      for(const run of runs)schedule(run);
+    }else{
+      fitQueue(380);
+      for(const run of runs)schedule(run);
+      if(endedAt)fitQueue(1080);
+    }
     refreshPreview();
   }
   restartBtn.addEventListener('click', () => { Sfx.play('tap');load(li); redraw(); });
@@ -2130,7 +2176,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
     recovery:()=>({warning,undos,rescue:!rescue.hidden}),
     cues:()=>({teaching,ghost}),
     cells: m=>game.pieces[m].cells,
-    goto: n => { load(n-1); redraw(); },
+    goto: n => { if(fade)finishFade(); load(n-1); redraw(); },
     wins: () => wins,
     point(move,{fx=0,fy=0}={}) {
       const r=canvas.getBoundingClientRect(),p=geo[move]?.cells[0];
