@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Самосвалы на поле · Три пробы</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#214861;font:700 14px/1.1 system-ui,sans-serif}
+iframe{position:fixed;inset:0;width:100%;height:100dvh;border:0}
+nav{position:fixed;left:50%;top:calc(4% + 1px);transform:translateX(-50%);display:flex;gap:3px;width:min(65vw,42dvh,272px)}
+button{flex:1;cursor:pointer;height:44px;border-radius:13px;font:inherit;border:2px solid white;background:#fffae8;color:#16435a;box-shadow:0 3px #26657d;touch-action:manipulation;padding:1px}
+button[aria-selected=true]{color:white;background:#155570;border-color:#ffda69}
+span{display:block;font-size:11px;font-weight:600;margin-top:2px}
+</style>
+<iframe title="Самосвалы на поле" id="game"></iframe>
+<nav role="tablist" aria-label="Варианты разгрузки">
+<button role="tab">1 · Носом<span>Лунка</span></button>
+<button role="tab">2 · Носом<span>Штрихи</span></button>
+<button role="tab">3 · Задом<span>Лунка</span></button>
+</nav>
+<script>
+const tabs=[...document.querySelectorAll('button')];
+function select(){
+  const id=['p1','p2','p3'].includes(location.hash.slice(1))?location.hash.slice(1):'p1';
+  tabs.forEach((tab,i)=>tab.setAttribute('aria-selected',id==='p'+(i+1)));
+  document.querySelector('iframe').src=id+'/index.html';
+}
+tabs.forEach((tab,i)=>tab.onclick=()=>location.hash='p'+(i+1));
+window.addEventListener('hashchange',select);
+select();
+</script>
+</html>
