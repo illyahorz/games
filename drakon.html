@@ -759,24 +759,130 @@ function toyScene(canvas){
       o(dots,green,i*.4,.23,.09+.09*Math.sin(now*.009+i*2),.108,.116,.145);
     }
   }
-  function pig(x,y,k,joy){
-    const o=model(x,y+k*.29-16*Math.sin(joy*Math.PI*2)**2,k);
-    const pink='#ff9a80',snout='#ff7059';
-    shade(o,.65,.5);
+  // «Я ромашка». The face looks straight at the camera: X to the right, Y up
+  // the screen, Z towards the viewer, all in units of k.
+  // fear 0..3 glides between calm, alert, shivering and panic. brave and joy
+  // are 0..1 envelopes, peek opens the eye next to the flower.
+  function pig(x,y,k,{fear=0,t=0,lx=0,ly=0,brave=0,joy=0,peek=0,ear=0,sigh=0,bite=0,still=false}){
+    const {sin:S,cos:C,abs,max,min,PI}=Math;
+    const ease=u=>{u=max(0,min(1,u));return u*u*(3-2*u);};
+    const cheer=ease(joy*9),bold=max(brave,cheer),timid=1-bold;
+    const alert=ease(fear),shiver=ease(fear-1)*timid,panic=ease(fear-2)*timid*(1-bite),calm=1-alert;
+    const wag=still?0:1,open=max(bite,0);
+    // Three shivers of 1 px, then a pause. Panic hops on the spot instead.
+    const beat=t%1000;
+    const shake=wag*(shiver-panic)*(1-bite)*(beat<540?S(beat/180*2*PI):0);
+    const hop=wag*(cheer?16*S(joy*2*PI)**2:panic*(1-peek)*4*abs(S(t/340*PI))+3*S(brave*PI/2)*brave);
+    const breath=wag*S(t/2400*2*PI)*.011*calm+.035*sigh;
+    const land=cheer*wag*.05*C(joy*4*PI);
+    const sx=1-.03*alert+.09*shiver+.02*panic-breath+land,sy=1+.05*alert-.13*shiver+.01*panic+breath-land;
+    const tilt=wag*(cheer*.17*S(joy*2*PI)+brave*.12+calm*timid*.045*S(t/2400*PI))-peek*panic*.09;
+    const blend=(a,b,u)=>{
+      const rgb=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),to=rgb(b);
+      // A short ladder of shades keeps the colour cache small.
+      return '#'+rgb(a).map((v,i)=>Math.round(v+(to[i]-v)*Math.round(u*6)/6).toString(16).padStart(2,'0')).join('');
+    };
+    const pale=.2*shiver+.18*panic;
+    const pink=blend('#ff8fae','#ffd0d8',pale),deep=blend('#ff5f8e','#ff94ac',pale);
+    const inner='#ff4f7f',ink='#33202b',hoof='#8a3b52',mouth='#7c1f3d';
+    const base=.5,m=model(x+shake,y+k*base*cos-hop,k);
+    const w=(mesh,color,X,Y,Z,W,H,D,roll=0)=>{
+      X*=sx;Y*=sy;
+      const a=X*C(tilt)-Y*S(tilt),e=X*S(tilt)+Y*C(tilt);
+      m(mesh,color,a,base+e*cos+Z*sin,-e*sin+Z*cos,W*sx,H*sy,D,-angle,0,roll+tilt);
+    };
+    const ground=1-hop/50;
+    model(x,y+2,k)(blobs,white,.03,.012,.12,.56*ground,.33*ground,1,-PI/2);
     for(const i of [-1,1]){
-      o(boxes,snout,i*.284,.61,-.207,.11,.148,.095,.2,0,-i*.42);
-      o(dots,'#713d33',i*.193,.126,.31,.097,.097,.11);
-      o(balls,pink,i*.364,.29+joy*.31,.17,.1,.108,.115);
+      w(balls,pink,i*.2,-.44,.02,.12,.13,.12);
+      w(dots,hoof,i*.2,-.53,.05,.105,.06,.1);
     }
-    o(balls,pink,0,.38,0,.43,.396,.409);
+    for(let j=0;j<5;j++)
+      w(balls,deep,.42+j*.022+.03*S(j*1.7+wag*t/(420-300*panic)),-.17+j*.035+.035*C(j*1.7),-.1,.042,.042,.042);
+    w(balls,pink,0,-.03,0,.47,.44,.42);
+    w(balls,'#ffd3dc',0,-.3,.18,.25,.15,.2);
+    // Upright, pricked up, then flattened sideways. The last free post
+    // lifts just one of them for a moment.
     for(const i of [-1,1]){
-      o(balls,shoe,i*.182,.721,.081,.051,.052,.072);
-      o(dots,white,i*.182-.012,.755,.08,.022,.024,.026);
-      o(dots,snout,i*.264,.58,.184,.064,.049,.044);
+      const flick=i>0?ear:0;
+      const drop=.55-.43*max(alert*(1-shiver),bold,flick)+.8*shiver*(1-flick)-.12*panic+wag*calm*.1*max(0,S(t/900+i));
+      const X=i*(.29+.03*shiver+S(drop)*.1),Y=.36-.04*shiver+C(drop)*(.1+.05*flick);
+      w(balls,pink,X,Y,-.02,.125,.18,.07,-i*drop);
+      w(balls,inner,X,Y-.01,.045,.07,.115,.04,-i*drop);
     }
-    o(balls,snout,0,.641,.244,.192,.133,.135);
-    for(const i of [-1,1])o(dots,'#88382b',i*.071,.728,.296,.034,.044,.048);
-    if(joy)o(balls,shoe,0,.49,.349,.088,.045,.043);
+    for(const j of [-1,0,1])
+      w(dots,deep,j*.045,.44+(.03+.04*alert)*(1-abs(j)*.5),.05,.03,.07+.025*alert,.03,-j*(.35+.3*alert));
+    // The whites grow with fear, the pupils shrink and follow the dragon.
+    const blink=calm>.5&&t%3200<130?1:0,E=.145+.038*alert,eyeY=.13+.02*alert;
+    const pupil=.083-.012*alert-.014*shiver-.01*panic;
+    for(const i of [-1,1]){
+      const hidden=panic*(i>0?1-peek:1),at=i*(.155+.035*alert-.05*hidden),lid=max(blink,ease(bold*2.2),hidden,.55*sigh);
+      if(lid>.8){
+        // Smiling arcs when bold, eyes screwed shut behind the flower.
+        const arc=bold>.4?-.6:hidden>.5?.5:.12;
+        for(const j of [-1,1])w(balls,ink,at+j*.047,eyeY+(bold>.4?.03:0),.41,.062,.023,.03,j*arc);
+        continue;
+      }
+      const e=E*(1-lid*.85)*(i>0?1+.14*peek*panic:1);
+      w(balls,white,at,eyeY,.33,E*(i>0?1+.14*peek*panic:1),e*1.1,.1);
+      const room=(E-pupil)*.72,px=at+lx*room,py=eyeY+ly*room*(1-lid);
+      w(balls,ink,px,py,.4,pupil,min(pupil,e)*1.1,.06);
+      w(dots,white,px-.028,py+.034,.465,.027,.03*(1-lid),.02);
+      if(calm>.35)w(balls,blend(pink,deep,.33),at,eyeY+E*(1.02-lid*.5),.34,E*.96,.042,.1,-i*.04);
+      if(alert>.35)w(balls,'#9c3558',at,eyeY+E*1.12+.05+.02*shiver,.3,.085,.023,.035,-i*(.12+.42*shiver));
+    }
+    for(const i of [-1,1])w(dots,blend('#ff5f86','#ffb3c0',pale),i*.35,-.03,.29,.072,.05,.04);
+    const sniff=1+wag*.04*S(t/(620-440*panic)*PI)*(1+panic);
+    w(balls,deep,0,-.06,.42,.165*sniff,.118/sniff,.1);
+    for(const i of [-1,1])w(dots,'#8f2347',i*.06,-.06,.52,.028,.042*sniff,.02);
+    if(bold>.3){
+      const out=ease((brave-.25)*2)*(1-cheer);
+      w(balls,mouth,0,-.235,.37,.12,.075*bold,.05);
+      w(balls,'#ff5472',0,-.265-.075*out,.43,.062+.012*out,.045+.07*out,.04);
+      if(out>.3)w(dots,'#d93458',0,-.27-.07*out,.475,.012,.06*out,.01);
+    }else if(open>.2){
+      w(balls,mouth,0,-.25,.37,.13,.1*open,.05);
+      w(balls,'#ff6f86',0,-.29,.41,.07,.045*open,.03);
+    }else if(sigh>.2)w(balls,mouth,.03,-.23,.39,.045*sigh,.04*sigh,.03);
+    else if(shiver>.45&&panic<.5){
+      // Chattering teeth, only during the shiver.
+      const chatter=wag&&beat<540&&S(t/45)>0?.012:0;
+      w(balls,ink,0,-.235,.37,.13,.052,.05);
+      for(let j=-2;j<=2;j++)w(boxes,white,j*.042,-.235+(j%2?chatter:-chatter),.42,.017,.026,.012);
+    }else if(alert>.5)w(balls,mouth,0,-.225,.39,.04,.034,.03);
+    else for(const j of [-1,0,1])w(balls,mouth,j*.062,-.236+.026*abs(j),.4,.044,.016,.02,j*.6);
+    const clutch=shiver*(1-panic);
+    for(const i of [-1,1]){
+      if(panic>.45)break;
+      const wave=cheer*wag*.12*S(joy*8*PI+i);
+      const X=i*(.4-.2*clutch+.05*bold+.03*open),Y=-.16-.04*clutch+.4*cheer+.24*brave*(1-cheer)+wave+.3*open;
+      const Z=.12+.2*shiver;
+      w(balls,pink,X,Y,Z,.085,.11,.09,-i*.5);
+      w(dots,hoof,X,Y+(bold>.5||open>.4?.09:-.075),Z+.03,.06,.05,.06);
+    }
+    if(clutch>.3&&!bite){
+      const c=wag?(t%1000)/1000:.3;
+      w(dots,'#28a8f5',.37+.05*c,.33-.32*c,.32,.045*(1-c*.5),.072*(1-c*.5),.04);
+    }
+    // The daisy: at her side, clutched to the chest, then held up as a hideout.
+    const away=peek*panic,size=1+.75*panic;
+    const fx=.47-.08*clutch-.47*panic-.19*away+.03*cheer;
+    const fy=-.05-.07*alert*timid-.08*clutch+.31*panic-.02*away+(.53+wag*.05*S(joy*8*PI))*cheer;
+    const fz=.42+.06*clutch+.3*panic,lean=-.22*away;
+    const stem=.42-.04*panic;
+    for(let j=0;j<5;j++)w(dots,'#3f9c45',fx-lean*(1-j/4)*.4,fy-stem+stem*j/4.4,fz-.03,.022,.06,.022,lean);
+    w(dots,'#58b548',fx+.055,fy-stem*.55,fz-.02,.052,.024,.02,.6);
+    const spin=wag*(cheer*joy*5+calm*.08*S(t/1200*PI));
+    for(let j=0;j<8;j++){
+      const a=j*PI/4+spin;
+      w(dots,'#fffdf0',fx+.105*size*C(a),fy+.105*size*S(a),fz,.066*size,.046*size,.028,a);
+    }
+    w(dots,'#ffc227',fx,fy,fz+.03,.064*size,.064*size,.04);
+    if(panic>.45)for(const i of [-1,1]){
+      const X=fx+i*.1+.03*away,Y=fy-.27;
+      w(balls,pink,X,Y,fz+.02,.085,.075,.07);
+      w(dots,hoof,X-i*.025,Y+.03,fz+.075,.05,.045,.04);
+    }
   }
   function bow(o,color,lift){
     // Curved limbs, bowstring and a rubber-tipped arrow on the near side.
@@ -992,7 +1098,7 @@ function toyScene(canvas){
 <script>
 'use strict';
 
-const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"cells":[19,11],"dir":1,"color":"G"},"B":{"cells":[12,20],"dir":0,"color":"G"},"C":{"cells":[18,26,27,35],"dir":3,"color":"R"},"D":{"cells":[36,28,29,21],"dir":3,"color":"R"},"E":{"cells":[24,16,8,9,1,2,10],"dir":2,"color":"B"},"F":{"cells":[13,5,6,14,15,23,31],"dir":2,"color":"G"},"G":{"cells":[51,43,42,34,33,25,17],"dir":3,"color":"G"},"H":{"cells":[52,44,45,37,38,30,22],"dir":2,"color":"B"}},"slots":3,"segments":["BBBBBBBBBBBBBB","RRRRRRRR","GGGGGGGGGGGGGGGGGG"],"paintSeed":579,"seconds":15,"tutorial":true,"lesson":["H","E"]},{"name":"Тюльпан","w":8,"h":9,"seed":2002123,"pieces":{"A":{"cells":[3,11,19,27,35,34,33],"dir":1,"color":"R"},"B":{"cells":[38,37,36,28,20,12,4],"dir":1,"color":"R"},"C":{"cells":[24,16],"dir":1,"color":"B"},"D":{"cells":[31,23],"dir":2,"color":"B"},"E":{"cells":[43,51,59,67,66],"dir":1,"color":"R"},"F":{"cells":[44,52,60,68,69],"dir":0,"color":"R"},"G":{"cells":[48,49,57,58],"dir":3,"color":"Y"},"H":{"cells":[61,62,54,55],"dir":3,"color":"Y"},"I":{"cells":[0,8,9,17,18,26,25],"dir":1,"color":"B"},"J":{"cells":[7,15,14,22,21,29,30],"dir":0,"color":"B"}},"slots":3,"segments":["BBBBBB","RRRRRRRRRRRRRRRRRRRRRRRR","YYYYYYYY","BBBBBBBBBBBB"],"paintSeed":7,"seconds":17,"lesson":["J"]},{"name":"Ракета","w":8,"h":10,"seed":3015861,"pieces":{"A":{"cells":[51,59],"dir":1,"color":"B"},"B":{"cells":[60,52],"dir":1,"color":"Y"},"C":{"cells":[42,43,35,27,19,11,3],"dir":3,"color":"G"},"D":{"cells":[45,44,36,28,20,12,4],"dir":2,"color":"R"},"E":{"cells":[66,67,75],"dir":0,"color":"G"},"F":{"cells":[69,68,76],"dir":2,"color":"B"},"G":{"cells":[49,41,40,48,56],"dir":1,"color":"B"},"H":{"cells":[63,55,47,46,54],"dir":2,"color":"B"},"I":{"cells":[10,18,17,25,33,34,26],"dir":1,"color":"R"},"J":{"cells":[13,21,22,30,38,37,29],"dir":0,"color":"Y"}},"slots":3,"segments":["YYYYYYYYY","BBBBBBBBBBBBBBB","GGGGGGGGGG","RRRRRRRRRRRRRR"],"paintSeed":45,"seconds":17,"lesson":[]},{"name":"Бабочка","w":8,"h":9,"seed":4000044,"pieces":{"A":{"cells":[48,56],"dir":1,"color":"R"},"B":{"cells":[55,63],"dir":0,"color":"B"},"C":{"cells":[1,9],"dir":3,"color":"Y"},"D":{"cells":[6,14],"dir":0,"color":"R"},"E":{"cells":[34,35,43,51],"dir":0,"color":"G"},"F":{"cells":[52,44,36,37],"dir":1,"color":"Y"},"G":{"cells":[8,0],"dir":2,"color":"R"},"H":{"cells":[7,15],"dir":0,"color":"R"},"I":{"cells":[50,58,57,65],"dir":1,"hood":true,"color":"Y"},"J":{"cells":[53,61,62,70],"dir":1,"hood":true,"color":"B"},"K":{"cells":[19,27],"dir":1,"color":"Y"},"L":{"cells":[28,20],"dir":1,"color":"G"},"M":{"cells":[18,10],"dir":3,"color":"G"},"N":{"cells":[13,21],"dir":3,"color":"R"},"O":{"cells":[16,17],"dir":3,"color":"Y"},"P":{"cells":[22,23],"dir":0,"color":"R"},"Q":{"cells":[49,41,42],"dir":2,"color":"Y"},"R":{"cells":[54,46,45],"dir":1,"color":"G"},"S":{"cells":[25,26],"dir":3,"color":"G"},"T":{"cells":[29,30],"dir":2,"color":"Y"}},"slots":3,"seconds":28,"segments":["RRRRRR","GGGGG","BBBBBB","YYYYYYYY","GGGGGGGG","YYYYYYY","RRRRRR","YYYY"],"paintSeed":340,"lesson":["D"]},{"name":"Якорь","w":8,"h":11,"seed":5000422,"pieces":{"A":{"cells":[11,3,2],"dir":2,"color":"R","colors":"RRB"},"B":{"cells":[5,4,12],"dir":2,"color":"G"},"C":{"cells":[17,25],"dir":3,"color":"G"},"D":{"cells":[30,22],"dir":3,"color":"G"},"E":{"cells":[73,74,82],"dir":0,"color":"R"},"F":{"cells":[85,77,78],"dir":2,"color":"Y","colors":"YYG"},"G":{"cells":[66,67,75,83],"dir":3,"color":"B"},"H":{"cells":[69,68,76,84],"dir":2,"color":"R"},"I":{"cells":[10,9],"dir":1,"color":"R"},"J":{"cells":[14,13],"dir":2,"color":"G"},"K":{"cells":[51,59],"dir":1,"color":"B"},"L":{"cells":[60,52],"dir":2,"color":"G"},"M":{"cells":[48,56,64],"dir":1,"color":"B","colors":"BBR"},"N":{"cells":[71,63,55],"dir":1,"color":"R"},"O":{"cells":[43,35],"dir":1,"color":"B"},"P":{"cells":[36,44],"dir":0,"color":"B"},"Q":{"cells":[57,65],"dir":1,"color":"R"},"R":{"cells":[62,70],"dir":1,"color":"G"},"S":{"cells":[26,34],"dir":3,"hood":true,"color":"G"},"T":{"cells":[29,37],"dir":3,"hood":true,"color":"Y"},"U":{"cells":[19,27],"dir":3,"color":"Y"},"V":{"cells":[28,20],"dir":3,"color":"G"}},"slots":3,"seconds":31,"segments":["GGGGGG","YYYYYY","GGGGG","RRRRRRR","GGGGGGG","BBBBBBBB","RRRRR","BBBBB","RRRRR"],"paintSeed":98,"lesson":["C","F"]},{"name":"Звезда","w":10,"h":11,"seed":6000174,"pieces":{"A":{"cells":[61,51,52],"dir":2,"color":"Y"},"B":{"cells":[57,58,68],"dir":3,"color":"B"},"C":{"cells":[50,40],"dir":3,"color":"B"},"D":{"cells":[59,49],"dir":2,"color":"R"},"E":{"cells":[43,42,41],"dir":1,"color":"G"},"F":{"cells":[48,47,46],"dir":1,"color":"G"},"G":{"cells":[33,32],"dir":1,"hood":true,"color":"G"},"H":{"cells":[36,37],"dir":0,"hood":true,"color":"G"},"I":{"cells":[83,73,63,62],"dir":1,"color":"R"},"J":{"cells":[67,66,76,86],"dir":0,"color":"B"},"K":{"cells":[101,91,81],"dir":1,"color":"G"},"L":{"cells":[108,98,88],"dir":1,"color":"G"},"M":{"cells":[23,24],"dir":2,"color":"B"},"N":{"cells":[26,25],"dir":1,"color":"B"},"O":{"cells":[53,54],"dir":3,"color":"R"},"P":{"cells":[56,55],"dir":0,"color":"Y"},"Q":{"cells":[92,82,72],"dir":2,"color":"B"},"R":{"cells":[77,87,97],"dir":0,"color":"R"},"S":{"cells":[13,14,4],"dir":2,"color":"B"},"T":{"cells":[16,15,5],"dir":1,"color":"G","colors":"GGR"},"U":{"cells":[34,44],"dir":1,"color":"R"},"V":{"cells":[45,35],"dir":1,"color":"R"},"W":{"cells":[94,84,74,64],"dir":3,"color":"R"},"X":{"cells":[65,75,85,95],"dir":0,"color":"R"}},"slots":3,"seconds":33,"segments":["BBBBBBB","GGGGGGGG","RRRRR","GGGGG","RRRRRR","GGGGG","YYYYY","RRRRRR","BBBBBBB","RRRRRRR","BBBBB"],"paintSeed":260,"lesson":[]},{"name":"Краб","w":10,"h":12,"seed":7001264,"pieces":{"A":{"cells":[22,21,31],"dir":0,"color":"R"},"B":{"cells":[27,28,38],"dir":2,"turn":true,"color":"G"},"C":{"cells":[32,42,41],"dir":0,"color":"B"},"D":{"cells":[48,47,37],"dir":0,"color":"G","colors":"GGY"},"E":{"cells":[82,83,73],"dir":0,"color":"R"},"F":{"cells":[76,86,87],"dir":0,"color":"Y","colors":"YYG"},"G":{"cells":[2,12],"dir":0,"color":"B"},"H":{"cells":[17,7],"dir":1,"color":"B"},"I":{"cells":[43,53,63],"dir":0,"color":"R"},"J":{"cells":[46,56,66],"dir":1,"color":"Y"},"K":{"cells":[54,44,34],"dir":2,"color":"R"},"L":{"cells":[55,45,35],"dir":3,"color":"Y"},"M":{"cells":[103,113],"dir":3,"color":"R"},"N":{"cells":[116,106],"dir":3,"color":"G","colors":"GY"},"O":{"cells":[62,52,51],"dir":1,"color":"G"},"P":{"cells":[67,57,58],"dir":1,"color":"G","colors":"GGR"},"Q":{"cells":[64,74],"dir":1,"color":"R"},"R":{"cells":[65,75],"dir":1,"color":"R"},"S":{"cells":[81,80],"dir":1,"color":"R"},"T":{"cells":[89,88],"dir":2,"color":"Y"},"U":{"cells":[0,10,20],"dir":1,"hood":true,"color":"G"},"V":{"cells":[29,19,9],"dir":2,"hood":true,"color":"B"},"W":{"cells":[110,100],"dir":3,"color":"G"},"X":{"cells":[109,119],"dir":3,"color":"G"},"Y":{"cells":[72,71,61],"dir":0,"color":"G","colors":"GGR"},"Z":{"cells":[77,78,68],"dir":2,"color":"G"},"a":{"cells":[93,94],"dir":3,"color":"R"},"b":{"cells":[95,96],"dir":0,"color":"Y"},"c":{"cells":[50,60],"dir":0,"color":"G"},"d":{"cells":[69,59],"dir":2,"color":"Y"},"e":{"cells":[90,91],"dir":0,"color":"G","colors":"GR"},"f":{"cells":[98,99],"dir":2,"color":"R"}},"slots":3,"seconds":44,"segments":["RRRRR","BBBBB","RRRRR","GGGGG","YYYYY","BBBBB","GGGGG","YYYYYY","GGGGGG","RRRRR","GGGGG","RRRRRR","GGGGGG","RRRRRR","YYYYY"],"paintSeed":13,"lesson":["G"]},{"name":"Снежинка","w":10,"h":12,"seed":8001089,"pieces":{"A":{"cells":[111,101],"dir":1,"hood":true,"color":"R"},"B":{"cells":[108,118],"dir":0,"hood":true,"color":"R"},"C":{"cells":[94,104,114],"dir":0,"color":"R"},"D":{"cells":[95,105,115],"dir":3,"color":"G","colors":"GGR"},"E":{"cells":[83,82],"dir":1,"color":"Y"},"F":{"cells":[87,86],"dir":2,"color":"Y"},"G":{"cells":[44,34],"dir":1,"color":"Y"},"H":{"cells":[45,35],"dir":1,"color":"Y"},"I":{"cells":[63,53],"dir":2,"turn":true,"color":"Y"},"J":{"cells":[56,66],"dir":3,"color":"G"},"K":{"cells":[71,72,73],"dir":3,"color":"Y"},"L":{"cells":[78,77,76],"dir":0,"color":"G"},"M":{"cells":[64,54],"dir":3,"color":"R"},"N":{"cells":[55,65],"dir":3,"color":"R"},"O":{"cells":[11,1],"dir":3,"color":"B"},"P":{"cells":[18,8],"dir":3,"color":"R"},"Q":{"cells":[51,61],"dir":3,"color":"R"},"R":{"cells":[58,68],"dir":3,"color":"R"},"S":{"cells":[43,33,32],"dir":3,"color":"R"},"T":{"cells":[37,36,46],"dir":2,"color":"Y"},"U":{"cells":[12,22,23],"dir":3,"color":"R"},"V":{"cells":[26,27,17],"dir":3,"color":"B"},"W":{"cells":[41,40,30],"dir":2,"color":"R"},"X":{"cells":[48,49,39],"dir":0,"color":"B"},"Y":{"cells":[24,14,4],"dir":3,"color":"R"},"Z":{"cells":[5,15,25],"dir":0,"color":"B"},"a":{"cells":[62,52,42],"dir":3,"color":"Y"},"b":{"cells":[47,57,67],"dir":1,"color":"R"},"c":{"cells":[80,70],"dir":1,"color":"Y","colors":"YG"},"d":{"cells":[89,79],"dir":1,"color":"R"},"e":{"cells":[93,92,102],"dir":2,"color":"G"},"f":{"cells":[107,97,96],"dir":1,"color":"R"},"g":{"cells":[74,84],"dir":0,"color":"R"},"h":{"cells":[85,75],"dir":1,"color":"Y"}},"slots":3,"seconds":46,"segments":["BBBBB","RRRRRRRR","BBBBBB","RRRRR","YYYYY","RRRRRR","GGGGG","RRRRR","YYYYYYYYY","RRRRRRR","YYYYYYYY","GGGGGG","RRRRRRRRR"],"paintSeed":481,"lesson":[]},{"name":"Корона","w":10,"h":11,"seed":9000072,"pieces":{"A":{"cells":[42,32,31],"dir":3,"hood":true,"color":"G"},"B":{"cells":[38,37,47],"dir":1,"hood":true,"color":"Y"},"C":{"cells":[102,103,104],"dir":0,"color":"G"},"D":{"cells":[107,106,105],"dir":2,"color":"Y"},"E":{"cells":[30,20,10],"dir":3,"color":"R"},"F":{"cells":[19,29,39],"dir":1,"color":"G"},"G":{"cells":[64,74],"dir":1,"color":"B"},"H":{"cells":[65,75],"dir":1,"color":"B"},"I":{"cells":[43,33],"dir":3,"color":"G"},"J":{"cells":[36,46],"dir":1,"color":"R"},"K":{"cells":[83,93],"dir":3,"color":"R"},"L":{"cells":[96,86],"dir":1,"color":"G"},"M":{"cells":[82,81],"dir":0,"color":"G"},"N":{"cells":[87,88],"dir":3,"color":"Y"},"O":{"cells":[61,71],"dir":1,"color":"B"},"P":{"cells":[68,78],"dir":0,"color":"G"},"Q":{"cells":[4,14,13],"dir":1,"color":"B"},"R":{"cells":[5,15,16],"dir":1,"color":"G"},"S":{"cells":[24,23,22],"dir":0,"color":"G"},"T":{"cells":[27,26,25],"dir":2,"color":"Y"},"U":{"cells":[44,34],"dir":3,"color":"G","colors":"GB"},"V":{"cells":[35,45],"dir":1,"color":"Y"},"W":{"cells":[62,52,51],"dir":1,"color":"G"},"X":{"cells":[58,57,67],"dir":0,"color":"B"},"Y":{"cells":[72,73],"dir":3,"color":"B"},"Z":{"cells":[77,76],"dir":1,"color":"G"},"a":{"cells":[63,53,54],"dir":1,"color":"B"},"b":{"cells":[66,56,55],"dir":2,"color":"G"},"c":{"cells":[94,84],"dir":2,"color":"G"},"d":{"cells":[85,95],"dir":3,"color":"Y"},"e":{"cells":[40,41],"dir":0,"color":"G"},"f":{"cells":[48,49],"dir":3,"color":"B"},"g":{"cells":[101,91,92],"dir":1,"turn":true,"color":"R"},"h":{"cells":[97,98,108],"dir":2,"color":"Y"}},"slots":3,"seconds":46,"segments":["YYYYYY","GGGGG","YYYYY","RRRRR","GGGGGGGG","BBBBBB","GGGGGGG","BBBBBBBBB","GGGGGG","BBBBB","GGGGG","RRRRR","GGGGG","YYYYYYY"],"paintSeed":166,"lesson":[]},{"name":"Сова","w":10,"h":12,"seed":10004003,"pieces":{"A":{"cells":[52,62],"dir":3,"color":"B"},"B":{"cells":[67,57],"dir":3,"color":"B"},"C":{"cells":[23,22,21],"dir":2,"color":"G"},"D":{"cells":[28,27,26],"dir":1,"color":"B"},"E":{"cells":[12,11],"dir":1,"color":"G"},"F":{"cells":[17,18],"dir":0,"color":"Y"},"G":{"cells":[74,73],"dir":2,"color":"B"},"H":{"cells":[75,76],"dir":0,"color":"B"},"I":{"cells":[72,71],"dir":2,"color":"B"},"J":{"cells":[78,77],"dir":1,"color":"Y"},"K":{"cells":[93,103],"dir":1,"color":"B"},"L":{"cells":[96,106],"dir":1,"color":"B"},"M":{"cells":[1,2],"dir":2,"color":"B"},"N":{"cells":[8,7],"dir":1,"color":"B"},"O":{"cells":[102,112,111],"dir":1,"hood":true,"color":"B"},"P":{"cells":[107,117,118],"dir":0,"hood":true,"color":"G"},"Q":{"cells":[84,94],"dir":1,"color":"B"},"R":{"cells":[85,95],"dir":0,"color":"B"},"S":{"cells":[40,50],"dir":0,"color":"B"},"T":{"cells":[49,59],"dir":1,"color":"R"},"U":{"cells":[24,14],"dir":3,"color":"B"},"V":{"cells":[15,25],"dir":1,"color":"Y"},"W":{"cells":[53,63,64],"dir":3,"color":"Y"},"X":{"cells":[56,66,65],"dir":3,"color":"Y"},"Y":{"cells":[34,44,54],"dir":1,"color":"G"},"Z":{"cells":[35,45,55],"dir":1,"color":"R"},"a":{"cells":[83,82],"dir":2,"color":"B","colors":"BG"},"b":{"cells":[86,87],"dir":2,"color":"R"},"c":{"cells":[41,31,30],"dir":1,"color":"G"},"d":{"cells":[39,38,48],"dir":2,"color":"G"},"e":{"cells":[51,61],"dir":3,"color":"B"},"f":{"cells":[58,68],"dir":3,"color":"B"},"g":{"cells":[81,91,92],"dir":1,"color":"G"},"h":{"cells":[88,98,97],"dir":3,"turn":true,"color":"R"},"i":{"cells":[22,21],"dir":2,"color":"G"}},"slots":3,"seconds":45,"gate":{"after":"C","cell":20,"inward":1,"move":"i"},"segments":["RRRRR","GGGGGGGGG","BBBBBB","YYYYYY","BBBBBBBBB","YYYYYY","BBBBBB","RRRRR","BBBBB","GGGGGGG","BBBBBBB","GGGGGGG","BBBB"],"paintSeed":63,"lesson":["N"]},{"name":"Ёлка","w":10,"h":12,"seed":11007019,"pieces":{"A":{"cells":[84,83],"dir":2,"hood":true,"color":"R"},"B":{"cells":[85,86],"dir":0,"hood":true,"color":"B"},"C":{"cells":[82,81,80],"dir":0,"color":"B"},"D":{"cells":[87,88,89],"dir":2,"color":"R"},"E":{"cells":[13,23,22],"dir":1,"color":"G"},"F":{"cells":[27,26,16],"dir":1,"color":"R"},"G":{"cells":[103,104],"dir":2,"color":"G"},"H":{"cells":[105,106],"dir":0,"color":"B"},"I":{"cells":[54,44],"dir":2,"color":"Y"},"J":{"cells":[45,55],"dir":0,"color":"Y"},"K":{"cells":[74,64],"dir":1,"color":"G"},"L":{"cells":[65,75],"dir":0,"color":"Y"},"M":{"cells":[51,52,62],"dir":0,"color":"G"},"N":{"cells":[58,57,67],"dir":2,"color":"B","colors":"BBR"},"O":{"cells":[63,53],"dir":2,"color":"R"},"P":{"cells":[66,56],"dir":3,"color":"R"},"Q":{"cells":[34,24],"dir":2,"color":"Y"},"R":{"cells":[25,35],"dir":1,"color":"R"},"S":{"cells":[114,113],"dir":1,"color":"B"},"T":{"cells":[115,116],"dir":0,"color":"B"},"U":{"cells":[71,61,60],"dir":2,"color":"R"},"V":{"cells":[78,68,69],"dir":1,"color":"G"},"W":{"cells":[42,32,31],"dir":1,"color":"G"},"X":{"cells":[38,37,47],"dir":2,"color":"R"},"Y":{"cells":[93,94],"dir":2,"color":"G"},"Z":{"cells":[95,96],"dir":3,"turn":true,"color":"Y"},"a":{"cells":[100,101,91],"dir":2,"color":"G","colors":"GGR"},"b":{"cells":[109,108,98],"dir":0,"color":"B"},"c":{"cells":[73,72],"dir":2,"color":"G"},"d":{"cells":[77,76],"dir":1,"color":"R"},"e":{"cells":[92,102],"dir":3,"color":"R"},"f":{"cells":[97,107],"dir":3,"color":"R"},"g":{"cells":[14,4],"dir":2,"color":"Y"},"h":{"cells":[5,15],"dir":0,"color":"R","colors":"RY"},"i":{"cells":[43,33],"dir":2,"color":"R"},"j":{"cells":[36,46],"dir":1,"color":"R"},"k":{"cells":[32,31],"dir":0,"color":"B"}},"slots":3,"seconds":47,"gate":{"after":"W","cell":30,"inward":1,"move":"k"},"segments":["RRRRRR","YYYYYYY","BBBBBBBB","GGGGGG","RRRRRRRR","GGGGG","YYYYYY","GGGGG","RRRRRRRR","BBBBB","RRRRRR","GGGGGG","BBBBB","RRRRR"],"paintSeed":454,"lesson":[]},{"name":"Кубок","w":10,"h":12,"seed":12008741,"pieces":{"A":{"cells":[44,54],"dir":1,"color":"R"},"B":{"cells":[45,55],"dir":3,"turn":true,"color":"R"},"C":{"cells":[112,111,110],"dir":2,"color":"G","colors":"GGR"},"D":{"cells":[117,118,119],"dir":3,"color":"B"},"E":{"cells":[64,63],"dir":0,"color":"G"},"F":{"cells":[65,66],"dir":2,"color":"Y"},"G":{"cells":[24,14,4],"dir":3,"color":"Y"},"H":{"cells":[5,15,25],"dir":1,"color":"G"},"I":{"cells":[93,94],"dir":0,"color":"R","colors":"RY"},"J":{"cells":[96,95],"dir":1,"color":"Y"},"K":{"cells":[73,74],"dir":0,"color":"G"},"L":{"cells":[76,75],"dir":1,"color":"R"},"M":{"cells":[20,21],"dir":3,"color":"G"},"N":{"cells":[29,28],"dir":1,"color":"Y"},"O":{"cells":[61,62,72],"dir":2,"color":"R"},"P":{"cells":[68,67,77],"dir":1,"color":"Y"},"Q":{"cells":[43,53],"dir":1,"color":"G"},"R":{"cells":[56,46],"dir":2,"color":"R"},"S":{"cells":[31,30,40],"dir":2,"color":"Y"},"T":{"cells":[38,39,49],"dir":0,"color":"Y"},"U":{"cells":[23,13],"dir":3,"hood":true,"color":"G"},"V":{"cells":[16,26],"dir":1,"hood":true,"color":"R"},"W":{"cells":[1,11],"dir":1,"color":"G"},"X":{"cells":[8,18],"dir":0,"color":"R"},"Y":{"cells":[3,2],"dir":0,"color":"R","colors":"RY"},"Z":{"cells":[6,7],"dir":2,"color":"Y"},"a":{"cells":[104,114,113],"dir":0,"color":"Y"},"b":{"cells":[105,115,116],"dir":1,"color":"B"},"c":{"cells":[51,50],"dir":1,"color":"G"},"d":{"cells":[58,59],"dir":0,"color":"B"},"e":{"cells":[83,84],"dir":0,"color":"Y"},"f":{"cells":[85,86],"dir":2,"color":"R"},"g":{"cells":[34,33],"dir":0,"color":"Y"},"h":{"cells":[35,36],"dir":3,"color":"G"},"i":{"cells":[12,22],"dir":0,"color":"R"},"j":{"cells":[27,17],"dir":2,"color":"B"},"k":{"cells":[101,102,103],"dir":2,"color":"R"},"l":{"cells":[108,107,106],"dir":0,"color":"Y"},"m":{"cells":[102,101],"dir":1,"color":"R","colors":"RY"}},"slots":3,"seconds":50,"gate":{"after":"k","cell":100,"inward":1,"move":"m"},"segments":["YYYYY","RRRRRRR","YYYYYY","BBBBB","YYYYY","RRRRRRRR","GGGGGGGG","YYYYY","GGGGGG","RRRRR","YYYYYY","BBBBB","RRRRRR","YYYYYY","GGGGGGG"],"paintSeed":18,"lesson":[]}];
+const LEVELS=[{"name":"Сердце","w":8,"h":7,"seed":1000157,"pieces":{"A":{"cells":[19,11],"dir":1,"color":"G"},"B":{"cells":[12,20],"dir":0,"color":"G"},"C":{"cells":[18,26,27,35],"dir":3,"color":"R"},"D":{"cells":[36,28,29,21],"dir":3,"color":"R"},"E":{"cells":[24,16,8,9,1,2,10],"dir":2,"color":"B"},"F":{"cells":[13,5,6,14,15,23,31],"dir":2,"color":"G"},"G":{"cells":[51,43,42,34,33,25,17],"dir":3,"color":"G"},"H":{"cells":[52,44,45,37,38,30,22],"dir":2,"color":"B"}},"slots":3,"segments":["BBBBBBB","GGGGG","BBBBBBB","GGGG","RRRR","GGGGGGGGG","RRRR"],"paintSeed":579,"seconds":15,"tutorial":true,"lesson":["H","E"]},{"name":"Тюльпан","w":8,"h":9,"seed":2002123,"pieces":{"A":{"cells":[3,11,19,27,35,34,33],"dir":1,"color":"R"},"B":{"cells":[38,37,36,28,20,12,4],"dir":1,"color":"R"},"C":{"cells":[24,16],"dir":1,"color":"B"},"D":{"cells":[31,23],"dir":2,"color":"B"},"E":{"cells":[43,51,59,67,66],"dir":1,"color":"R"},"F":{"cells":[44,52,60,68,69],"dir":0,"color":"R"},"G":{"cells":[48,49,57,58],"dir":3,"color":"Y"},"H":{"cells":[61,62,54,55],"dir":3,"color":"Y"},"I":{"cells":[0,8,9,17,18,26,25],"dir":1,"color":"B"},"J":{"cells":[7,15,14,22,21,29,30],"dir":0,"color":"B"}},"slots":3,"segments":["BBBBBBB","RRRRRR","YYYY","RRRRRRRRRRR","BBBBBBB","YYYY","RRRRRRR","BBBB"],"paintSeed":7,"seconds":17,"lesson":["J"]},{"name":"Ракета","w":8,"h":10,"seed":3015861,"pieces":{"A":{"cells":[51,59],"dir":1,"color":"B"},"B":{"cells":[60,52],"dir":1,"color":"Y"},"C":{"cells":[42,43,35,27,19,11,3],"dir":3,"color":"G"},"D":{"cells":[45,44,36,28,20,12,4],"dir":2,"color":"R"},"E":{"cells":[66,67,75],"dir":0,"color":"G"},"F":{"cells":[69,68,76],"dir":2,"color":"B"},"G":{"cells":[49,41,40,48,56],"dir":1,"color":"B"},"H":{"cells":[63,55,47,46,54],"dir":2,"color":"B"},"I":{"cells":[10,18,17,25,33,34,26],"dir":1,"color":"R"},"J":{"cells":[13,21,22,30,38,37,29],"dir":0,"color":"Y"}},"slots":3,"segments":["YYYYYYYYY","BBBBBBBBBBB","GGGGGG","BBBB","RRRRRRRR","GGGG","RRRRRR"],"paintSeed":45,"seconds":17,"lesson":[]},{"name":"Бабочка","w":8,"h":9,"seed":4000044,"pieces":{"A":{"cells":[48,56],"dir":1,"color":"B"},"B":{"cells":[55,63],"dir":0,"color":"Y"},"C":{"cells":[1,9],"dir":3,"color":"G"},"D":{"cells":[6,14],"dir":0,"color":"R"},"E":{"cells":[34,35,43,51],"dir":0,"color":"B"},"F":{"cells":[52,44,36,37],"dir":1,"color":"Y"},"G":{"cells":[8,0],"dir":2,"color":"B"},"H":{"cells":[7,15],"dir":0,"color":"B"},"I":{"cells":[50,58,57,65],"dir":1,"hood":true,"color":"Y"},"J":{"cells":[53,61,62,70],"dir":1,"hood":true,"color":"R"},"K":{"cells":[19,27],"dir":1,"color":"G"},"L":{"cells":[28,20],"dir":1,"color":"B"},"M":{"cells":[18,10],"dir":3,"color":"B"},"N":{"cells":[13,21],"dir":3,"color":"Y"},"O":{"cells":[16,17],"dir":3,"color":"B"},"P":{"cells":[22,23],"dir":0,"color":"R"},"Q":{"cells":[49,41,42],"dir":2,"color":"B"},"R":{"cells":[54,46,45],"dir":1,"color":"R"},"S":{"cells":[25,26],"dir":3,"color":"R"},"T":{"cells":[29,30],"dir":2,"color":"B"}},"slots":3,"seconds":28,"segments":["RRRRR","BBBBBB","RRRRRRRR","BBBBB","YYYYYY","BBBBBBBBBB","YYYYYY","GGGG"],"paintSeed":10008843,"lesson":["D"]},{"name":"Якорь","w":8,"h":11,"seed":5000422,"pieces":{"A":{"cells":[11,3,2],"dir":2,"color":"B"},"B":{"cells":[5,4,12],"dir":2,"color":"R"},"C":{"cells":[17,25],"dir":3,"color":"R"},"D":{"cells":[30,22],"dir":3,"color":"R"},"E":{"cells":[73,74,82],"dir":0,"color":"R"},"F":{"cells":[85,77,78],"dir":2,"color":"B"},"G":{"cells":[66,67,75,83],"dir":3,"color":"R"},"H":{"cells":[69,68,76,84],"dir":2,"color":"B"},"I":{"cells":[10,9],"dir":1,"color":"B"},"J":{"cells":[14,13],"dir":2,"color":"G"},"K":{"cells":[51,59],"dir":1,"color":"R"},"L":{"cells":[60,52],"dir":2,"color":"B"},"M":{"cells":[48,56,64],"dir":1,"color":"R"},"N":{"cells":[71,63,55],"dir":1,"color":"B","colors":"BBR"},"O":{"cells":[43,35],"dir":1,"color":"R"},"P":{"cells":[36,44],"dir":0,"color":"Y"},"Q":{"cells":[57,65],"dir":1,"color":"Y"},"R":{"cells":[62,70],"dir":1,"color":"G"},"S":{"cells":[26,34],"dir":3,"hood":true,"color":"B"},"T":{"cells":[29,37],"dir":3,"hood":true,"color":"R"},"U":{"cells":[19,27],"dir":3,"color":"R"},"V":{"cells":[28,20],"dir":3,"color":"G"}},"slots":3,"seconds":32,"segments":["BBBB","RRRR","BBBBBBBBB","RRRRRR","GGGGGG","RRRRRRRRRR","YYYY","RRRRRR","BBBBB"],"paintSeed":10001022,"lesson":["F","N"]},{"name":"Звезда","w":10,"h":11,"seed":6000174,"pieces":{"A":{"cells":[61,51,52],"dir":2,"color":"R"},"B":{"cells":[57,58,68],"dir":3,"color":"Y"},"C":{"cells":[50,40],"dir":3,"color":"B"},"D":{"cells":[59,49],"dir":2,"color":"G"},"E":{"cells":[43,42,41],"dir":1,"color":"Y"},"F":{"cells":[48,47,46],"dir":1,"color":"B"},"G":{"cells":[33,32],"dir":1,"hood":true,"color":"Y"},"H":{"cells":[36,37],"dir":0,"hood":true,"color":"G"},"I":{"cells":[83,73,63,62],"dir":1,"color":"Y","colors":"YYYB"},"J":{"cells":[67,66,76,86],"dir":0,"color":"Y"},"K":{"cells":[101,91,81],"dir":1,"color":"G"},"L":{"cells":[108,98,88],"dir":1,"color":"G"},"M":{"cells":[23,24],"dir":2,"color":"B"},"N":{"cells":[26,25],"dir":1,"color":"G"},"O":{"cells":[53,54],"dir":3,"color":"Y"},"P":{"cells":[56,55],"dir":0,"color":"G"},"Q":{"cells":[92,82,72],"dir":2,"color":"B"},"R":{"cells":[77,87,97],"dir":0,"color":"R"},"S":{"cells":[13,14,4],"dir":2,"color":"B"},"T":{"cells":[16,15,5],"dir":1,"color":"G"},"U":{"cells":[34,44],"dir":1,"color":"R"},"V":{"cells":[45,35],"dir":1,"color":"Y"},"W":{"cells":[94,84,74,64],"dir":3,"color":"Y"},"X":{"cells":[65,75,85,95],"dir":0,"color":"B"}},"slots":3,"seconds":34,"segments":["GGGG","BBBB","GGGGGGGG","BBBB","GGGGG","YYYYYYYYY","BBBB","RRRR","YYYYYYYY","RRRR","YYYYYY","BBBBBB"],"paintSeed":10000506,"lesson":[]},{"name":"Краб","w":10,"h":12,"seed":7001264,"pieces":{"A":{"cells":[22,21,31],"dir":0,"color":"Y"},"B":{"cells":[27,28,38],"dir":2,"turn":true,"color":"Y"},"C":{"cells":[32,42,41],"dir":0,"color":"R"},"D":{"cells":[48,47,37],"dir":0,"color":"B"},"E":{"cells":[82,83,73],"dir":0,"color":"B"},"F":{"cells":[76,86,87],"dir":0,"color":"Y"},"G":{"cells":[2,12],"dir":0,"color":"R"},"H":{"cells":[17,7],"dir":1,"color":"G"},"I":{"cells":[43,53,63],"dir":0,"color":"R"},"J":{"cells":[46,56,66],"dir":1,"color":"Y"},"K":{"cells":[54,44,34],"dir":2,"color":"G"},"L":{"cells":[55,45,35],"dir":3,"color":"B"},"M":{"cells":[103,113],"dir":3,"color":"G"},"N":{"cells":[116,106],"dir":3,"color":"G"},"O":{"cells":[62,52,51],"dir":1,"color":"R"},"P":{"cells":[67,57,58],"dir":1,"color":"R"},"Q":{"cells":[64,74],"dir":1,"color":"R"},"R":{"cells":[65,75],"dir":1,"color":"R"},"S":{"cells":[81,80],"dir":1,"color":"B"},"T":{"cells":[89,88],"dir":2,"color":"G"},"U":{"cells":[0,10,20],"dir":1,"hood":true,"color":"G"},"V":{"cells":[29,19,9],"dir":2,"hood":true,"color":"B"},"W":{"cells":[110,100],"dir":3,"color":"B"},"X":{"cells":[109,119],"dir":3,"color":"B"},"Y":{"cells":[72,71,61],"dir":0,"color":"B"},"Z":{"cells":[77,78,68],"dir":2,"color":"Y","colors":"YYR"},"a":{"cells":[93,94],"dir":3,"color":"B"},"b":{"cells":[95,96],"dir":0,"color":"G"},"c":{"cells":[50,60],"dir":0,"color":"G","colors":"GY"},"d":{"cells":[69,59],"dir":2,"color":"G"},"e":{"cells":[90,91],"dir":0,"color":"B"},"f":{"cells":[98,99],"dir":2,"color":"G"}},"slots":3,"seconds":45,"segments":["RRRRR","GGGGGGGGGG","BBBBB","GGGGGG","YYYYYYYYYY","BBBBB","YYYYY","RRRRRRRRR","BBBBB","RRRRR","BBBBBBBBBB","GGGGG"],"paintSeed":10001849,"lesson":["G"]},{"name":"Снежинка","w":10,"h":12,"seed":8001089,"pieces":{"A":{"cells":[111,101],"dir":1,"hood":true,"color":"Y"},"B":{"cells":[108,118],"dir":0,"hood":true,"color":"Y"},"C":{"cells":[94,104,114],"dir":0,"color":"G"},"D":{"cells":[95,105,115],"dir":3,"color":"B"},"E":{"cells":[83,82],"dir":1,"color":"G"},"F":{"cells":[87,86],"dir":2,"color":"B"},"G":{"cells":[44,34],"dir":1,"color":"Y"},"H":{"cells":[45,35],"dir":1,"color":"B"},"I":{"cells":[63,53],"dir":2,"turn":true,"color":"G"},"J":{"cells":[56,66],"dir":3,"color":"Y"},"K":{"cells":[71,72,73],"dir":3,"color":"Y","colors":"YBB"},"L":{"cells":[78,77,76],"dir":0,"color":"Y","colors":"YYB"},"M":{"cells":[64,54],"dir":3,"color":"B"},"N":{"cells":[55,65],"dir":3,"color":"G"},"O":{"cells":[11,1],"dir":3,"color":"R"},"P":{"cells":[18,8],"dir":3,"color":"R"},"Q":{"cells":[51,61],"dir":3,"color":"R"},"R":{"cells":[58,68],"dir":3,"color":"Y"},"S":{"cells":[43,33,32],"dir":3,"color":"G"},"T":{"cells":[37,36,46],"dir":2,"color":"B","colors":"BBY"},"U":{"cells":[12,22,23],"dir":3,"color":"G"},"V":{"cells":[26,27,17],"dir":3,"color":"G"},"W":{"cells":[41,40,30],"dir":2,"color":"B","colors":"BGG"},"X":{"cells":[48,49,39],"dir":0,"color":"B"},"Y":{"cells":[24,14,4],"dir":3,"color":"R"},"Z":{"cells":[5,15,25],"dir":0,"color":"G"},"a":{"cells":[62,52,42],"dir":3,"color":"R"},"b":{"cells":[47,57,67],"dir":1,"color":"G"},"c":{"cells":[80,70],"dir":1,"color":"Y"},"d":{"cells":[89,79],"dir":1,"color":"Y"},"e":{"cells":[93,92,102],"dir":2,"color":"Y"},"f":{"cells":[107,97,96],"dir":1,"color":"B"},"g":{"cells":[74,84],"dir":0,"color":"Y"},"h":{"cells":[85,75],"dir":1,"color":"Y"}},"slots":3,"seconds":47,"segments":["RRRRRR","GGGGGGGG","YYYYY","RRRRRR","GGGGGGGG","BBBBB","YYYYYY","BBBBBBBBBB","YYYYY","GGGGG","YYYYYYYYY","BBBBBB","GGGGG"],"paintSeed":10000640,"lesson":[]},{"name":"Корона","w":10,"h":11,"seed":9000072,"pieces":{"A":{"cells":[42,32,31],"dir":3,"hood":true,"color":"G"},"B":{"cells":[38,37,47],"dir":1,"hood":true,"color":"R"},"C":{"cells":[102,103,104],"dir":0,"color":"G"},"D":{"cells":[107,106,105],"dir":2,"color":"B"},"E":{"cells":[30,20,10],"dir":3,"color":"B","colors":"BBR"},"F":{"cells":[19,29,39],"dir":1,"color":"Y"},"G":{"cells":[64,74],"dir":1,"color":"R","colors":"RG"},"H":{"cells":[65,75],"dir":1,"color":"B"},"I":{"cells":[43,33],"dir":3,"color":"B"},"J":{"cells":[36,46],"dir":1,"color":"G"},"K":{"cells":[83,93],"dir":3,"color":"B"},"L":{"cells":[96,86],"dir":1,"color":"R","colors":"RB"},"M":{"cells":[82,81],"dir":0,"color":"G"},"N":{"cells":[87,88],"dir":3,"color":"B"},"O":{"cells":[61,71],"dir":1,"color":"G"},"P":{"cells":[68,78],"dir":0,"color":"G"},"Q":{"cells":[4,14,13],"dir":1,"color":"Y","colors":"YYB"},"R":{"cells":[5,15,16],"dir":1,"color":"G"},"S":{"cells":[24,23,22],"dir":0,"color":"G"},"T":{"cells":[27,26,25],"dir":2,"color":"B"},"U":{"cells":[44,34],"dir":3,"color":"B"},"V":{"cells":[35,45],"dir":1,"color":"B"},"W":{"cells":[62,52,51],"dir":1,"color":"G"},"X":{"cells":[58,57,67],"dir":0,"color":"B"},"Y":{"cells":[72,73],"dir":3,"color":"G"},"Z":{"cells":[77,76],"dir":1,"color":"R"},"a":{"cells":[63,53,54],"dir":1,"color":"G"},"b":{"cells":[66,56,55],"dir":2,"color":"R"},"c":{"cells":[94,84],"dir":2,"color":"B"},"d":{"cells":[85,95],"dir":3,"color":"B"},"e":{"cells":[40,41],"dir":0,"color":"B","colors":"BG"},"f":{"cells":[48,49],"dir":3,"color":"G"},"g":{"cells":[101,91,92],"dir":1,"turn":true,"color":"B"},"h":{"cells":[97,98,108],"dir":2,"color":"B"}},"slots":3,"seconds":46,"segments":["GGGGGG","YYYYY","BBBBBBBBB","RRRRR","BBBBBB","GGGGGGGGGG","BBBBBB","RRRRRR","GGGGGGGGGG","BBBBB","GGGGGG","BBBBBBBBBB"],"paintSeed":10000794,"lesson":[]},{"name":"Сова","w":10,"h":12,"seed":10004003,"pieces":{"A":{"cells":[52,62],"dir":3,"color":"B"},"B":{"cells":[67,57],"dir":3,"color":"G"},"C":{"cells":[23,22,21],"dir":2,"color":"G"},"D":{"cells":[28,27,26],"dir":1,"color":"G"},"E":{"cells":[12,11],"dir":1,"color":"G"},"F":{"cells":[17,18],"dir":0,"color":"Y","colors":"YR"},"G":{"cells":[74,73],"dir":2,"color":"G"},"H":{"cells":[75,76],"dir":0,"color":"B"},"I":{"cells":[72,71],"dir":2,"color":"R"},"J":{"cells":[78,77],"dir":1,"color":"B"},"K":{"cells":[93,103],"dir":1,"color":"G"},"L":{"cells":[96,106],"dir":1,"color":"R"},"M":{"cells":[1,2],"dir":2,"color":"G"},"N":{"cells":[8,7],"dir":1,"color":"G"},"O":{"cells":[102,112,111],"dir":1,"hood":true,"color":"B"},"P":{"cells":[107,117,118],"dir":0,"hood":true,"color":"B"},"Q":{"cells":[84,94],"dir":1,"color":"G"},"R":{"cells":[85,95],"dir":0,"color":"B"},"S":{"cells":[40,50],"dir":0,"color":"R"},"T":{"cells":[49,59],"dir":1,"color":"Y"},"U":{"cells":[24,14],"dir":3,"color":"R","colors":"RG"},"V":{"cells":[15,25],"dir":1,"color":"Y"},"W":{"cells":[53,63,64],"dir":3,"color":"B"},"X":{"cells":[56,66,65],"dir":3,"color":"G"},"Y":{"cells":[34,44,54],"dir":1,"color":"Y"},"Z":{"cells":[35,45,55],"dir":1,"color":"Y"},"a":{"cells":[83,82],"dir":2,"color":"G"},"b":{"cells":[86,87],"dir":2,"color":"G"},"c":{"cells":[41,31,30],"dir":1,"color":"Y"},"d":{"cells":[39,38,48],"dir":2,"color":"R"},"e":{"cells":[51,61],"dir":3,"color":"Y","colors":"YB"},"f":{"cells":[58,68],"dir":3,"color":"G"},"g":{"cells":[81,91,92],"dir":1,"color":"R"},"h":{"cells":[88,98,97],"dir":3,"turn":true,"color":"B"},"i":{"cells":[22,21],"dir":2,"color":"R"}},"slots":3,"seconds":45,"gate":{"after":"C","cell":20,"inward":1,"move":"i"},"segments":["GGGGG","YYYYYYYYY","RRRRRR","YYYYYY","BBBBBBBBBB","GGGGGG","BBBBB","GGGGGGGGG","BBBBBB","GGGGG","RRRRRRRRRR","GGGGG"],"paintSeed":10002409,"lesson":["D"]},{"name":"Ёлка","w":10,"h":12,"seed":11007019,"pieces":{"A":{"cells":[84,83],"dir":2,"hood":true,"color":"Y"},"B":{"cells":[85,86],"dir":0,"hood":true,"color":"B"},"C":{"cells":[82,81,80],"dir":0,"color":"G"},"D":{"cells":[87,88,89],"dir":2,"color":"B"},"E":{"cells":[13,23,22],"dir":1,"color":"B"},"F":{"cells":[27,26,16],"dir":1,"color":"B"},"G":{"cells":[103,104],"dir":2,"color":"B"},"H":{"cells":[105,106],"dir":0,"color":"B"},"I":{"cells":[54,44],"dir":2,"color":"G"},"J":{"cells":[45,55],"dir":0,"color":"B"},"K":{"cells":[74,64],"dir":1,"color":"Y"},"L":{"cells":[65,75],"dir":0,"color":"Y"},"M":{"cells":[51,52,62],"dir":0,"color":"G"},"N":{"cells":[58,57,67],"dir":2,"color":"B"},"O":{"cells":[63,53],"dir":2,"color":"B"},"P":{"cells":[66,56],"dir":3,"color":"R"},"Q":{"cells":[34,24],"dir":2,"color":"B","colors":"BY"},"R":{"cells":[25,35],"dir":1,"color":"B"},"S":{"cells":[114,113],"dir":1,"color":"B"},"T":{"cells":[115,116],"dir":0,"color":"Y"},"U":{"cells":[71,61,60],"dir":2,"color":"R"},"V":{"cells":[78,68,69],"dir":1,"color":"Y"},"W":{"cells":[42,32,31],"dir":1,"color":"B"},"X":{"cells":[38,37,47],"dir":2,"color":"B"},"Y":{"cells":[93,94],"dir":2,"color":"G"},"Z":{"cells":[95,96],"dir":3,"turn":true,"color":"B"},"a":{"cells":[100,101,91],"dir":2,"color":"B","colors":"BBY"},"b":{"cells":[109,108,98],"dir":0,"color":"Y"},"c":{"cells":[73,72],"dir":2,"color":"B"},"d":{"cells":[77,76],"dir":1,"color":"Y"},"e":{"cells":[92,102],"dir":3,"color":"G"},"f":{"cells":[97,107],"dir":3,"color":"G"},"g":{"cells":[14,4],"dir":2,"color":"Y"},"h":{"cells":[5,15],"dir":0,"color":"G"},"i":{"cells":[43,33],"dir":2,"color":"Y","colors":"YB"},"j":{"cells":[36,46],"dir":1,"color":"Y"},"k":{"cells":[32,31],"dir":0,"color":"G"}},"slots":3,"seconds":47,"gate":{"after":"W","cell":30,"inward":1,"move":"k"},"segments":["BBBBB","YYYYYY","BBBBBBBBB","YYYYYY","BBBBB","GGGGGGGGG","BBBBB","YYYYYY","BBBBBBBBBB","YYYYY","BBBBBB","GGGGGGGGG","RRRRR"],"paintSeed":20001271,"lesson":[]},{"name":"Кубок","w":10,"h":12,"seed":12008741,"pieces":{"A":{"cells":[44,54],"dir":1,"color":"G"},"B":{"cells":[45,55],"dir":3,"turn":true,"color":"R"},"C":{"cells":[112,111,110],"dir":2,"color":"G"},"D":{"cells":[117,118,119],"dir":3,"color":"B","colors":"BYY"},"E":{"cells":[64,63],"dir":0,"color":"G"},"F":{"cells":[65,66],"dir":2,"color":"Y","colors":"YG"},"G":{"cells":[24,14,4],"dir":3,"color":"G"},"H":{"cells":[5,15,25],"dir":1,"color":"R"},"I":{"cells":[93,94],"dir":0,"color":"B"},"J":{"cells":[96,95],"dir":1,"color":"B"},"K":{"cells":[73,74],"dir":0,"color":"Y"},"L":{"cells":[76,75],"dir":1,"color":"G"},"M":{"cells":[20,21],"dir":3,"color":"B"},"N":{"cells":[29,28],"dir":1,"color":"Y"},"O":{"cells":[61,62,72],"dir":2,"color":"B"},"P":{"cells":[68,67,77],"dir":1,"color":"R"},"Q":{"cells":[43,53],"dir":1,"color":"R"},"R":{"cells":[56,46],"dir":2,"color":"G"},"S":{"cells":[31,30,40],"dir":2,"color":"Y"},"T":{"cells":[38,39,49],"dir":0,"color":"R"},"U":{"cells":[23,13],"dir":3,"hood":true,"color":"R"},"V":{"cells":[16,26],"dir":1,"hood":true,"color":"R"},"W":{"cells":[1,11],"dir":1,"color":"G"},"X":{"cells":[8,18],"dir":0,"color":"R"},"Y":{"cells":[3,2],"dir":0,"color":"B"},"Z":{"cells":[6,7],"dir":2,"color":"G"},"a":{"cells":[104,114,113],"dir":0,"color":"Y"},"b":{"cells":[105,115,116],"dir":1,"color":"G","colors":"GYY"},"c":{"cells":[51,50],"dir":1,"color":"R","colors":"RY"},"d":{"cells":[58,59],"dir":0,"color":"G"},"e":{"cells":[83,84],"dir":0,"color":"Y"},"f":{"cells":[85,86],"dir":2,"color":"Y"},"g":{"cells":[34,33],"dir":0,"color":"G"},"h":{"cells":[35,36],"dir":3,"color":"G"},"i":{"cells":[12,22],"dir":0,"color":"R"},"j":{"cells":[27,17],"dir":2,"color":"G"},"k":{"cells":[101,102,103],"dir":2,"color":"Y"},"l":{"cells":[108,107,106],"dir":0,"color":"G"},"m":{"cells":[102,101],"dir":1,"color":"Y"}},"slots":3,"seconds":51,"gate":{"after":"k","cell":100,"inward":1,"move":"m"},"segments":["RRRRRR","BBBBBB","GGGGGGGGGG","RRRRR","GGGGGG","YYYYYYYYYY","GGGGGG","RRRRRR","YYYYYYYYYY","BBBBBB","YYYYY","GGGGGGGGG","RRRRR"],"paintSeed":20000591,"lesson":[]}];
 
 (function () {
 
@@ -1067,6 +1173,38 @@ const Overlap=(()=>{
 })();
 if(typeof module!=='undefined')module.exports=Overlap;
 
+  'use strict';
+// How scared the pig is. Pure and clocked by the caller, so that the page and
+// the tests share it. Steps: 0 calm, 1 alert, 2 shivering, 3 panic.
+const Fear=(()=>{
+  // Fractions of the road already covered by the dragon's head.
+  const steps=[.30,.50,.75],back=.04,holdMs=900,glideMs=260;
+  const create=()=>({stage:0,level:0,time:null,below:null,full:false});
+  // free: posts left after the volleys on screen. Waiting groups are often a
+  // good plan, so the last free post only pricks up the ears.
+  function update(s,{path,free,now,calm=false}){
+    const dt=s.time===null?0:Math.max(0,now-s.time);
+    s.time=now;
+    const full=free<=0,posts=full?3:free===1?1:0;
+    const step=shift=>calm?0:Math.max(posts,steps.filter(x=>path>=x-shift).length);
+    const up=step(0),down=step(back);
+    // Climb at once. A volley throws the head back and the crawl returns it
+    // within a tap, so calm down only after a while on a lower step.
+    // Winning, or freeing a post with undo or the booster, is a relief at once.
+    if(up>s.stage||calm||s.full&&!full){s.stage=up;s.below=null;}
+    else if(down<s.stage){
+      s.below??=now;
+      if(now-s.below>=holdMs){s.stage=down;s.below=null;}
+    }else s.below=null;
+    s.full=full;
+    const move=dt/glideMs;
+    s.level+=Math.max(-move,Math.min(move,s.stage-s.level));
+    return s;
+  }
+  return {steps,back,holdMs,glideMs,create,update};
+})();
+if(typeof module!=='undefined')module.exports=Fear;
+
   const undoBtn=document.getElementById('undo'),rescue=document.getElementById('rescue');
   let turns=[],undos=2,warning=false,shakeAt=-Infinity,shake=0;
   function controls(){
@@ -1090,7 +1228,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
     endedAt=0;shown=st=state;
     lost=R.removed(game,state);
     shakeAt=-Infinity;shake=0;
-    resetFeedback();layout();crawl(performance.now());signal();redraw();
+    resetFeedback();calmPig(true);layout();crawl(performance.now());signal();redraw();
   }
   undoBtn.onclick=()=>{
     if(biteAt||!undos||!turns.length||holds.size)return;
@@ -1134,7 +1272,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
 
     game.anchors=chainTargets(game,R.visible(game,st));
     if(game.gate)game.afterDoor=chainTargets(game,game.moves.filter(m=>m!==game.gate.after));
-    turns=[];undos=2;resetFeedback();warning=false;shakeAt=-Infinity;shake=0;
+    turns=[];undos=2;resetFeedback();calmPig();warning=false;shakeAt=-Infinity;shake=0;
 
     queue=[];holds.clear();lessonAt=performance.now();endedAt=0;pv=flash=null;
     controls();layout();
@@ -1640,6 +1778,8 @@ if(typeof module!=='undefined')module.exports=Overlap;
   const chips=[],numbers=[];
   function strike(id,now){
     const p=trail.sample(attached-neck()-piecePitch()/2);
+    // One grimace per volley. The next hits land while it is still out.
+    if(now-tauntAt>=tauntMs+650)tauntAt=now;
     chips.push({...p,time:now,color:game.segments[id][0]});
     lost++;
     attached-=piecePitch();
@@ -1758,6 +1898,37 @@ if(typeof module!=='undefined')module.exports=Overlap;
     }
     scene.body.finish();
   }
+  // The pig stands on the end of the road, a little right of its last point:
+  // with both ears out she still keeps 4 px to the edge of the screen.
+  let scare=Fear.create(),tauntAt=-Infinity,earAt=-Infinity,onePost=false;
+  const tauntMs=420,pigSize=()=>W*.1325,pigX=()=>W*.105;
+  // Undo and rescue keep the current look and let it glide to the new step.
+  function calmPig(keep){
+    const {level,time}=scare;
+    scare=Fear.create();
+    if(keep)Object.assign(scare,{level,time});
+    tauntAt=earAt=-Infinity;onePost=false;
+  }
+  function pigPose(now){
+    // Count the posts once the volleys on screen are over, not the taps ahead.
+    const free=game.slots-shown.pool.length,last=free===1;
+    if(last&&!onePost)earAt=now;
+    onePost=last;
+    Fear.update(scare,{path:distance/trail.length,free,now,calm:frozen});
+    const bell=(from,ms)=>{const t=clamp((now-from)/ms);return Math.min(smooth(clamp(t*5)),smooth(clamp((1-t)*4)));};
+    const sigh=frozen?bell(endedAt,520):0,phase=now%900;
+    const head=trail.at(distance),dx=head.x-pigX(),dy=trail.pig.y-20-head.y;
+    const far=Math.hypot(dx,dy)||1,watch=smooth(clamp(scare.level*2));
+    return {
+      fear:scare.level,t:now,sigh,still:reduced,
+      // Calm, she admires her daisy. Alert, her eyes stay on the dragon.
+      lx:.55*(1-watch)+watch*dx/far,ly:-.35*(1-watch)+watch*dy/far,
+      brave:bell(tauntAt,tauntMs),ear:reduced?0:bell(earAt,300),
+      peek:reduced?1:bell(now-phase+640,200),
+      joy:celebration?clamp((now-celebration)/celebrationMs()):0,
+      bite:biteAt?smooth(clamp((now-biteAt)/90)):0
+    };
+  }
   function dragon(id,free,roll,refusal,bounce,now){
     atStop=id;progress=roll;
     const k=W*.092*1.35*1.3,head=trail.at(distance),pig=trail.pig;
@@ -1765,8 +1936,9 @@ if(typeof module!=='undefined')module.exports=Overlap;
     const age=biteAt?Math.max(0,now-biteAt):0;
     const gulp=Math.sin(Math.PI*clamp(age/530)),swallow=smooth(clamp((age-100)/330));
     const happy=age>425;
-    const snack=mixPoint(pig,{x:head.x-k*.24,y:head.y+10},swallow);
-    if(swallow<1)scene.pig(snack.x,snack.y-17*Math.sin(Math.PI*swallow),43*(1-swallow),joy);
+    const snack=mixPoint({x:pigX(),y:pig.y},{x:head.x-k*.24,y:head.y+10},swallow);
+    const pose=pigPose(now);
+    if(swallow<1)scene.pig(snack.x,snack.y-17*Math.sin(Math.PI*swallow),pigSize()*(1-swallow),pose);
     bands(id,free,now);
     scene.layer(1);
     const facing=trail.sample(distance).tx;
@@ -2194,6 +2366,7 @@ if(typeof module!=='undefined')module.exports=Overlap;
     layout: () => ({W,H,cols:game.w,rows:game.h,cell:dx,row:u,arrow:22.5*arrowScale(),person:s,margin,top,bottom,
       boardY,roadY,roadH,towerH,slotW,
       towerSlots:Array.from({length:towerSlots()},(_,i)=>tray(i)),gates:game.gates||null}),
+    pig:()=>({stage:scare.stage,level:scare.level,x:pigX(),y:trail.pig.y,size:pigSize(),taunt:tauntAt}),
     dragon:()=>({distance,attached,lost,pitch:piecePitch(),length:trail.length,bite:!!biteAt,rushing:!!rush,joy:!!celebration,active:atStop,progress,target:target()}),
     crowd:()=>R.visible(game,shown).map(m=>({m,hidden:hooded(m),...R.plan(game,shown,m)})),
     colliding:()=>impacts.size>0,
