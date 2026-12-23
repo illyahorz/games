@@ -1644,6 +1644,30 @@ function bayPaths(bay,field,leaving){
   toField.turn(side*Math.PI/2);toField.line(pivot.y-field.y-turnRadius);
   return leaving?[toBay,toField]:[toField,toBay];
 }
+// Между остановками — две касательные дуги с общей прямой. Для
+// нижней цели проходим ту же кривую задним ходом. На тесном участке
+// уменьшаем радиус, сохраняя прежние скорости вращения и прямого хода.
+function fieldCrossing(low,high){
+  const dx=high.x-low.x,rise=low.y-high.y;
+  const span=Math.hypot(dx,rise),path=pathFrom(low);
+  if(span<1e-6)return path;
+  // На соседних рядах ограничиваем подъём обеих дуг перепадом высот.
+  const scale=Math.min(1,span/(7*turnRadius),rise>1e-6?rise/(2*turnRadius):1);
+  const r=turnRadius*scale;
+  const across=Math.abs(dx)-2*r;
+  const length=Math.sqrt(Math.max(0,across**2+rise**2-4*r*r));
+  const angle=Math.atan2(across,rise)+Math.atan2(2*r,length);
+  const turn=-Math.sign(dx)*angle;
+  path.turn(turn);path.line(length/scale);path.turn(-turn);
+  if(scale===1)return path;
+  const arc=Math.abs(turn)*turnRadius,straight=length/7.5,total=2*arc+straight;
+  return {length:total,at(t){
+    const d=t*total;
+    const p=path.at((d+clamp(d-arc,0,straight)*(1/scale-1))/path.length);
+    return {x:mix(low.x,p.x,scale),y:mix(low.y,p.y,scale),a:p.a};
+  }};
+}
+
 function approach(a){
   a.origin=a.from<0?stage(+a.m):stall(a.from);
   a.moves=[];
@@ -1664,21 +1688,22 @@ function approach(a){
   }
   for(const pass of a.passes){
     const {entry,finish,first,count,heights}=pass;
-    const high=top(entry);
     if(first){
-      clearRoad();
-      const low={...p,y:road.y+road.h-40};
-      travel(uphill(low,p),true);
-      p=low;
+      const reverse=entry.y>p.y;
+      time+=reverse?100:140; // вместе со сменой передачи ждём опускания кузова
+      travel(reverse?fieldCrossing(entry,p):fieldCrossing(p,entry),reverse,125);
+      time+=190; // подъём кузова уже на следующей точке
+    }else{
+      const high=top(entry);
+      if(a.from>=0){
+        const [back,out]=bayPaths(a.origin,high,true);
+        travel(back,true,200);travel(out,false,300);
+      }else travel(uphill(p,high),false,500);
+      if(high.y<entry.y)travel(uphill(entry,high),true);
+      time+=56;
+      if(a.moves.at(-1).reverse)time+=40;
+      a.arrive=time;
     }
-    if(!first&&a.from>=0){
-      const [back,out]=bayPaths(a.origin,high,true);
-      travel(back,true,200);travel(out,false,300);
-    }else travel(uphill(p,high),false,first?125:500);
-    if(high.y<entry.y)travel(uphill(entry,high),true);
-    time+=56;
-    if(a.moves.at(-1).reverse)time+=40;
-    if(!first)a.arrive=time;
     pass.start=time-a.arrive;
     const ms=pass.pourTime??Math.max(count===1?310:380,190+count*18,(entry.y-finish.y)*6);
     const path={length:0,at(t){
@@ -1803,7 +1828,7 @@ function sandPile(columns,volume=0){
   // последняя порция ещё оседает. Досыпаем и разглаживаем её на копии,
   // не сдвигая ни одного столбика на экране.
   function settled(f,elapsed){
-    if(elapsed>=520)return runs;
+    if(!origin||elapsed>=520)return runs;
     const preview=sandPile(columns.map(col=>col.map(r=>({...r}))),volume);
     preview.route(origin.x,origin.ceil+.5);
     for(let frame=Math.floor(elapsed*32/520);frame<=32;frame++)
@@ -1951,7 +1976,7 @@ function deepestPocket(mask,stride){
 // На экране берём фактическую границу насыпи, включая изгибы контура.
 // Без отрисовки (симулятор рейсов) используем свободные доли клеток.
 function freeTarget(q,g){
-  const visible=q.pile?.target(true);
+  const visible=q.pile?q.pile.target(true):q.emptyTarget?.();
   if(visible)return visible;
   const size=8,l=Math.min(...q.space.map(b=>b.x)),t=Math.min(...q.space.map(b=>b.y));
   const stride=(Math.max(...q.space.map(b=>b.x+1))-l)*size+2;
@@ -2030,6 +2055,7 @@ const sandFeel=(()=>{
     }
     for(const q of targets.all){
       delete q.pile;delete q.pour;
+      q.emptyTarget=()=>(q.pile??=newPile(q)).target();
       if(texture[q.c])continue;
       const p=layer(96,96),img=p.createImageData(96,96);
       const rgb=paint[q.c].slice(1).match(/../g).map(v=>parseInt(v,16));
@@ -2141,8 +2167,19 @@ const sandFeel=(()=>{
       ctx.drawImage(image.canvas,l,t,width*size,height*size);
       ctx.restore();
     }
-    function target(){
-      const p=deepestPocket(bed.map(k=>Number(k===0)),stride);
+    function target(project){
+      let cells=bed;
+      if(project&&previous&&!asleep){
+        // Между последним списанием и кадром с осевшими зёрнами может
+        // начаться следующий рейс. Завершаем падение на отдельной сетке.
+        const copy=grainBed(width,height,(x,y)=>bed[(y+1)*stride+x+1]!==255,random(29+q.id));
+        copy.bed.set(bed);
+        const extra=Math.round(sites.length*(1-q.n/q.cells.length))-model.count;
+        copy.feed(extra,(previous.x-l)/size-.5,(previous.y-t)/size-.5);
+        for(let i=0;i<120;i++)if(!copy.step())break;
+        cells=copy.bed;
+      }
+      const p=deepestPocket(cells.map(k=>Number(k===0)),stride);
       if(p)return {x:l+(p.x+.5)*size,y:t+(p.y+.5)*size};
     }
     return {runs,landing:(x,y)=>sandLanding(columns,runs,x,y),model,update,draw,target};
@@ -2484,7 +2521,7 @@ function arrange(){placeLabels(targets.all,grid(),labels[li])}
 function targetFreeSand(a){
   let changed=false;
   for(const [i,pass] of a.passes.entries()){
-    if(!a.stops[i].offset)continue;
+    if(!i&&!a.stops[i].offset)continue;
     const p=freeTarget(targets.all[pass.id],grid());
     pass.pourTime=pass.end-pass.start;
     pass.entry={x:p.x,y:p.y-trail,a:Math.PI};
@@ -2498,11 +2535,17 @@ function targetFreeSand(a){
   if(back)Object.assign(back,returnToBay(a,back.to));
 }
 function clearPath(a){
-  if(!a.path)targetFreeSand(a);
+  if(!a.path){targetFreeSand(a);a.plannedAt=clock}
   a.path??=Array.from({length:Math.ceil(a.duration/quantum)+1},(_,i)=>routeBody(a,i*quantum));
   for(const b of fleet)if(b.running){
     for(let i=0,j=b.ms/quantum;i<a.path.length&&j<b.path.length;i++,j++)
       if(gap(a.path[i],b.path[j])<3)return false;
+  }
+  // Пока машина уступала дорогу, кучка могла осесть. Перед выездом
+  // уточняем точку и проверяем обновлённый путь целиком в том же кадре.
+  if(a.plannedAt!==clock&&a.stops.some(s=>s.offset)){
+    a.path=null;
+    return clearPath(a);
   }
   dirty=true;
   return true;
