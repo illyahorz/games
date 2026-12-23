@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=360">
+<title>Кузов поднимается и хлопает</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#214861;display:grid;justify-items:center}canvas{width:360px;height:640px;display:block;touch-action:pan-y}</style>
+<canvas></canvas>
+<script>
+'use strict';
+// ---- общая часть: сцена, пружина и объёмный самосвал из слоёв ----
+const W=360,H=640,DPR=2,cv=document.querySelector('canvas');cv.width=W*DPR;cv.height=H*DPR;
+const ctx=cv.getContext('2d'),tau=Math.PI*2;
+const P={B:'#36b7dc',K:'#142c40',W:'#fff9dc',Y:'#ffbd23',R:'#e43c2b',O:'#f57a21',G:'#106553',A:'#99bd36',D:'#7b351e'};
+const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t)),smooth=t=>{t=clamp(t);return t*t*(3-2*t)},mix=(a,b,t)=>a+(b-a)*t;
+function tone(c,k){const v=c.slice(1).match(/../g).map(h=>parseInt(h,16));
+  return 'rgb('+v.map(x=>Math.round(k<0?x*(1+k):x+(255-x)*k)).join(',')+')'}
+const base=()=>ctx.setTransform(DPR,0,0,DPR,0,0);
+function rr(x,y,w,h,r,f,s,l=2){ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(f){ctx.fillStyle=f;ctx.fill()}if(s){ctx.lineWidth=l;ctx.strokeStyle=s;ctx.stroke()}}
+function oval(x,y,w,h,c){ctx.beginPath();ctx.ellipse(x,y,Math.max(0,w),Math.max(0,h),0,0,tau);ctx.fillStyle=c;ctx.fill()}
+function text(t,x,y,s,c='#fff',o=4,b='#102737'){ctx.font='900 '+s+'px "Arial Rounded MT Bold",Arial,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+  if(o){ctx.lineWidth=o;ctx.strokeStyle=b;ctx.strokeText(t,x,y)}ctx.fillStyle=c;ctx.fillText(t,x,y)}
+// Затухающая пружина: один параметр качки = одна пружина.
+function spring(k=420,d=16){return {x:0,v:0,to:0,step(dt){for(let n=4,h=dt/4000;n--;){this.v+=((this.to-this.x)*k-this.v*d)*h;this.x+=this.v*h}}}}
+const UP=.72; // во столько раз высота короче на экране, наклон камеры как в игре
+// Самосвал. a=0 носом вверх. lift угол кузова, sq просадка, pitch кивок, roll крен,
+// load доля песка, roll0 путь колёс, look: 'now' как сейчас, 'new' пухлый.
+function truck(o){
+  const s=o.s||1,a=o.a||0,c=P[o.c],lift=o.lift||0,gate=o.gate||0,nw=o.look==='new';
+  const f=[Math.sin(a),-Math.cos(a)],r=[Math.cos(a),Math.sin(a)];
+  const roll=o.roll||0,pitch=o.pitch||0,sq=o.sq||0,load=o.load??1,jig=o.jig||0;
+  // Плоскость на высоте q в системе с шарниром (hz,hy) и углом th; рисуем в координатах (вбок, вперёд).
+  const big=1+.2*lift;
+  function plane(q,hz=0,hy=0,th=0,body=1){const S0=s,s1=th?s*big:s;
+    const co=Math.cos(th),si=Math.sin(th),R=body*roll,T=body*pitch;
+    const ex=[r[0],r[1]-R*UP],ez=[f[0]*co,f[1]*co-(si+T)*UP];
+    const m=s1/S0,z=hz-si*q*m,y=hy+co*q*m-body*sq+z*T;
+    ctx.setTransform(DPR*s1*ex[0],DPR*s1*ex[1],DPR*s1*ez[0],DPR*s1*ez[1],DPR*(o.x+s*f[0]*z),DPR*(o.y+s*(f[1]*z-y*UP)));
+  }
+  // Брусок = стопка скруглённых слоёв, верх светлее боков.
+  function slab(x,z,w,l,rad,y0,y1,side,top,hz=0,hy=0,th=0,body=1){
+    for(let q=y0;q<y1;q+=.55){plane(q,hz,hy,th,body);rr(x-w/2,z-l/2,w,l,rad,side)}
+    plane(y1,hz,hy,th,body);rr(x-w/2,z-l/2,w,l,rad,top);
+  }
+  const point=(x,z,q,hz=0,hy=0,th=0)=>{plane(q,hz,hy,th);const m=ctx.getTransform();base();
+    return {x:(m.a*x+m.c*z+m.e)/DPR,y:(m.b*x+m.d*z+m.f)/DPR}};
+  // тень
+  ctx.save();plane(0,0,0,0,0);ctx.globalAlpha=.34;rr(-17+2,-37,34,70,10,'#0c2431');if(lift>.03)rr(-13+2,-30,26+lift*17,46,8,'#0c2431');ctx.restore();
+  const cw=nw?27:23,wheelW=nw?7.5:5,wheelL=nw?14:10,wx=nw?12.4:12;
+  // колёса
+  const zs=nw?[-22,17]:[-22,-10,20];
+  for(const z of zs)for(const d of [-1,1]){
+    slab(d*wx,z,wheelW,wheelL,2.4,0,nw?9:8,'#0d2130','#1c394c',0,0,0,0);
+    if(nw){plane(9,0,0,0,0);ctx.save();ctx.beginPath();ctx.roundRect(d*wx-wheelW/2,z-wheelL/2,wheelW,wheelL,2.4);ctx.clip();
+      const off=((o.dist||0)/s)%4;for(let k=-3;k<4;k++)rr(d*wx-wheelW/2,z+k*4+off-.7,wheelW,1.5,0,'#47667a');ctx.restore()}
+  }
+  slab(0,0,19,56,3,4,8,'#142b3b','#23404f');
+  const cab=()=>{
+    if(!nw){
+      slab(0,20,23,20,4,5,12,'#9fb8bf','#d0e2e4');slab(0,18,22,15,3,12,16,'#124864','#1d5f80');
+      slab(0,15,23,12,4,16,19,'#c3cfcc','#f4fbf8');
+    }else{
+      const lo=tone(c,o.c==='K'?.12:-.3),mid=tone(c,o.c==='K'?.26:-.06);
+      slab(0,31,26,4,2,4,8,'#23404f','#456075');            // бампер
+      slab(0,20,cw,23,7,5,13,lo,mid);                          // кабина цвета песка
+      slab(0,19,cw-4,17,6,13,15.5,'#0f3d56','#17607f');      // стекло кругом
+      plane(15.5);rr(-9,24.2,18,2,1,'#9beaf8');
+      slab(0,14,cw-7,9.5,4,15.5,17.5,tone(c,-.12),o.c==='K'?'#d3dee2':tone(c,.55)); // крыша
+      for(const d of [-1,1])slab(d*15.6,24,3.4,3,1,12,16,'#23404f','#456075'); // зеркала
+    }
+    for(const d of [-1,1]){plane(9);rr(d*8-2.6,nw?29.6:28,5.2,3,1.4,o.lamp?'#fff484':'#ffefb3')}
+  };
+  const bz=-30,by=nw?8:7,L=39,bw=nw?30:24,bh=nw?9:6;
+  const bed=()=>{
+    const lo=tone(c,o.c==='K'?.1:-.34),hi=tone(c,o.c==='K'?.3:.16),rim=nw?(o.c==='K'?'#a9bcc6':tone(c,'GD'.includes(o.c)?.5:.45)):lift>.03?'#f1fafa':'#d0e2e4';
+    // тень поднятого кузова на кабину
+    if(lift>.03){ctx.save();plane(13);ctx.globalAlpha=.42*Math.min(1,lift);rr(-13,4,30,8+lift*12,6,'#0c2431');ctx.restore()}
+    // шток
+    if(lift>.03){plane(0);const p=point(0,8,8),q=point(0,30,0,bz,by,lift);ctx.lineCap='round';
+      ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.strokeStyle='#23404f';ctx.lineWidth=6*s;ctx.stroke();ctx.strokeStyle='#d0e2e4';ctx.lineWidth=2.6*s;ctx.stroke()}
+    slab(0,L/2,bw,L+2,nw?5:2,0,1.5,'#23404f',lo,bz,by,lift);
+    const wall=nw?3:2;
+    // стенки кольцом, внутри пусто
+    const ring=(q,col)=>{plane(q,bz,by,lift);const l=bw/2;rr(-l,-1,wall,L+2,1.2,col);rr(l-wall,-1,wall,L+2,1.2,col);rr(-l,L+1-wall,bw,wall,nw?2.4:1,col)};
+    for(let q=1.5;q<bh;q+=.55)ring(q,lo);
+    if(load>0){ // песок: при подъёме сползает к заднему борту
+      const slide=smooth(lift/.5),len=mix(L-3,(L-3)*mix(.38,1,load),slide),hh=(nw?bh+1:bh-1)*mix(.35,1,Math.sqrt(load));
+      for(let q=1.5;q<hh;q+=.55){plane(q,bz,by,lift);rr(-bw/2+wall,1,bw-2*wall,len,3,tone(c,o.c==='K'?.05:-.12))}
+      for(let k=0;k<5;k++){plane(hh+k*.8,bz,by,lift);const i=1+k*(nw?1.9:1.7);
+        rr(-bw/2+wall+i+jig*k*.35,1+i*1.2,bw-2*wall-2*i,Math.max(2,len-i*2.4),6,tone(c,(o.c==='K'?.12:0)+k*.045))}
+      plane(hh+3,bz,by,lift);for(let k=0;k<16;k++){const u=(k*.618+.1)%1,v=(k*.381)%1;ctx.fillStyle=k%3?'#ffffff5a':'#00000024';ctx.fillRect(-bw/2+wall+4+u*(bw-2*wall-8),4+v*Math.max(0,len-9),1.1,1.1)}
+    }
+    ring(bh,rim);
+    if(gate<.95){for(let q=1.5;q<bh*(1-gate);q+=.55){plane(q,bz,by,lift);rr(-bw/2,-1.5,bw,2.6,1,lo)}plane(bh*(1-gate),bz,by,lift);rr(-bw/2,-1.5,bw,2.6,1,rim)}
+    else{plane(1.5,bz,by,lift);rr(-bw/2,-6,bw,6,1.5,hi)}
+  };
+  if(Math.cos(a)>=-.01){cab();bed()}else{bed();cab()}
+  base();
+  const num=point(0,19,bh+2,bz,by,lift),lip=point(0,-5,1,bz,by,lift);
+  if(o.n){const z=o.pop||0;text(o.n,num.x,num.y,(17+z*5)*Math.max(1,s*.92))}
+  return {num,lip,tail:point(0,-33,2),wheels:[-1,1].map(d=>point(d*wx,-22,0)),nose:point(0,34,4)};
+}
+// Клубы пыли: общий пул, старый клуб вытесняется.
+const puffs=[];
+function puff(x,y,vx,vy,r=5,life=520,c='#f3d9a4'){puffs.push({x,y,vx,vy,r,life,t:0,c});if(puffs.length>60)puffs.shift()}
+function drawPuffs(dt){for(let i=puffs.length;i--;){const p=puffs[i];p.t+=dt;const f=p.t/p.life;if(f>=1){puffs.splice(i,1);continue}
+  const e=1-(1-f)*(1-f);ctx.globalAlpha=.62*(1-f)*(1-f);oval(p.x+p.vx*e,p.y+p.vy*e,p.r*(.55+e),p.r*(.45+.8*e),p.c)}ctx.globalAlpha=1}
+let last=0;
+function run(draw){requestAnimationFrame(function loop(now){const dt=Math.min(40,now-(last||now));last=now;base();ctx.clearRect(0,0,W,H);draw(dt,now);requestAnimationFrame(loop)})}
+
+
+// ---- Слева как сейчас (открывается только борт), справа идея ----
+// Время рейса одинаковое в обеих половинах и близко к игре.
+const N=43,S=1.7,Y0=418,Y1=250,IN=560,WAIT=56,POUR=964,OUT=560,GAP=950,LOOP=IN+WAIT+POUR+OUT+GAP;
+const T0=IN+WAIT,T1=T0+POUR;
+const bump=spring(520,15),nod=spring(300,14);let t=0,thud=false;
+function zone(cx){const p=new Path2D();p.moveTo(cx-66,Y0+4);p.bezierCurveTo(cx-78,370,cx-58,330,cx-70,290);p.bezierCurveTo(cx-60,238,cx-20,262,cx+6,246);
+  p.bezierCurveTo(cx+40,236,cx+74,262,cx+66,306);p.bezierCurveTo(cx+58,350,cx+76,380,cx+66,Y0+4);p.closePath();return p}
+const zones=[zone(90),zone(270)];
+function half(i,dt){
+  const cx=90+180*i,idea=i===1,z=zones[i];
+  const f=clamp((t-T0-80)/(POUR-165)),fy=mix(Y0,Y1,f),left=Math.max(0,Math.ceil(N*(1-f)));
+  // песок в зоне
+  ctx.save();ctx.fillStyle='#bfe3ec';ctx.fill(z);ctx.clip(z);
+  if(f>0){ctx.beginPath();ctx.moveTo(cx-90,Y0+10);for(let x=-90;x<=90;x+=6)ctx.lineTo(cx+x,(f<1?fy:Y1-30)+3*Math.sin(x*.11)+2*Math.cos(x*.23));ctx.lineTo(cx+90,Y0+10);ctx.fillStyle=P.B;ctx.fill();
+    for(let k=0;k<150;k++){const x=cx-76+(k*61.8)%152,y=Y0-(k*37.3)%180;if(y>(f<1?fy+6:0)){ctx.fillStyle=k%2?'#ffffff40':'#0b4a6a30';ctx.fillRect(x,y,1.6,1.6)}}}
+  ctx.restore();
+  ctx.lineJoin='round';
+  if(left){ctx.lineWidth=5;ctx.strokeStyle='#1b3849';ctx.stroke(z);ctx.setLineDash([6,3]);ctx.lineWidth=3;ctx.strokeStyle=P.B;ctx.stroke(z);ctx.setLineDash([])}
+  if(left&&t<T0-150){rr(cx-15,326,30,22,9,'#102331');rr(cx-13,328,26,18,7,P.B);text(N,cx,337.5,16,'#000',0)}
+  // машина
+  const start=700,y0=Y0-35*S;let y;
+  if(t<IN){const u=t/IN;y=mix(start,y0,1-(1-u)*(1-u))}
+  else if(t<T1)y=mix(Y0,Y1,f)-35*S;
+  else{const u=clamp((t-T1-40)/OUT);y=mix(Y1-35*S,start+60,u*u)}
+  const gate=t<T0?smooth((t-T0+48)/48):smooth((T1+60-t)/60);
+  // Подъём начинается на торможении, опускание на отъезде: рейс не длиннее.
+  const lift=idea?1.05*smooth((t-T0+190)/380)*(1-Math.pow(clamp((t-T1+110)/250),2.2)):0;
+  if(idea){if(t>T1+140&&!thud){thud=true;bump.v=95;nod.v=1.8;
+      for(const d of [-1,1])for(let k=0;k<3;k++)puff(cx+d*24,y+40-k*30,d*(16+5*k),3,7,560,'#d8b27c')}
+    if(t<T1)thud=false;
+    bump.to=1.7*(1-f);bump.step(dt);nod.step(dt)}
+  const load=1-f;
+  const r=truck({x:cx,y,s:S,c:'B',look:'now',load,lift,gate,n:left||'',lamp:t<T0,sq:idea?bump.x:0,pitch:idea?nod.x*.3:0});
+  // струя
+  if(t>T0&&t<T1){for(let k=0;k<120;k++){const g=((t-T0)/110+k*.618034)%1,life=t-T0-g*110;if(life<20||life>POUR-60)continue;
+      const w=Math.sin(k*34)*17,tx=cx+w*1.25,ty=fy+2+Math.cos(k*7)*3;
+      oval(mix(r.lip.x+w,tx,g),mix(r.lip.y,ty,g*g)-(1-g)*g*6,1.7,1.7,k%6?P.B:'#fff9dc')}
+    for(let k=0;k<7;k++){const g=(t/380+k*.618)%1;ctx.globalAlpha=.3*(1-g);oval(cx+Math.sin(k*13)*30*g,fy-6*g,4+7*g,3+4*g,k%2?'#fff9dc':P.B)}ctx.globalAlpha=1}
+}
+run(dt=>{t=(t+dt)%LOOP;
+  rr(0,0,W,H,0,'#f0cb89');rr(8,44,344,384,12,'#b97436');rr(10,45,340,380,11,'#fff1c3');rr(14,49,332,372,9,'#e9f4f2');
+  rr(14,49,332,120,[9,9,0,0],'#d2eaf0');oval(300,96,26,26,'#ffd98a');oval(80,120,44,12,'#fbfbf4');oval(108,112,26,12,'#fbfbf4');
+  rr(0,436,W,92,0,'#46596a');rr(0,436,W,5,0,'#f9eac9');rr(0,524,W,4,0,'#f5f3d6');for(let i=0;i<W;i+=40)rr(i+6,480,22,4,2,'#ffe48e');
+  half(0,dt);half(1,dt);drawPuffs(dt);
+  rr(179,44,2,H-44,0,'#17445a55');rr(0,0,W,38,0,'#17445a');text('сейчас',90,20,17,'#fffbee',0);text('идея: кузов поднимается',270,20,13,'#ffe77a',0);
+});
+
+</script>
+</html>

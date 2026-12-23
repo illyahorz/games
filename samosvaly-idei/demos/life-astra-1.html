@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Блик на шарфе</title>
+<style>body{margin:0;background:#214861;display:grid;place-items:center;min-height:100svh}canvas{width:360px;max-width:100%;display:block}</style>
+<canvas width="720" height="720" aria-label="Блик на шарфе"></canvas>
+<script>
+const c=document.querySelector('canvas').getContext('2d'), tau=2*Math.PI;
+c.scale(2,2);
+const B='#36b7dc',K='#142c40',W='#fff9dc',Y='#ffbd23',R='#e43c2b',O='#f57a21';
+function oval(x,y,w,h,color){
+ c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,0,0,tau);c.fill()
+}
+function box(x,y,w,h,r,color){
+ c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()
+}
+function shape(d,color){c.fillStyle=color;c.fill(new Path2D(d))}
+function star(x,y,r){
+ c.save();c.translate(x,y);c.scale(r,r);
+ shape('M0 -1 Q.06 -.06 .78 0 Q.06 .06 0 1 Q-.06 .06 -.78 0 Q-.06 -.06 0 -1','white');c.restore()
+}
+const scarf=new Path2D('M80 181 Q170 225 269 181 Q285 193 265 212 Q182 255 84 213 Q66 195 80 181Z');
+const clamp=x=>Math.min(1,Math.max(0,x));
+const grain=document.createElement('canvas');grain.width=grain.height=144;
+const g=grain.getContext('2d');
+for(let i=0;i<2200;i++){
+ g.fillStyle=i%2?'#fff9dc26':'#142c4014';g.fillRect(Math.random()*144,Math.random()*144,1+Math.random()*2,2)
+}
+const sand=c.createPattern(grain,'repeat');
+function truck(f){
+ oval(0,5,28,39,'#142c4033');
+ for(const x of [-26,17])for(const y of [-29,12])box(x,y,9,20,3,K);
+ box(-22,-33,44,68,7,K);box(-20,-31,40,64,6,Y);
+ box(-19,7,38,19,5,W);box(-17,9,34,12,4,'#214861');
+ box(-14,10,28,3,1,B);
+ for(const x of [-16,9])box(x,27,7,4,2,W);
+ box(-23,-36,46,43,4,O);box(-23,-38,46,42,4,Y);
+ box(-19,-34,38,34,3,K);
+ if(f<1){box(-17,-32+30*f,34,30*(1-f),2,R);box(-17,-32+30*f,34,30*(1-f),2,sand)}
+}
+const start=performance.now();
+function draw(now){
+ const t=(now-start)%4000, f=clamp((t-480)/1160), age=t-1640;
+ box(0,0,360,360,0,'#f0cb89');box(5,5,350,350,19,'#b97436');box(5,2,350,350,19,'#fff1c3');
+ c.save();box(10,7,340,340,14,B);c.clip();
+ oval(290,57,39,39,Y);
+ for(const [x,y,r] of [[20,69,21],[48,62,29],[75,73,17],[315,120,17],[342,115,22]])oval(x,y,r,r,W);
+ shape('M0 243 Q64 206 166 242 T360 215 V360 H0Z',W);
+ shape('M0 298 Q100 259 207 294 T360 267 V360 H0Z','#f4faff');
+ oval(174,298,118,17,'#36b7dc40');
+ c.save();c.translate(280,157);c.rotate(.6);oval(0,0,23,67,K);c.restore();
+ oval(174,213,104,94,K);oval(174,232,81,70,W);
+ oval(174,135,104,103,K);
+ for(const x of [134,214])oval(x,138,54,63,W);
+ oval(174,161,81,45,W);
+ for(const x of [121,224]){
+  c.save();c.translate(x,130);
+  oval(0,0,13,18,K);oval(-4,-7,4,5,'white');oval(4,5,2,2,B);c.restore()
+ }
+ shape('M146 157 Q174 130 202 157 Q175 204 146 157',Y);
+ shape('M155 160 Q174 154 193 160 Q174 184 155 160',R);
+ for(const x of [120,228])oval(x,293,36,14,O);
+ shape('M111 218 Q108 248 85 262 L117 278 Q141 249 141 218Z',R);
+ c.fillStyle=R;c.fill(scarf);
+ if(f<1){
+  c.save();c.clip(scarf);box(65,175,220,60*(1-f),0,'#fff9e77a');c.restore();
+  c.strokeStyle=R;c.lineWidth=2;c.setLineDash([6,5]);c.stroke(scarf);c.setLineDash([])
+ }
+ box(0,0,360,360,0,sand);
+ if(age>=0&&age<420){
+  const u=age/420,x=55+240*u;
+  c.save();c.clip(scarf);
+  const light=c.createLinearGradient(x-32,205,x+32,227);
+  light.addColorStop(0,'#fff9dc00');light.addColorStop(.5,'#fff9dc80');light.addColorStop(1,'#fff9dc00');
+  box(60,175,230,65,0,light);c.restore();
+  star(x,218-.0027*(x-174)**2,12*Math.sin(Math.PI*u))
+ }
+ if(f<1){
+  const n=Math.ceil(12*(1-f)),w=n>9?28:20;
+  box(147-w/2,204,w,20,9,K);box(148.25-w/2,205.25,w-2.5,17.5,8,'white');
+  box(149.5-w/2,206.5,w-5,15,7,R);
+  c.fillStyle='black';c.textAlign='center';c.font='bold 16px sans-serif';c.fillText(n,147,220)
+ }
+ c.save();c.translate(219,260+Math.max(0,age)*.24);
+ truck(f);c.restore();
+ if(f>0&&f<1)for(let i=0;i<34;i++){
+  const u=(t/280+i/34)%1;
+  oval(219+Math.sin(i*51)*(3+9*u),231-(2+46*f)*u,2,2,i%5?R:O)
+ }
+ c.restore();
+ if(t>3680||t<160)box(0,0,360,360,0,'rgba(33,72,97,'+(t>3680?(t-3680)/320:1-t/160)+')');
+ requestAnimationFrame(draw)
+}
+requestAnimationFrame(draw)
+</script></html>

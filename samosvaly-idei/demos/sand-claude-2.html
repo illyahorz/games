@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Рельеф и зернистый стык</title>
+<style>body{margin:0;background:#214861;display:grid;justify-items:center;font:700 14px/1.35 "Arial Rounded MT Bold",Arial,sans-serif;color:#fffbee}
+canvas{display:block;width:360px}p{width:336px;margin:8px 0}#m{height:226px}</style>
+<p>Рельеф и зернистый стык: шторка сравнивает «стало» и «сейчас»</p><canvas id="c"></canvas><canvas id="m"></canvas>
+<script>
+{
+'use strict';
+// Палитра «Самосвалы на поле», уровень 1. Масштаб сцены ×2,2 к телефону шириной 360.
+const P={B:'#36b7dc',K:'#142c40',W:'#fff9dc',Y:'#ffbd23',R:'#e43c2b',O:'#f57a21'},Z=2.2;
+const W=360,D=2,cv=document.querySelector('#c'),mv=document.querySelector('#m');
+const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t)),smooth=t=>t*t*(3-2*t),mix=(a,b,t)=>a+(b-a)*t;
+let seed=7;function rnd(){let n=seed+=0x6D2B79F5;n=Math.imul(n^n>>>15,n|1);n^=n+Math.imul(n^n>>>7,n|61);return((n^n>>>14)>>>0)/4294967296}
+const rgb=c=>c.slice(1).match(/../g).map(v=>parseInt(v,16));
+const shade=(c,k)=>'rgb('+rgb(c).map(v=>Math.round(k<0?v*(1+k):v+(255-v)*k))+')';
+const pale=c=>'rgb('+rgb(c).map(v=>Math.round(v*.52+[255,249,231][0]*.48))+')';
+function size(c,w,h){c.width=w*D;c.height=h*D;c.style.height=h+'px';const p=c.getContext('2d');p.scale(D,D);return p}
+function sand(pen,c,rough=0){
+  const t=document.createElement('canvas');t.width=t.height=256;
+  const p=t.getContext('2d'),im=p.createImageData(256,256),b=rgb(c),dark=b[0]+b[1]+b[2]<250;
+  for(let y=0;y<256;y+=2)for(let x=0;x<256;x+=2){
+    let v=(rnd()-.5)*(24+rough*34);const s=rnd();
+    if(s<.03)v+=dark?50:26;else if(s<.03+rough*.09)v-=dark?-34:42;
+    for(let k=0;k<4;k++){const i=((y+(k>>1))*256+x+(k&1))*4;for(let j=0;j<3;j++)im.data[i+j]=b[j]+v;im.data[i+3]=255}
+  }
+  p.putImageData(im,0,0);const q=pen.createPattern(t,'repeat');q.setTransform(new DOMMatrix().scale(.5));return q;
+}
+function blob(pts){ // сглаженный замкнутый контур
+  const p=new Path2D(),n=pts.length,m=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  p.moveTo(...m(pts[n-1],pts[0]));for(let i=0;i<n;i++)p.quadraticCurveTo(...pts[i],...m(pts[i],pts[(i+1)%n]));p.closePath();return p;
+}
+function box(p,x,y,w,h,r,c){p.beginPath();p.roundRect(x,y,w,h,r);p.fillStyle=c;p.fill()}
+function word(p,t,x,y,s,c,o,oc){p.font='900 '+s+'px "Arial Rounded MT Bold",Arial,sans-serif';p.textAlign='center';p.textBaseline='middle';p.lineJoin='round';
+  if(o){p.lineWidth=o;p.strokeStyle=oc;p.strokeText(t,x,y)}p.fillStyle=c;p.fillText(t,x,y)}
+function chip(p,n,x,y,c){box(p,x-29,y-22,58,44,20,'#102331');box(p,x-26,y-19,52,38,17,'#fff');box(p,x-23.5,y-16.5,47,33,15,P[c]);word(p,n,x,y+1,30,c==='K'?'#fff':'#000')}
+// Машина сверху, кабина смотрит вверх, задний борт внизу на y+68.
+function truck(p,x,y,c,left,num,gate,tex){
+  p.save();p.translate(x,y);
+  box(p,-37,-66,74,140,14,'#102c3d55');
+  for(const s of[-1,1])for(const v of[-44,14,40])box(p,s*31-6,v,12,23,4,'#142b3b');
+  box(p,-31,-20,62,86,6,'#456075');box(p,-33,-22,66,88,6,shade(P[c],-.14));box(p,-27,-16,54,80,3,'#33495a');
+  if(left>0){p.save();p.beginPath();p.rect(-27,-16,54,80);p.clip(); // песок сползает к заднему борту
+    const top=mix(58,-14,Math.pow(left,.6));
+    p.beginPath();p.moveTo(-27,66);p.lineTo(-27,top+9);p.quadraticCurveTo(0,top-11,27,top+9);p.lineTo(27,66);p.closePath();
+    p.fillStyle=tex;p.fill();p.strokeStyle='#ffffff55';p.lineWidth=3;p.stroke();p.restore()}
+  if(gate<.5)box(p,-33,60,66,7,2,shade(P[c],.18));else box(p,-31,66,62,5,2,shade(P[c],.3));
+  box(p,-32,-68,64,44,11,'#d0e2e4');box(p,-26,-58,52,17,6,'#124864');box(p,-24,-57,48,4,2,'#97edfa');box(p,-27,-40,54,14,5,'#f4fbf8');
+  for(const s of[-1,1])box(p,s*23-6,-69,12,5,2,'#ffb41d');
+  if(num>0)word(p,num,0,22,32,'#fff',8,'#102737');
+  p.restore();
+}
+// 2. Рельеф считается один раз при загрузке уровня, в каждом кадре рисуется готовая картинка.
+const H=400,MINI=226,ctx=size(cv,W,H),mini=size(mv,W,MINI),PW=W*D,PH=H*D,S=PW*PH;
+const beak=blob([[128,214],[150,190],[196,184],[240,192],[262,212],[236,238],[196,250],[152,240]]);
+const parts=[['K',blob([[30,330],[24,200],[60,90],[150,36],[250,40],[320,100],[344,210],[330,340],[180,420]])],
+ ['W',blob([[70,300],[62,200],[92,126],[150,112],[186,146],[226,112],[286,130],[310,210],[300,310],[180,350]])],
+ ['K',blob([[96,186],[104,160],[128,154],[144,172],[132,196],[108,202]])],['K',blob([[242,166],[262,150],[286,162],[288,186],[264,198],[246,188]])],
+ ['R',blob([[34,296],[90,300],[170,318],[260,302],[338,290],[344,332],[270,352],[170,366],[90,350],[36,338]])],
+ ['Y',blob([[296,-10],[380,-10],[380,70],[340,82],[304,50]])],['W',blob([[-20,40],[30,22],[82,34],[96,56],[40,70],[-20,72]])]];
+const keys=['B','K','W','R','Y'],id=new Uint8Array(S);
+for(const [c,p] of parts){const t=document.createElement('canvas');t.width=PW;t.height=PH;const q=t.getContext('2d');q.scale(D,D);q.fill(p);
+  const a=q.getImageData(0,0,PW,PH).data,k=keys.indexOf(c);for(let i=0;i<S;i++)if(a[i*4+3]>127)id[i]=k}
+const wave=(x,y)=>Math.sin(x*.11+Math.sin(y*.07)*2)+Math.sin(y*.13+Math.sin(x*.05)*2.4)+.6*Math.sin((x+y)*.31);
+function layer(next){
+  const t=document.createElement('canvas');t.width=PW;t.height=PH;const q=t.getContext('2d'),im=q.createImageData(PW,PH);
+  const own=new Uint8Array(S),d=new Float32Array(S).fill(1e3);
+  // Край плывёт на 1–2 точки и рассыпается на отдельные крупинки
+  for(let y=0;y<PH;y+=2)for(let x=0;x<PW;x+=2){let sx=x,sy=y;
+    if(next){sx+=1.5*wave(x,y)+(rnd()-.5)*5.5;sy+=1.5*wave(y+90,x)+(rnd()-.5)*5.5}
+    const k=id[clamp(Math.round(sy),0,PH-1)*PW+clamp(Math.round(sx),0,PW-1)];
+    for(let j=0;j<4;j++)own[(y+(j>>1))*PW+x+(j&1)]=k}
+  if(next){ // расстояние до стыка: два прохода по картинке
+    for(let y=1;y<PH-1;y++)for(let x=1;x<PW-1;x++){const i=y*PW+x;if(id[i]!==id[i+1]||id[i]!==id[i+PW])d[i]=0}
+    for(let i=PW+1;i<S;i++)d[i]=Math.min(d[i],d[i-1]+1,d[i-PW]+1,d[i-PW-1]+1.41);
+    for(let i=S-PW-2;i>=0;i--)d[i]=Math.min(d[i],d[i+1]+1,d[i+PW]+1,d[i+PW+1]+1.41);
+  }
+  const hgt=i=>9*(1-Math.exp(-d[i]/13));
+  for(let y=0;y<PH;y+=2)for(let x=0;x<PW;x+=2){
+    const i=y*PW+x,c=rgb(P[keys[own[i]]]),dark=own[i]===1;let v=(rnd()-.5)*(dark?17:24)+(rnd()<.02?25:0),m=1;
+    if(next&&x>2&&y>2&&x<PW-4&&y<PH-4){
+      const gx=hgt(i+2)-hgt(i-2),gy=hgt(i+2*PW)-hgt(i-2*PW);
+      v+=(gx*.55+gy)*(dark?13:10)+3.5*Math.sin(y*.16+Math.sin(x*.035)*2.2+x*.03); // свет сверху слева и рябь
+      m=1-.26*Math.exp(-d[i]*d[i]/22);
+    }
+    for(let j=0;j<4;j++){const o=((y+(j>>1))*PW+x+(j&1))*4;for(let e=0;e<3;e++)im.data[o+e]=(c[e]+v)*m;im.data[o+3]=255}
+  }
+  q.putImageData(im,0,0);q.scale(D,D);
+  // Незакрытое место
+  q.fillStyle='#ffdf96';q.fill(beak);
+  if(next){q.save();q.clip(beak);q.shadowColor='#3a2110cc';q.shadowBlur=22;q.shadowOffsetX=6;q.shadowOffsetY=12;
+      const o=new Path2D();o.rect(-60,-60,W+120,H+120);o.addPath(beak);q.fillStyle='#000';q.fill(o,'evenodd');q.restore();
+    q.lineWidth=2;q.strokeStyle='#1b3849aa';q.stroke(beak);q.save();q.clip(beak);q.setLineDash([12,8]);q.lineWidth=7;q.strokeStyle=P.Y;q.stroke(beak);q.restore();
+    for(let k=0;k<420;k++){const x=120+rnd()*150,y=176+rnd()*80;if(!q.isPointInPath(beak,x*D,y*D)&&q.isPointInStroke(beak,x*D,y*D)){q.fillStyle=rnd()<.5?P.W:'#e9dfb8';q.fillRect(x,y,2,2)}}
+  }else{q.lineWidth=9;q.strokeStyle='#1b3849';q.stroke(beak);q.setLineDash([13,7]);q.lineWidth=6.6;q.strokeStyle=P.Y;q.stroke(beak);q.setLineDash([])}
+  chip(q,26,196,217,'Y');
+  return t;
+}
+const old=layer(false),neu=layer(true);
+function draw(ms){
+  const t=ms%6400,x=W*(t<1000?.04:t<2700?mix(.04,.96,smooth((t-1000)/1700)):t<4200?.96:t<5900?mix(.96,.04,smooth((t-4200)/1700)):.04);
+  ctx.drawImage(old,0,0,W,H);ctx.save();ctx.beginPath();ctx.rect(0,0,x,H);ctx.clip();ctx.drawImage(neu,0,0,W,H);ctx.restore();
+  box(ctx,x-2,0,4,H,2,'#fffbee');box(ctx,x-11,H/2+66,22,34,9,'#fffbee');
+  ctx.save();ctx.beginPath();ctx.rect(0,0,x,H);ctx.clip();box(ctx,8,H-34,76,26,9,'#102331');word(ctx,'стало',46,H-20,15,'#fff');ctx.restore();
+  ctx.save();ctx.beginPath();ctx.rect(x,0,W,H);ctx.clip();box(ctx,W-90,H-34,82,26,9,'#102331');word(ctx,'сейчас',W-49,H-20,15,'#fff');ctx.restore();
+}
+mini.imageSmoothingQuality='high';mini.fillStyle='#fffbee';mini.font='700 14px Arial';mini.textAlign='center';
+[[neu,'стало',10],[old,'сейчас',186]].forEach(([c,s,x])=>{mini.drawImage(c,x,30,W/Z,H/Z);mini.fillText(s+' · 360',x+82,20)});
+if(location.hash)draw(+location.hash.slice(1));else{const go=t=>{draw(t);requestAnimationFrame(go)};requestAnimationFrame(go)}
+}
+</script>
+</html>

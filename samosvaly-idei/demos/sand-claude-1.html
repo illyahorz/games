@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Живая кучка</title>
+<style>body{margin:0;background:#214861;display:grid;justify-items:center;font:700 14px/1.35 "Arial Rounded MT Bold",Arial,sans-serif;color:#fffbee}
+canvas{display:block;width:360px}p{width:336px;margin:8px 0}#m{height:236px}</style>
+<p>Живая кучка: крупинки падают, катятся по склону и сами заполняют зону</p><canvas id="c"></canvas><canvas id="m"></canvas>
+<script>
+{
+'use strict';
+// Палитра «Самосвалы на поле», уровень 1. Масштаб сцены ×2,2 к телефону шириной 360.
+const P={B:'#36b7dc',K:'#142c40',W:'#fff9dc',Y:'#ffbd23',R:'#e43c2b',O:'#f57a21'},Z=2.2;
+const W=360,D=2,cv=document.querySelector('#c'),mv=document.querySelector('#m');
+const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t)),smooth=t=>t*t*(3-2*t),mix=(a,b,t)=>a+(b-a)*t;
+let seed=7;function rnd(){let n=seed+=0x6D2B79F5;n=Math.imul(n^n>>>15,n|1);n^=n+Math.imul(n^n>>>7,n|61);return((n^n>>>14)>>>0)/4294967296}
+const rgb=c=>c.slice(1).match(/../g).map(v=>parseInt(v,16));
+const shade=(c,k)=>'rgb('+rgb(c).map(v=>Math.round(k<0?v*(1+k):v+(255-v)*k))+')';
+const pale=c=>'rgb('+rgb(c).map(v=>Math.round(v*.52+[255,249,231][0]*.48))+')';
+function size(c,w,h){c.width=w*D;c.height=h*D;c.style.height=h+'px';const p=c.getContext('2d');p.scale(D,D);return p}
+function sand(pen,c,rough=0){
+  const t=document.createElement('canvas');t.width=t.height=256;
+  const p=t.getContext('2d'),im=p.createImageData(256,256),b=rgb(c),dark=b[0]+b[1]+b[2]<250;
+  for(let y=0;y<256;y+=2)for(let x=0;x<256;x+=2){
+    let v=(rnd()-.5)*(24+rough*34);const s=rnd();
+    if(s<.03)v+=dark?50:26;else if(s<.03+rough*.09)v-=dark?-34:42;
+    for(let k=0;k<4;k++){const i=((y+(k>>1))*256+x+(k&1))*4;for(let j=0;j<3;j++)im.data[i+j]=b[j]+v;im.data[i+3]=255}
+  }
+  p.putImageData(im,0,0);const q=pen.createPattern(t,'repeat');q.setTransform(new DOMMatrix().scale(.5));return q;
+}
+function blob(pts){ // сглаженный замкнутый контур
+  const p=new Path2D(),n=pts.length,m=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  p.moveTo(...m(pts[n-1],pts[0]));for(let i=0;i<n;i++)p.quadraticCurveTo(...pts[i],...m(pts[i],pts[(i+1)%n]));p.closePath();return p;
+}
+function box(p,x,y,w,h,r,c){p.beginPath();p.roundRect(x,y,w,h,r);p.fillStyle=c;p.fill()}
+function word(p,t,x,y,s,c,o,oc){p.font='900 '+s+'px "Arial Rounded MT Bold",Arial,sans-serif';p.textAlign='center';p.textBaseline='middle';p.lineJoin='round';
+  if(o){p.lineWidth=o;p.strokeStyle=oc;p.strokeText(t,x,y)}p.fillStyle=c;p.fillText(t,x,y)}
+function chip(p,n,x,y,c){box(p,x-29,y-22,58,44,20,'#102331');box(p,x-26,y-19,52,38,17,'#fff');box(p,x-23.5,y-16.5,47,33,15,P[c]);word(p,n,x,y+1,30,c==='K'?'#fff':'#000')}
+// Машина сверху, кабина смотрит вверх, задний борт внизу на y+68.
+function truck(p,x,y,c,left,num,gate,tex){
+  p.save();p.translate(x,y);
+  box(p,-37,-66,74,140,14,'#102c3d55');
+  for(const s of[-1,1])for(const v of[-44,14,40])box(p,s*31-6,v,12,23,4,'#142b3b');
+  box(p,-31,-20,62,86,6,'#456075');box(p,-33,-22,66,88,6,shade(P[c],-.14));box(p,-27,-16,54,80,3,'#33495a');
+  if(left>0){p.save();p.beginPath();p.rect(-27,-16,54,80);p.clip(); // песок сползает к заднему борту
+    const top=mix(58,-14,Math.pow(left,.6));
+    p.beginPath();p.moveTo(-27,66);p.lineTo(-27,top+9);p.quadraticCurveTo(0,top-11,27,top+9);p.lineTo(27,66);p.closePath();
+    p.fillStyle=tex;p.fill();p.strokeStyle='#ffffff55';p.lineWidth=3;p.stroke();p.restore()}
+  if(gate<.5)box(p,-33,60,66,7,2,shade(P[c],.18));else box(p,-31,66,62,5,2,shade(P[c],.3));
+  box(p,-32,-68,64,44,11,'#d0e2e4');box(p,-26,-58,52,17,6,'#124864');box(p,-24,-57,48,4,2,'#97edfa');box(p,-27,-40,54,14,5,'#f4fbf8');
+  for(const s of[-1,1])box(p,s*23-6,-69,12,5,2,'#ffb41d');
+  if(num>0)word(p,num,0,22,32,'#fff',8,'#102737');
+  p.restore();
+}
+const MINI=236;
+const H=500,FT=6,FB=440,TX=226;
+const ctx=size(cv,W,H),mini=size(mv,W,MINI);
+const outline=[[36,404],[28,356],[50,318],[104,308],[150,330],[196,316],[238,292],[296,286],[334,318],[322,366],[338,412],[300,436],[180,438],[70,436]];
+const zone=blob(outline),tex={},rough={};
+for(const c in P){tex[c]=sand(ctx,P[c]);rough[c]=sand(ctx,P[c],1)}
+// Столбики зоны шириной 2 пкс: сколько в каждом места и где дно.
+const N=W/2,floor=new Float32Array(N),cap=new Float32Array(N),rows=[];
+{const t=document.createElement('canvas');t.width=W;t.height=H;const p=t.getContext('2d');p.fill(zone);
+ const a=p.getImageData(0,0,W,H).data;
+ for(let i=0;i<N;i++){let lo=0;for(let y=0;y<H;y++)if(a[(y*W+i*2+1)*4+3]>127){cap[i]++;lo=y+1}floor[i]=lo;}
+ for(let y=H-1;y>=0;y--){let k=0;for(let i=0;i<N;i++)if(cap[i]&&y<floor[i]&&y>=floor[i]-cap[i])k++;rows[y]=k}}
+const ZT=rows.findIndex(k=>k>0),CAP=cap.reduce((a,b)=>a+b);
+function flat(v){for(let y=H-1;y>0;y--){if(v<rows[y])return y+1-v/rows[y];v-=rows[y]}return ZT} // ватерлиния игры
+const cloud=blob([[-20,120],[10,80],[70,84],[120,104],[176,112],[170,140],[60,146],[-20,150]]);
+const foot=blob([[70,270],[100,246],[180,244],[240,250],[262,272],[210,292],[140,300],[90,292]]);
+function back(c){
+  box(ctx,0,0,W,H,0,'#f0cb89');box(ctx,0,FT,W,FB-FT,10,pale(P.B));
+  ctx.fillStyle='#f9f6ea';ctx.fill(cloud);ctx.fillStyle=pale(P.K);ctx.fill(foot);
+  ctx.strokeStyle='#193c517d';ctx.lineWidth=2;ctx.stroke(cloud);ctx.stroke(foot);
+  ctx.save();ctx.beginPath();ctx.moveTo(0,300);ctx.bezierCurveTo(60,270,120,322,190,296);ctx.bezierCurveTo(240,270,300,262,W,268);ctx.lineTo(W,FB);ctx.lineTo(0,FB);ctx.closePath();
+  ctx.fillStyle=c==='W'?tex.B:tex.W;ctx.fill();ctx.stroke();ctx.restore();
+  ctx.fillStyle=c==='W'?'#fffdf3':pale(P[c]);ctx.fill(zone);
+  ctx.save();ctx.clip(zone);ctx.strokeStyle='#472e2055';ctx.lineWidth=9;ctx.translate(0,3);ctx.stroke(zone);ctx.restore();
+}
+function road(){
+  box(ctx,0,FB,W,H-FB,0,'#3d4f5b');for(let i=0;i<6;i++)box(ctx,i*70,FB,68,7,0,i%2?'#f9eac9':'#e79054');
+}
+function dashes(c,a){
+  if(a<=0)return;ctx.save();ctx.globalAlpha=a;ctx.lineWidth=6;ctx.strokeStyle=c==='K'?'#fff6d8':'#1b3849';ctx.stroke(zone);
+  ctx.setLineDash([12,7]);ctx.lineWidth=4;ctx.strokeStyle=P[c];ctx.stroke(zone);ctx.restore();
+}
+function small(t){
+  mini.fillStyle='#214861';mini.fillRect(0,0,W,MINI);
+  mini.save();mini.beginPath();mini.roundRect(186,4,W/Z,H/Z,8);mini.clip();mini.drawImage(cv,186,4,W/Z,H/Z);mini.restore();
+  mini.fillStyle='#fffbee';mini.font='700 14px Arial';mini.textAlign='left';t.forEach((s,i)=>mini.fillText(s,14,30+i*20));
+}
+
+// 1. Каждая крупинка несёт долю объёма рейса: летит, падает, катится по склону, ложится в столбик.
+const GR=760,vol=CAP/GR,POUR=1040,GAP=36; // 1040 мс — столько же, сколько в игре сыплется место 47
+const f=new Float32Array(N);let grains,sent,landed,T,turn=0,col,level;
+const top=i=>floor[i]-f[i];
+function reset(){f.fill(0);grains=[];sent=landed=0;T=0;col='BYK'[turn++%3];level=FB-4}
+function lay(i){ // ложится в ближайший столбик, где есть место
+  for(let d=0;d<N;d++)for(const k of[i-d,i+d])if(k>=0&&k<N&&cap[k]-f[k]>.01){const q=Math.min(vol,cap[k]-f[k]);f[k]+=q;return q}
+  return 0;
+}
+function relax(rep,n){ // осыпание: круче угла откоса песок не стоит
+  for(let k=0;k<n;k++)for(let j=1;j<N;j++){
+    const i=k%2?j:N-j;let a=i-1,b=i;if(!cap[a]||!cap[b])continue;
+    if(top(a)>top(b))[a,b]=[b,a];
+    const over=top(b)-top(a)-rep*2;if(over<=0||f[a]<=0||f[b]>=cap[b])continue;
+    const q=Math.min(over*.25,f[a],cap[b]-f[b]);f[a]-=q;f[b]+=q;
+  }
+}
+const IN=900,OUT=IN+120+POUR;
+function step(){
+  T+=1000/60;const t=(T-IN-120)/POUR;
+  const v=clamp(t);level=flat(CAP*v);
+  const ty=pose();
+  const want=t<0?0:Math.min(GR,Math.floor(GR*(v+.018*Math.sin(v*38)*(1-v))));
+  while(sent<want){sent++;const s=rnd()-.5;
+    grains.push({x:TX+s*46,y:ty+68+rnd()*8,vx:s*46+(rnd()-.5)*30,vy:70+rnd()*90,s:rnd()<.12?3.2:2.2,k:Math.floor(rnd()*4),life:.05+rnd()*.42,roll:0,bounce:rnd()<.3})}
+  const dt=1/60;
+  for(const g of grains){
+    let i=clamp(Math.floor(g.x/2),1,N-2);
+    if(!g.roll){g.vy+=1100*dt;g.x+=g.vx*dt;g.y+=g.vy*dt;i=clamp(Math.floor(g.x/2),1,N-2);
+      if(cap[i]&&g.y>=top(i)&&g.vy>0){
+        if(g.bounce){g.bounce=false;g.vy=-90-rnd()*90;g.vx+=(rnd()-.5)*150;g.y=top(i)-1}
+        else g.roll=1}
+      if(g.y>FB)g.roll=1;
+    }else{
+      const l=cap[i-1]?top(i-1):-1e3,r=cap[i+1]?top(i+1):-1e3,s=clamp((r-l)*.4,-1,1)||Math.sign(g.vx);
+      g.vx=mix(g.vx,s*330,.25);g.x+=g.vx*dt;g.life-=dt;g.y=top(clamp(Math.floor(g.x/2),1,N-2))-1;
+      if(g.life<0||!cap[clamp(Math.floor(g.x/2),1,N-2)]){lay(i);landed++;g.dead=true}
+    }
+  }
+  grains=grains.filter(g=>!g.dead);
+  const rest=clamp((T-OUT)/520);relax(mix(.4,.02,rest),110);
+  if(rest>.3){const u=clamp((rest-.3)/.7);for(let i=0;i<N;i++)f[i]=mix(f[i],cap[i],u===1?1:u*.16)}
+  if(rest===1)grains=[];
+  if(T>OUT+1700)reset();
+}
+function pose(){
+  const y0=FB-4-GAP-68,run=smooth(clamp(T/IN));
+  if(T<IN+120)return mix(H+80,y0,run);
+  const y=level-GAP-68;return T<OUT+60?y:mix(y,H+90,smooth(clamp((T-OUT-60)/900)));
+}
+function draw(){
+  back(col);
+  ctx.save();ctx.clip(zone);ctx.beginPath();
+  const y=i=>(top(i-1)+2*top(i)+top(i+1))/4-(cap[i]-f[i]<.5?3:0);let a=0;while(!cap[a])a++;let b=N-1;while(!cap[b])b--;
+  ctx.moveTo(0,H);ctx.lineTo(0,top(a));for(let i=a+1;i<b;i++)ctx.lineTo(i*2+1,y(i));ctx.lineTo(W,top(b));ctx.lineTo(W,H);ctx.closePath();
+  ctx.fillStyle=tex[col];if(landed)ctx.fill();
+  const live=1-clamp((T-OUT-150)/350);
+  if(landed&&live){ctx.globalAlpha=live;ctx.lineWidth=10;ctx.strokeStyle='#33200f26';ctx.stroke();ctx.lineWidth=4;ctx.strokeStyle=shade(P[col],col==='K'?.38:.5);ctx.stroke()}
+  ctx.restore();
+  dashes(col,1-clamp((T-OUT-250)/250));
+  const tone=[P[col],P[col],shade(P[col],.4),shade(P[col],-.25)];
+  const ty=pose();
+  if(grains.length&&T<OUT+60){ctx.fillStyle='#38200f30';ctx.beginPath();ctx.ellipse(TX,top(TX>>1)+3,30,7,0,0,7);ctx.fill()}
+  for(let k=0;k<4;k++){ctx.fillStyle=tone[k];for(const g of grains)if(g.k===k)ctx.fillRect(g.x-g.s/2,g.y-g.s/2,g.s,g.s)}
+  road();
+  const n=Math.ceil(47*(1-sent/GR));
+  truck(ctx,TX,ty,col,1-sent/GR,n,T>IN+60&&T<OUT+60?1:0,tex[col]);
+  if(n)chip(ctx,n,96,372,col);
+  small(['Справа тот же','песок в размере','телефона 360.','','Время засыпки','как в игре.']);
+}
+reset();let last=0,acc=0;
+function frame(t){acc=Math.min(60,acc+t-(last||t));last=t;while(acc>=16.6){step();acc-=1000/60}draw();requestAnimationFrame(frame)}
+if(location.hash){T=0;const w=+location.hash.slice(1);for(let k=0;k<w*.06;k++)step();draw()}else requestAnimationFrame(frame);
+}
+</script>
+</html>

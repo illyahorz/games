@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Волна усадки</title>
+<style>body{margin:0;background:#214861;display:grid;justify-items:center;font:700 14px/1.35 "Arial Rounded MT Bold",Arial,sans-serif;color:#fffbee}
+canvas{display:block;width:360px}p{width:336px;margin:8px 0}#m{height:236px}</style>
+<p>Волна усадки: последняя крупинка закрывает зону</p><canvas id="c"></canvas><canvas id="m"></canvas>
+<script>
+{
+'use strict';
+// Палитра «Самосвалы на поле», уровень 1. Масштаб сцены ×2,2 к телефону шириной 360.
+const P={B:'#36b7dc',K:'#142c40',W:'#fff9dc',Y:'#ffbd23',R:'#e43c2b',O:'#f57a21'},Z=2.2;
+const W=360,D=2,cv=document.querySelector('#c'),mv=document.querySelector('#m');
+const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t)),smooth=t=>t*t*(3-2*t),mix=(a,b,t)=>a+(b-a)*t;
+let seed=7;function rnd(){let n=seed+=0x6D2B79F5;n=Math.imul(n^n>>>15,n|1);n^=n+Math.imul(n^n>>>7,n|61);return((n^n>>>14)>>>0)/4294967296}
+const rgb=c=>c.slice(1).match(/../g).map(v=>parseInt(v,16));
+const shade=(c,k)=>'rgb('+rgb(c).map(v=>Math.round(k<0?v*(1+k):v+(255-v)*k))+')';
+const pale=c=>'rgb('+rgb(c).map(v=>Math.round(v*.52+[255,249,231][0]*.48))+')';
+function size(c,w,h){c.width=w*D;c.height=h*D;c.style.height=h+'px';const p=c.getContext('2d');p.scale(D,D);return p}
+function sand(pen,c,rough=0){
+  const t=document.createElement('canvas');t.width=t.height=256;
+  const p=t.getContext('2d'),im=p.createImageData(256,256),b=rgb(c),dark=b[0]+b[1]+b[2]<250;
+  for(let y=0;y<256;y+=2)for(let x=0;x<256;x+=2){
+    let v=(rnd()-.5)*(24+rough*34);const s=rnd();
+    if(s<.03)v+=dark?50:26;else if(s<.03+rough*.09)v-=dark?-34:42;
+    for(let k=0;k<4;k++){const i=((y+(k>>1))*256+x+(k&1))*4;for(let j=0;j<3;j++)im.data[i+j]=b[j]+v;im.data[i+3]=255}
+  }
+  p.putImageData(im,0,0);const q=pen.createPattern(t,'repeat');q.setTransform(new DOMMatrix().scale(.5));return q;
+}
+function blob(pts){ // сглаженный замкнутый контур
+  const p=new Path2D(),n=pts.length,m=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  p.moveTo(...m(pts[n-1],pts[0]));for(let i=0;i<n;i++)p.quadraticCurveTo(...pts[i],...m(pts[i],pts[(i+1)%n]));p.closePath();return p;
+}
+function box(p,x,y,w,h,r,c){p.beginPath();p.roundRect(x,y,w,h,r);p.fillStyle=c;p.fill()}
+function word(p,t,x,y,s,c,o,oc){p.font='900 '+s+'px "Arial Rounded MT Bold",Arial,sans-serif';p.textAlign='center';p.textBaseline='middle';p.lineJoin='round';
+  if(o){p.lineWidth=o;p.strokeStyle=oc;p.strokeText(t,x,y)}p.fillStyle=c;p.fillText(t,x,y)}
+function chip(p,n,x,y,c){box(p,x-29,y-22,58,44,20,'#102331');box(p,x-26,y-19,52,38,17,'#fff');box(p,x-23.5,y-16.5,47,33,15,P[c]);word(p,n,x,y+1,30,c==='K'?'#fff':'#000')}
+// Машина сверху, кабина смотрит вверх, задний борт внизу на y+68.
+function truck(p,x,y,c,left,num,gate,tex){
+  p.save();p.translate(x,y);
+  box(p,-37,-66,74,140,14,'#102c3d55');
+  for(const s of[-1,1])for(const v of[-44,14,40])box(p,s*31-6,v,12,23,4,'#142b3b');
+  box(p,-31,-20,62,86,6,'#456075');box(p,-33,-22,66,88,6,shade(P[c],-.14));box(p,-27,-16,54,80,3,'#33495a');
+  if(left>0){p.save();p.beginPath();p.rect(-27,-16,54,80);p.clip(); // песок сползает к заднему борту
+    const top=mix(58,-14,Math.pow(left,.6));
+    p.beginPath();p.moveTo(-27,66);p.lineTo(-27,top+9);p.quadraticCurveTo(0,top-11,27,top+9);p.lineTo(27,66);p.closePath();
+    p.fillStyle=tex;p.fill();p.strokeStyle='#ffffff55';p.lineWidth=3;p.stroke();p.restore()}
+  if(gate<.5)box(p,-33,60,66,7,2,shade(P[c],.18));else box(p,-31,66,62,5,2,shade(P[c],.3));
+  box(p,-32,-68,64,44,11,'#d0e2e4');box(p,-26,-58,52,17,6,'#124864');box(p,-24,-57,48,4,2,'#97edfa');box(p,-27,-40,54,14,5,'#f4fbf8');
+  for(const s of[-1,1])box(p,s*23-6,-69,12,5,2,'#ffb41d');
+  if(num>0)word(p,num,0,22,32,'#fff',8,'#102737');
+  p.restore();
+}
+const MINI=236;
+const H=500,FT=6,FB=440,TX=226;
+const ctx=size(cv,W,H),mini=size(mv,W,MINI);
+const outline=[[36,404],[28,356],[50,318],[104,308],[150,330],[196,316],[238,292],[296,286],[334,318],[322,366],[338,412],[300,436],[180,438],[70,436]];
+const zone=blob(outline),tex={},rough={};
+for(const c in P){tex[c]=sand(ctx,P[c]);rough[c]=sand(ctx,P[c],1)}
+// Столбики зоны шириной 2 пкс: сколько в каждом места и где дно.
+const N=W/2,floor=new Float32Array(N),cap=new Float32Array(N),rows=[];
+{const t=document.createElement('canvas');t.width=W;t.height=H;const p=t.getContext('2d');p.fill(zone);
+ const a=p.getImageData(0,0,W,H).data;
+ for(let i=0;i<N;i++){let lo=0;for(let y=0;y<H;y++)if(a[(y*W+i*2+1)*4+3]>127){cap[i]++;lo=y+1}floor[i]=lo;}
+ for(let y=H-1;y>=0;y--){let k=0;for(let i=0;i<N;i++)if(cap[i]&&y<floor[i]&&y>=floor[i]-cap[i])k++;rows[y]=k}}
+const ZT=rows.findIndex(k=>k>0),CAP=cap.reduce((a,b)=>a+b);
+function flat(v){for(let y=H-1;y>0;y--){if(v<rows[y])return y+1-v/rows[y];v-=rows[y]}return ZT} // ватерлиния игры
+const cloud=blob([[-20,120],[10,80],[70,84],[120,104],[176,112],[170,140],[60,146],[-20,150]]);
+const foot=blob([[70,270],[100,246],[180,244],[240,250],[262,272],[210,292],[140,300],[90,292]]);
+function back(c){
+  box(ctx,0,0,W,H,0,'#f0cb89');box(ctx,0,FT,W,FB-FT,10,pale(P.B));
+  ctx.fillStyle='#f9f6ea';ctx.fill(cloud);ctx.fillStyle=pale(P.K);ctx.fill(foot);
+  ctx.strokeStyle='#193c517d';ctx.lineWidth=2;ctx.stroke(cloud);ctx.stroke(foot);
+  ctx.save();ctx.beginPath();ctx.moveTo(0,300);ctx.bezierCurveTo(60,270,120,322,190,296);ctx.bezierCurveTo(240,270,300,262,W,268);ctx.lineTo(W,FB);ctx.lineTo(0,FB);ctx.closePath();
+  ctx.fillStyle=c==='W'?tex.B:tex.W;ctx.fill();ctx.stroke();ctx.restore();
+  ctx.fillStyle=c==='W'?'#fffdf3':pale(P[c]);ctx.fill(zone);
+  ctx.save();ctx.clip(zone);ctx.strokeStyle='#472e2055';ctx.lineWidth=9;ctx.translate(0,3);ctx.stroke(zone);ctx.restore();
+}
+function road(){
+  box(ctx,0,FB,W,H-FB,0,'#3d4f5b');for(let i=0;i<6;i++)box(ctx,i*70,FB,68,7,0,i%2?'#f9eac9':'#e79054');
+}
+function dashes(c,a){
+  if(a<=0)return;ctx.save();ctx.globalAlpha=a;ctx.lineWidth=6;ctx.strokeStyle=c==='K'?'#fff6d8':'#1b3849';ctx.stroke(zone);
+  ctx.setLineDash([12,7]);ctx.lineWidth=4;ctx.strokeStyle=P[c];ctx.stroke(zone);ctx.restore();
+}
+function small(t){
+  mini.fillStyle='#214861';mini.fillRect(0,0,W,MINI);
+  mini.save();mini.beginPath();mini.roundRect(186,4,W/Z,H/Z,8);mini.clip();mini.drawImage(cv,186,4,W/Z,H/Z);mini.restore();
+  mini.fillStyle='#fffbee';mini.font='700 14px Arial';mini.textAlign='left';t.forEach((s,i)=>mini.fillText(s,14,30+i*20));
+}
+
+// 3. Последняя крупинка пускает по зоне волну: рыхлый песок за ней уплотняется, пунктир гаснет, край пылит.
+const FALL=420,WAVE=520,END=2600,sx=TX,sy=322;
+const hop=[];for(let i=0;i<5000&&hop.length<190;i++){const x=rnd()*W,y=280+rnd()*160;ctx.setTransform(1,0,0,1,0,0);
+  if(ctx.isPointInPath(zone,x,y))hop.push({x,y,h:7+rnd()*13,s:rnd()<.25?3.4:2.4,k:Math.floor(rnd()*3),d:Math.hypot(x-sx,y-sy)})}
+const rim=[];{for(let i=0;i<outline.length;i++){const a=outline[i],b=outline[(i+1)%outline.length];for(let k=0;k<4;k++){const x=mix(a[0],b[0],k/4),y=mix(a[1],b[1],k/4);
+  const l=Math.hypot(x-190,y-368);rim.push({x:mix(x,190,.05),y:mix(y,368,.07),nx:(x-190)/l,ny:(y-368)/l,d:Math.hypot(x-sx,y-sy),r:3+rnd()*5})}}}
+ctx.setTransform(D,0,0,D,0,0);
+const FAR=Math.max(...rim.map(r=>r.d))+20;
+function draw(ms){
+  const turn=Math.floor(ms/END),T=ms%END,col='BWKY'[turn%4],w=(T-FALL)/WAVE;
+  const R=w<0?0:FAR*(1-Math.pow(1-clamp(w),1.7)),lvl=mix(312,284,clamp(T/FALL));
+  back(col);
+  ctx.save();ctx.clip(zone);
+  ctx.fillStyle=rough[col];ctx.fillRect(0,lvl,W,H);          // рыхлый
+  if(w<0){ctx.fillStyle=shade(P[col],col==='K'?.3:.35);ctx.fillRect(0,lvl,W,3)}
+  if(R){ctx.save();ctx.beginPath();ctx.arc(sx,sy,R,0,7);ctx.clip();ctx.fillStyle=tex[col];ctx.fillRect(0,0,W,H);
+    ctx.lineWidth=9;ctx.strokeStyle='#ffffff30';ctx.translate(0,4);ctx.stroke(zone);ctx.translate(0,-8);ctx.strokeStyle='#2a180c30';ctx.stroke(zone);ctx.restore()}
+  if(w>0&&w<1){const k=1-w*w,light=col==='K'?'#8fb4cc':'#ffffff',dark={B:'#1c6f8c',W:'#b59a5c',K:'#05101a',Y:'#b9720c'}[col];
+    const band=ctx.createRadialGradient(sx,sy,Math.max(0,R-34),sx,sy,R+20),q=x=>x/54;
+    band.addColorStop(0,light+'00');band.addColorStop(q(26),light+'cc');band.addColorStop(q(35),light+'33');band.addColorStop(q(41),dark+'aa');band.addColorStop(1,dark+'00');
+    ctx.globalAlpha=k;ctx.fillStyle=band;ctx.fillRect(0,0,W,H)}
+  ctx.restore();
+  // Пунктир гаснет вслед за волной
+  ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.arc(sx,sy,R+4,0,7,true);ctx.clip('evenodd');dashes(col,w<1?1:0);ctx.restore();
+  // Крупинки подпрыгивают, когда волна проходит под ними
+  if(w>0)for(const g of hop){const at=1-Math.pow(1-Math.min(.999,g.d/FAR),1/1.7),u=(w-at)*WAVE/210;
+    if(u<0||u>1)continue;const z=4*u*(1-u)*g.h;
+    ctx.fillStyle='#2a180c44';ctx.fillRect(g.x-g.s/2+1,g.y+1,g.s,g.s);
+    ctx.fillStyle=[P[col],shade(P[col],.45),shade(P[col],-.25)][g.k];ctx.fillRect(g.x-g.s/2,g.y-z-g.s/2,g.s,g.s)}
+  if(w>0)for(const g of rim){const at=1-Math.pow(1-Math.min(.999,g.d/FAR),1/1.7),u=(w-at)*WAVE/330;
+    if(u<0||u>1)continue;const e=1-(1-u)**2;ctx.globalAlpha=.5*(1-u);ctx.fillStyle=shade(P[col],.35);
+    ctx.beginPath();ctx.arc(g.x+g.nx*13*e,g.y+g.ny*13*e-5*e,g.r*(.7+e),0,7);ctx.fill();ctx.globalAlpha=1}
+  const top=T<FALL?lvl:284,ty=T<FALL+60?top-36-68:mix(180,H+90,smooth(clamp((T-FALL-60)/900)));
+  if(T<FALL+60)for(let i=0;i<90;i++){const u=((T/150+i*.618034)%1),x=sx+Math.sin(i*34)*22;if(T+(1-u)*150>FALL+60)continue;
+    ctx.fillStyle=i%4?P[col]:shade(P[col],.4);ctx.fillRect(x,mix(ty+68,top,u*u*.6+u*.4),2.4,2.4)}
+  road();
+  const left=Math.max(0,Math.ceil(9*(1-T/FALL)));
+  truck(ctx,TX,ty,col,left/47,left,T<FALL+60?1:0,tex[col]);
+  if(left)chip(ctx,left,96,376,col);
+  small(['Справа та же','волна в размере','телефона 360.','','Волна длится','полсекунды,','машина её','не ждёт.']);
+}
+if(location.hash)draw(+location.hash.slice(1));else{const go=t=>{draw(t);requestAnimationFrame(go)};requestAnimationFrame(go)}
+}
+</script>
+</html>
