@@ -1502,13 +1502,14 @@ function hints(g){
     if(q===focus){
       const bottom=Math.max(...q.space.map(b=>b.y+b.h));
       const win=R.entrance(q,st.remaining);
-      const aim=q.n<q.cells.length?q.pile?.target():null;
+      const aim=q.pourHint?.(Math.min(q.n,st.yard[held][0].n))??(q.n<q.cells.length?q.pile?.target():null);
       dot(aim??{x:g.x+win.x*g.cw,y:g.y+Math.max(win.stop+.05,bottom)*g.ch});
     }
   }
   for(const a of [...fleet,...queue])if(a.passes.length&&(!a.running||a.ms<a.arrive+32)){
     const pass=a.passes[0],q=targets.all[pass.id];
-    const aim=!a.path&&a.stops[0].offset&&q.n===q.cells.length-a.stops[0].offset?q.pile?.target():null;
+    const aim=!a.path&&q.n===q.cells.length-a.stops[0].offset?
+      q.pourHint?.(pass.count)??(a.stops[0].offset?q.pile?.target():null):null;
     dot(aim??passImpact(pass.entry));
   }
   ctx.restore();
@@ -1706,7 +1707,7 @@ function approach(a){
     }
     pass.start=time-a.arrive;
     const ms=pass.pourTime??Math.max(count===1?310:380,190+count*18,(entry.y-finish.y)*6);
-    const path={length:0,at(t){
+    const path=pass.curve??{length:0,at(t){
       const f=clamp((t*ms-80)/(ms-165))*count,i=Math.min(count-1,Math.floor(f));
       return {...entry,y:mix(heights[i],heights[i+1],f-i)};
     }};
@@ -1775,6 +1776,7 @@ function impact(p,across=0){
 }
 
 const INDIVIDUAL_GRAINS=true;
+const CURVED_POUR=false;
 // Столбики разбиты в местах, где сквозь зону проходит другой цвет.
 // Соседями считаются только участки с общим проходом. Порядок обхода
 // от борта нужен, когда ближайшие столбики заполнены до потолка.
@@ -1942,7 +1944,7 @@ function grainBed(width,height,inside,random){
 // Маска с пустой рамкой в одну точку. В первую очередь выбираем площадь
 // связного участка, затем радиус вписанной окружности. Центр масс нужен
 // лишь для разрешения ничьей на плато одинаковой глубины.
-function deepestPocket(mask,stride){
+function deepestPocket(mask,stride,region){
   const seen=new Uint8Array(mask.length),steps=[-1,1,-stride,stride];
   let best=[];
   for(let i=0;i<mask.length;i++){
@@ -1960,12 +1962,14 @@ function deepestPocket(mask,stride){
   const dy=new Uint16Array(mask.length);
   for(let i=stride;i<mask.length;i++)if(mask[i])dy[i]=dy[i-stride]+1;
   for(let i=mask.length-stride-1;i>=0;i--)if(mask[i])dy[i]=Math.min(dy[i],dy[i+stride]+1);
+  if(region){region.part=best;region.depth=new Uint16Array(mask.length)}
   const cx=best.reduce((n,i)=>n+i%stride,0)/best.length;
   const cy=best.reduce((n,i)=>n+Math.floor(i/stride),0)/best.length;
   let point,radius=0,tie=Infinity;
   for(const i of best){
     let r=dy[i]**2;
     for(let d=1;d*d<r;d++)r=Math.min(r,d*d+Math.min(dy[i-d],dy[i+d])**2);
+    if(region)region.depth[i]=r;
     const x=i%stride-1,y=Math.floor(i/stride)-1;
     const t=(x+1-cx)**2+(y+1-cy)**2;
     if(r>radius||r===radius&&t<tie){point={x,y};radius=r;tie=t}
@@ -2056,6 +2060,14 @@ const sandFeel=(()=>{
     for(const q of targets.all){
       delete q.pile;delete q.pour;
       q.emptyTarget=()=>(q.pile??=newPile(q)).target();
+      if(CURVED_POUR){
+        delete q.curveCache;
+        q.pourHint=count=>{
+          const ms=Math.max(count===1?310:380,190+count*18);
+          const curve=pourCurve(q,count,ms);
+          if(curve)return passImpact(curve.entry);
+        };
+      }
       if(texture[q.c])continue;
       const p=layer(96,96),img=p.createImageData(96,96);
       const rgb=paint[q.c].slice(1).match(/../g).map(v=>parseInt(v,16));
@@ -2090,14 +2102,18 @@ const sandFeel=(()=>{
     });
     if(INDIVIDUAL_GRAINS)return individual(q,columns,l,t,w,h,mask);
     const pile=sandPile(columns);
-    pile.target=project=>{
+    pile.freeMask=project=>{
       const stride=w+2,free=new Uint8Array(stride*(h+2));
       const elapsed=q.rest==null?0:clock-q.rest;
       const runs=project?pile.settled(1-q.n/q.cells.length,elapsed):pile.runs;
       for(const r of runs){
         for(let y=r.ceil;y+.5<r.y;y++)free[(y-t+1)*stride+r.i+1]=1;
       }
-      const p=deepestPocket(free,stride);
+      return {mask:free,stride,l,t};
+    };
+    pile.target=project=>{
+      const {mask,stride}=pile.freeMask(project);
+      const p=deepestPocket(mask,stride);
       if(p)return {x:l+p.x+.5,y:t+p.y+.5};
     };
     return pile;
@@ -2192,9 +2208,9 @@ const sandFeel=(()=>{
       model.update(stream);model.draw();
       return;
     }
-    if(!q.pour||pass&&q.pour!==pass){
+    if(!q.pour||pass&&q.pour!==pass||pass?.curve){
       q.pour=pass||{};
-      const p=pass?passImpact(pass.entry):center(q.cells[0],g);
+      const p=pass?.curve?stream.dest:pass?passImpact(pass.entry):center(q.cells[0],g);
       model.route(p.x,p.y);
     }
     const f=1-q.n/q.cells.length;
@@ -2405,7 +2421,7 @@ const sandFeel=(()=>{
     heaps.length=0;
     ctx.restore();
   }
-  function stream({lip,dest,pass,time},q){
+  function stream({lip,dest,pass,time},q,angle){
     // 80 мс полёта и 85 мс после последнего списания, как в approach.
     const elapsed=time-pass.start,duration=pass.end-pass.start-165;
     if(!q.pile)return;
@@ -2418,6 +2434,7 @@ const sandFeel=(()=>{
     const last=count(elapsed),first=count(elapsed-300);
     const falling=[],runs=q.pile.runs;
     const {left,right}=q.pile.landing(dest.x,dest.y);
+    const acrossX=-Math.cos(angle),acrossY=Math.sin(angle);
     ctx.save();ctx.clip(q.path);
     for(let i=first;i<last;i++){
       const age=elapsed-duration*Math.acos(1-2*(i+.5)/total)/Math.PI;
@@ -2425,10 +2442,11 @@ const sandFeel=(()=>{
       const spread=Math.sin(i*34)*.65+.35*Math.cos(i*13);
       const f=clamp(age/80),s=.73+.69*((i*.73205)%1);
       const pad=Math.min(s,(right-left)/2);
-      const target=clamp(dest.x+spread*12,left+pad,right-pad);
-      const x=mix(lip.x+spread*8,target,f);
+      const target=pass.curve?dest.x+spread*9.6*acrossX:clamp(dest.x+spread*12,left+pad,right-pad);
+      const x=mix(lip.x+spread*8*(pass.curve?acrossX:1),target,f);
       if(f<1){
-        const y=mix(lip.y,Math.max(lip.y+7,dest.y),f*(.4+.6*f));
+        const y=pass.curve?mix(lip.y,dest.y,f)+spread*mix(8,9.6,f)*acrossY:
+          mix(lip.y,Math.max(lip.y+7,dest.y),f*(.4+.6*f));
         falling.push({x,y,s,c:tones[i%8]});continue;
       }
       if(i%3)continue;
@@ -2455,10 +2473,150 @@ const sandFeel=(()=>{
   }
   function ground(a){
     const s=a.driving.stream;
-    if(s)stream(s,targets.all[s.pass.id]);
+    if(s)stream(s,targets.all[s.pass.id],a.driving.shadow.angle);
   }
   return {reset,surface,ground};
 })();
+
+// Вариант с выгрузкой на ходу. Координаты маски — центры экранных
+// пикселей, включая пустую рамку. В симуляторе нет холста, поэтому
+// растеризуем оставшиеся доли клеток тем же шагом.
+function pourMask(q){
+  if(!q.pile&&q.emptyTarget)q.emptyTarget();
+  if(q.pile?.freeMask)return q.pile.freeMask(true);
+  const g=grid(),x=u=>Math.round(g.x+u*g.cw),y=v=>Math.round(g.y+v*g.ch);
+  const l=Math.min(...q.space.map(b=>x(b.x))),t=Math.min(...q.space.map(b=>y(b.y)));
+  const stride=Math.max(...q.space.map(b=>x(b.x+b.w)))-l+2;
+  const mask=new Uint8Array(stride*(Math.max(...q.space.map(b=>y(b.y+b.h)))-t+2));
+  for(const b of q.space)for(let j=y(b.y);j<y(b.y+b.h);j++){
+    const row=(j-t+1)*stride-l+1;
+    mask.fill(1,row+x(b.x),row+x(b.x+b.w));
+  }
+  return {mask,stride,l,t};
+}
+
+// Центр находится в 40 точках впереди места падения по касательной.
+// Время распределяем по площади полос с запасом на разгон и торможение.
+// Каждый интервал получает не меньше 6 мс на точку пути именно центра.
+function timedPour(poses,duration,ramp){
+  const last=poses.at(-1),budget=duration-ramp,spare=budget-6.01*last.s;
+  if(spare<0)return;
+  const total=last.area;
+  for(const p of poses)p.time=6.01*p.s+spare*p.area/total;
+  function at(t){
+    const ms=clamp(t*(duration+165)-80,0,duration);
+    if(!ms)return {...poses[0]};
+    if(ms>=duration)return {...last};
+    const v=ms<ramp?ms*ms/(2*ramp):ms>duration-ramp?
+      budget-(duration-ms)**2/(2*ramp):ms-ramp/2;
+    let i=0,j=poses.length-1;
+    while(j-i>1){
+      const k=(i+j)>>1;
+      if(poses[k].time<v)i=k;else j=k;
+    }
+    const a=poses[i],b=poses[j],f=clamp((v-a.time)/(b.time-a.time));
+    return {x:mix(a.x,b.x,f),y:mix(a.y,b.y,f),a:mix(a.a,b.a,f)};
+  }
+  return {length:0,at,entry:poses[0],finish:last,distance:last.s};
+}
+
+function findPourCurve(q,count,ms){
+  const {mask,stride,l,t}=pourMask(q),region={};
+  if(!deepestPocket(mask,stride,region))return;
+  const {part,depth}=region;
+  const rows=new Int32Array(mask.length/stride);
+  let left=stride,right=0,top=rows.length,bottom=0;
+  for(const i of part){
+    const x=i%stride,y=Math.floor(i/stride);
+    rows[y]++;
+    left=Math.min(left,x);right=Math.max(right,x);
+    top=Math.min(top,y);bottom=Math.max(bottom,y);
+  }
+  if(right-left+1<=31*1.5)return;
+  // Неполный кузов заканчивает путь на высоте своей доли площади.
+  let needed=part.length*count/q.n,stop=bottom;
+  while(stop>top&&needed>rows[stop])needed-=rows[stop--];
+  const duration=ms-165,ramp=Math.min(120,duration*.25);
+  const limit=(duration-ramp)/6.01;
+  const minRadius=turnRadius;
+  let chosen,score=-Infinity;
+  // Вертикальные касательные на концах. Дополнительное изменение
+  // параметра по высоте позволяет сделать широкую S в низкой зоне.
+  function trace(ax,ay,bx,by,b,c,margin,n,save){
+    const h=ay-by,dx=bx-ax;
+    if(h<=0||h>limit||Math.abs(dx)>limit)return;
+    let sum=0,area=0,s=0,lo=ax,hi=ax,px,py,prevY;
+    const poses=save?[]:null;
+    for(let i=0;i<=n;i++){
+      const u=i/n,v=u*(1-u),k=1-2*u;
+      const x=ax+dx*smooth(u)+b*16*v*v,y=ay-h*(u+c*v*k);
+      const vx=v*(6*dx+32*b*k),vy=h*(1+c*(1-6*v));
+      const axx=6*dx*k+32*b*(k*k-2*v),ayy=-6*c*h*k;
+      const speed=Math.sqrt(vx*vx+vy*vy);
+      if(Math.abs(vy*axx-vx*ayy)*minRadius>speed**3+.0001)return;
+      const d=depth[Math.round(y)*stride+Math.round(x)]||0;
+      if(d<margin*margin)return;
+      const uX=vx/speed,uY=vy/speed;
+      const X=l+x-.5+trail*uX,Y=t+y-.5-trail*uY;
+      const halfW=32*Math.abs(uX)+19.2*uY,halfH=32*uY+19.2*Math.abs(uX);
+      if(X<halfW||X>W-halfW||Y<halfH||Y>H-halfH)return;
+      if(i){
+        s+=Math.sqrt((X-px)**2+(Y-py)**2);
+        if(s>limit)return;
+        if(save)area+=(prevY-y)*rows[Math.round((prevY+y)/2)];
+      }
+      if(save)poses.push({x:X,y:Y,a:Math.PI-Math.atan2(vx,vy),s,area});
+      px=X;py=Y;prevY=y;
+      lo=Math.min(lo,x);hi=Math.max(hi,x);sum+=Math.sqrt(d);
+    }
+    if(save)return timedPour(poses,duration,ramp);
+    const merit=(hi-lo)+.54*h+.36*sum/(n+1)-.35*(bottom-ay+by-stop);
+    if(hi-lo>.05&&merit>score){
+      const curve=trace(ax,ay,bx,by,b,c,margin,128,true);
+      if(curve){chosen=curve;score=merit;curve.swing=hi-lo}
+    }
+  }
+  // Берём крайние доступные точки в каждой вертикальной полоске,
+  // начиная с безопасного отступа. В тонких выступах уменьшаем отступ,
+  // но сохраняем радиус, ограничение скорости и маску свободного места.
+  for(const margin of [6,3,2]){
+    const starts=[],ends=[];
+    const band=20;
+    const step=margin===2?1:Math.max(2,Math.ceil((right-left)/24));
+    for(let x=left;x<=right;x+=step){
+      for(let y=bottom;y>=Math.max(stop,bottom-band);y--){
+        if(depth[y*stride+x]>=margin*margin){starts.push([x,y]);break}
+      }
+      for(let y=stop;y<=Math.min(stop+band,bottom);y++){
+        if(depth[y*stride+x]>=margin*margin){ends.push([x,y]);break}
+      }
+    }
+    for(const [ax,ay] of starts)for(const [bx,by] of ends){
+      const h=ay-by;
+      if(h<1||h>limit||Math.abs(bx-ax)*6*minRadius>(h*1.65)**2)continue;
+      if(h<2&&Math.abs(bx-ax)<1)continue;
+      for(const c of [0,.65]){
+        const maxB=((h*(1+c))**2/minRadius-6*Math.abs(bx-ax))/32;
+        if(maxB<0)continue;
+        trace(ax,ay,bx,by,0,c,margin,20,false);
+        for(let b=4;b<=Math.min(24,maxB);b+=4){
+          trace(ax,ay,bx,by,b,c,margin,20,false);
+          trace(ax,ay,bx,by,-b,c,margin,20,false);
+        }
+      }
+    }
+    if(chosen&&(chosen.swing>=8||margin===3&&chosen.swing>=5))break;
+  }
+  return chosen;
+}
+
+// Подсказка и бронь используют один маршрут. Для уже начатой зоны
+// пересчёт допустим только до выезда, пока оседает предыдущая порция.
+function pourCurve(q,count,ms){
+  const key=[q.n,count,ms,q.n===q.cells.length?0:clock].join('/');
+  if(q.curveCache?.key!==key)q.curveCache={key,curve:findPourCurve(q,count,ms)};
+  return q.curveCache.curve;
+}
 
 
 
@@ -2521,6 +2679,16 @@ function arrange(){placeLabels(targets.all,grid(),labels[li])}
 function targetFreeSand(a){
   let changed=false;
   for(const [i,pass] of a.passes.entries()){
+    if(CURVED_POUR){
+      const ms=pass.pourTime??pass.end-pass.start;
+      pass.curve=pourCurve(targets.all[pass.id],pass.count,ms);
+      if(pass.curve){
+        pass.pourTime=ms;
+        pass.entry=pass.curve.entry;pass.finish=pass.curve.finish;
+        changed=true;
+        continue;
+      }
+    }
     if(!i&&!a.stops[i].offset)continue;
     const p=freeTarget(targets.all[pass.id],grid());
     pass.pourTime=pass.end-pass.start;
@@ -2643,7 +2811,12 @@ function advance(dt){
     for(const a of fleet)if(a.running){
       if(!start.has(a))start.set(a,poseOf(a));
       const p=start.get(a),q=position(a,a.ms+quantum);
-      const x=q.x-p.x,y=q.y-p.y,d=Math.hypot(x,y);
+      // На кривой касательная задана для места падения песка. Кабина
+      // описывает более широкую дугу, её реальный габарит учтён в path.
+      const curved=CURVED_POUR&&a.passes.some(b=>b.curve&&
+        a.ms+quantum>=a.arrive+b.start&&a.ms<=a.arrive+b.end);
+      const from=curved?impact(p):p,to=curved?impact(q):q;
+      const x=to.x-from.x,y=to.y-from.y,d=Math.hypot(x,y);
       if(d>42||d>1e-7&&[p,q].some(r=>Math.abs(x*Math.cos(r.a)-y*Math.sin(r.a))>d*.17364)){
         brake=true;break;
       }
