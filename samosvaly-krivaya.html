@@ -1503,14 +1503,14 @@ function hints(g){
     if(q===focus){
       const bottom=Math.max(...q.space.map(b=>b.y+b.h));
       const win=R.entrance(q,st.remaining);
-      const aim=q.pourHint?.(Math.min(q.n,st.yard[held][0].n))??(q.n<q.cells.length?q.pile?.target():null);
+      const aim=q.pourHint?.(Math.min(q.n,st.yard[held][0].n),stage(+held))??(q.n<q.cells.length?q.pile?.target():null);
       dot(aim??{x:g.x+win.x*g.cw,y:g.y+Math.max(win.stop+.05,bottom)*g.ch});
     }
   }
   for(const a of [...fleet,...queue])if(a.passes.length&&(!a.running||a.ms<a.arrive+32)){
     const pass=a.passes[0],q=targets.all[pass.id];
     const aim=!a.path&&q.n===q.cells.length-a.stops[0].offset?
-      q.pourHint?.(pass.count)??(a.stops[0].offset?q.pile?.target():null):null;
+      q.pourHint?.(pass.count,a.origin)??(a.stops[0].offset?q.pile?.target():null):null;
     dot(aim??passImpact(pass.entry));
   }
   ctx.restore();
@@ -2063,9 +2063,9 @@ const sandFeel=(()=>{
       q.emptyTarget=()=>(q.pile??=newPile(q)).target();
       if(CURVED_POUR){
         delete q.curveCache;
-        q.pourHint=count=>{
+        q.pourHint=(count,source)=>{
           const ms=Math.max(count===1?310:380,190+count*18);
-          const curve=pourCurve(q,count,ms);
+          const curve=pourCurve(q,count,ms,source);
           if(curve)return passImpact(curve.entry);
         };
       }
@@ -2506,36 +2506,37 @@ function pourMask(q){
   return {mask,stride,l,t};
 }
 
-// Центр находится в 40 точках впереди места падения по касательной.
-// Время распределяем по площади полос с запасом на разгон и торможение.
-// Каждый интервал получает не меньше 6 мс на точку пути именно центра.
-function timedPour(poses,duration,ramp){
-  const last=poses.at(-1),budget=duration-ramp,spare=budget-6.01*last.s;
-  if(spare<0)return;
-  const total=last.area;
-  for(const p of poses)p.time=6.01*p.s+spare*p.area/total;
+// Время хода центра по диагонали. Распределяем запас по площади
+// пересечённых полос. 80 и 85 мс оставляем на подъём и опускание.
+function diagonal(poses,ms){
+  const last=poses.at(-1),ramp=120;
+  ms=Math.max(ms,Math.ceil(6.04*last.s+ramp+165));
+  const duration=ms-165,budget=duration-ramp,spare=budget-6.04*last.s;
+  for(const p of poses)p.time=6.04*p.s+spare*p.area/last.area;
   function at(t){
-    const ms=clamp(t*(duration+165)-80,0,duration);
-    if(!ms)return {...poses[0]};
-    if(ms>=duration)return {...last};
-    const v=ms<ramp?ms*ms/(2*ramp):ms>duration-ramp?
-      budget-(duration-ms)**2/(2*ramp):ms-ramp/2;
+    const time=t*ms-80;
+    if(time<=0)return {...poses[0]};
+    if(time>=duration)return {...last};
+    const v=time<ramp?time*time/(2*ramp):time>duration-ramp?
+      budget-(duration-time)**2/(2*ramp):time-ramp/2;
     let i=0,j=poses.length-1;
     while(j-i>1){
       const k=(i+j)>>1;
       if(poses[k].time<v)i=k;else j=k;
     }
     const a=poses[i],b=poses[j],f=clamp((v-a.time)/(b.time-a.time));
-    return {x:mix(a.x,b.x,f),y:mix(a.y,b.y,f),a:mix(a.a,b.a,f)};
+    const angle=mix(a.a,b.a,f);
+    return {x:mix(a.px,b.px,f)+trail*Math.sin(angle),
+      y:mix(a.py,b.py,f)+trail*Math.cos(angle),a:angle};
   }
-  return {length:0,at,entry:poses[0],finish:last,distance:last.s};
+  return {length:0,ms,at,entry:poses[0],finish:last,distance:last.s,
+    swing:Math.abs(last.x-poses[0].x)};
 }
 
-function findPourCurve(q,count,ms){
+function findPourCurve(q,count,ms,source){
   const {mask,stride,l,t}=pourMask(q),region={};
   if(!deepestPocket(mask,stride,region))return;
-  const {part,depth}=region;
-  const rows=new Int32Array(mask.length/stride);
+  const {part,depth}=region,rows=new Int32Array(mask.length/stride);
   let left=stride,right=0,top=rows.length,bottom=0;
   for(const i of part){
     const x=i%stride,y=Math.floor(i/stride);
@@ -2544,88 +2545,96 @@ function findPourCurve(q,count,ms){
     top=Math.min(top,y);bottom=Math.max(bottom,y);
   }
   if(right-left+1<=31*1.5)return;
-  // Неполный кузов заканчивает путь на высоте своей доли площади.
-  let needed=part.length*count/q.n,stop=bottom;
-  while(stop>top&&needed>rows[stop])needed-=rows[stop--];
-  const duration=ms-165,ramp=Math.min(120,duration*.25);
-  const limit=(duration-ramp)/6.01;
-  const minRadius=turnRadius;
-  let chosen,score=-Infinity;
-  // Вертикальные касательные на концах. Дополнительное изменение
-  // параметра по высоте позволяет сделать широкую S в низкой зоне.
-  function trace(ax,ay,bx,by,b,c,margin,n,save){
-    const h=ay-by,dx=bx-ax;
-    if(h<=0||h>limit||Math.abs(dx)>limit)return;
-    let sum=0,area=0,s=0,lo=ax,hi=ax,px,py,prevY;
+  const distance=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;
+  // Приводим начало подъезда и положения машины над углами к одной системе.
+  const from={x:source.x-l+.5,y:Math.min(source.y,road.y+road.h/2)-t+.5+trail};
+  function trace(a,b,bow,bend,margin,save){
+    const h=a.y-b.y,dx=b.x-a.x,n=save?Math.max(384,Math.ceil(210*Math.abs(dx)/h)):28;
     const poses=save?[]:null;
+    let previous,s=0,area=0;
     for(let i=0;i<=n;i++){
       const u=i/n,v=u*(1-u),k=1-2*u;
-      const x=ax+dx*smooth(u)+b*16*v*v,y=ay-h*(u+c*v*k);
-      const vx=v*(6*dx+32*b*k),vy=h*(1+c*(1-6*v));
-      const axx=6*dx*k+32*b*(k*k-2*v),ayy=-6*c*h*k;
-      const speed=Math.sqrt(vx*vx+vy*vy);
-      if(Math.abs(vy*axx-vx*ayy)*minRadius>speed**3+.0001)return;
-      const d=depth[Math.round(y)*stride+Math.round(x)]||0;
-      if(d<margin*margin)return;
-      const uX=vx/speed,uY=vy/speed;
-      const X=l+x-.5+trail*uX,Y=t+y-.5-trail*uY;
-      const halfW=32*Math.abs(uX)+19.2*uY,halfH=32*uY+19.2*Math.abs(uX);
+      // Вертикальные касательные у обоих углов. Монотонность по обеим
+      // осям сохраняется при |bow| < 6/32 даже в вогнутом контуре.
+      const x=a.x+dx*(smooth(u)+bow*16*v*v),y=a.y-h*(u+bend*v*k);
+      if(depth[Math.round(y)*stride+Math.round(x)]<margin*margin)return;
+      const vx=dx*v*(6+32*bow*k),vy=h*(1+bend*(1-6*v));
+      const angle=Math.PI-Math.atan2(vx,vy),ux=Math.sin(angle),uy=-Math.cos(angle);
+      const px=l+x-.5,py=t+y-.5,X=px+trail*ux,Y=py-trail*uy;
+      const halfW=32*Math.abs(ux)+19.2*uy,halfH=32*uy+19.2*Math.abs(ux);
       if(X<halfW||X>W-halfW||Y<halfH||Y>H-halfH)return;
-      if(i){
-        s+=Math.sqrt((X-px)**2+(Y-py)**2);
-        if(s>limit)return;
-        if(save)area+=(prevY-y)*rows[Math.round((prevY+y)/2)];
+      if(!save)continue;
+      if(previous){
+        const da=angle-previous.a;
+        s+=Math.hypot(px-previous.px,py-previous.py,trail*da);
+        area+=(previous.py-py)*rows[Math.round((previous.py+py+1)/2-t)];
       }
-      if(save)poses.push({x:X,y:Y,a:Math.PI-Math.atan2(vx,vy),s,area});
-      px=X;py=Y;prevY=y;
-      lo=Math.min(lo,x);hi=Math.max(hi,x);sum+=Math.sqrt(d);
+      previous={x:X,y:Y,px,py,a:angle,s,area};
+      poses.push(previous);
     }
-    if(save)return timedPour(poses,duration,ramp);
-    const merit=(hi-lo)+.54*h+.36*sum/(n+1)-.35*(bottom-ay+by-stop);
-    if(hi-lo>.05&&merit>score){
-      const curve=trace(ax,ay,bx,by,b,c,margin,128,true);
-      if(curve){chosen=curve;score=merit;curve.swing=hi-lo}
-    }
+    return save?diagonal(poses,ms):true;
   }
-  // Берём крайние доступные точки в каждой вертикальной полоске,
-  // начиная с безопасного отступа. В тонких выступах уменьшаем отступ,
-  // но сохраняем радиус, ограничение скорости и маску свободного места.
-  for(const margin of [6,3,2]){
-    const starts=[],ends=[];
-    const band=20;
-    const step=margin===2?1:Math.max(2,Math.ceil((right-left)/24));
-    for(let x=left;x<=right;x+=step){
-      for(let y=bottom;y>=Math.max(stop,bottom-band);y--){
-        if(depth[y*stride+x]>=margin*margin){starts.push([x,y]);break}
-      }
-      for(let y=stop;y<=Math.min(stop+band,bottom);y++){
-        if(depth[y*stride+x]>=margin*margin){ends.push([x,y]);break}
+  // У каждого столбца берём крайние доступные точки. На фигурной
+  // границе ближайший к углу пиксель может лежать внутри выемки.
+  let best,score=0;
+  for(const margin of [7,5,3,2]){
+    const low=[],high=[],inset=[];
+    for(let x=left;x<=right;x++){
+      if(l+x-.5<19.2||l+x-.5>W-19.2)continue;
+      let y=bottom;
+      while(y>=top&&depth[y*stride+x]<margin*margin)y--;
+      if(y<top)continue;
+      low.push({x,y});
+      y=top;
+      while(depth[y*stride+x]<margin*margin)y++;
+      high.push({x,y});
+      // Если над бортом помещается машина, в верхний угол заводим
+      // её центр. Проверяем весь отрезок от центра до струи.
+      let free=0;
+      for(;y<=bottom-7;y++){
+        free=depth[y*stride+x]>=margin*margin?free+1:0;
+        if(free>trail){inset.push({x,y});break}
       }
     }
-    for(const [ax,ay] of starts)for(const [bx,by] of ends){
-      const h=ay-by;
-      if(h<1||h>limit||Math.abs(bx-ax)*6*minRadius>(h*1.65)**2)continue;
-      if(h<2&&Math.abs(bx-ax)<1)continue;
-      for(const c of [0,.65]){
-        const maxB=((h*(1+c))**2/minRadius-6*Math.abs(bx-ax))/32;
-        if(maxB<0)continue;
-        trace(ax,ay,bx,by,0,c,margin,20,false);
-        for(let b=4;b<=Math.min(24,maxB);b+=4){
-          trace(ax,ay,bx,by,b,c,margin,20,false);
-          trace(ax,ay,bx,by,-b,c,margin,20,false);
+    if(low.length<2||top===bottom)continue;
+    function corners(points,y){
+      return [left,right].map(x=>{
+        const cost=p=>((x-p.x)/(right-left))**2+2*((y-p.y)/(bottom-top))**2;
+        return points.slice().sort((a,b)=>cost(a)-cost(b));
+      });
+    }
+    const [ll,lr]=corners(low,bottom),[ul,ur]=corners(high,top);
+    const starts=distance(from,ll[0])<=distance(from,lr[0])?ll:lr;
+    const farLeft=distance(starts[0],ul[0])>=distance(starts[0],ur[0]);
+    const ends=farLeft?ul:ur;
+    const sign=Math.sign(ends[0].x-starts[0].x);
+    const safe=corners(inset,top+trail)[farLeft?0:1];
+    // Сначала пробуем выбранную пару. Если мешает выступ контура или
+    // край экрана, сдвигаем точки внутрь, сохраняя направление диагонали.
+    const step=Math.max(1,Math.floor(low.length/20));
+    for(let sum=0;sum<low.length;sum+=step)for(let i=0;i<=sum;i+=step){
+      for(const b of [safe[sum-i],ends[sum-i]]){
+        if(!b)continue;
+        const a=starts[i];
+        if(a.y-b.y<7||sign*(b.x-a.x)<Math.min(10,low.length*.35))continue;
+        const cab=depth[(b.y-trail)*stride+b.x]||0;
+        const merit=(a.y-b.y)+Math.abs(b.x-a.x)+margin*3-sum*.25+
+          (cab?68+Math.min(12,Math.sqrt(cab)):0);
+        if(merit<=score)continue;
+        tryShape:for(const bow of [0,.09,-.09,.18,-.18])for(const bend of [0,-.35,.55]){
+          if(!trace(a,b,bow,bend,margin,false))continue;
+          const curve=trace(a,b,bow,bend,margin,true);
+          if(curve){best=curve;score=merit;break tryShape}
         }
       }
     }
-    if(chosen&&(chosen.swing>=8||margin===3&&chosen.swing>=5))break;
   }
-  return chosen;
+  return best;
 }
 
-// Подсказка и бронь используют один маршрут. Для уже начатой зоны
-// пересчёт допустим только до выезда, пока оседает предыдущая порция.
-function pourCurve(q,count,ms){
-  const key=[q.n,count,ms,q.n===q.cells.length?0:clock].join('/');
-  if(q.curveCache?.key!==key)q.curveCache={key,curve:findPourCurve(q,count,ms)};
+function pourCurve(q,count,ms,source){
+  const key=[q.n,count,ms,source.x,source.y,q.n===q.cells.length?0:clock].join('/');
+  if(q.curveCache?.key!==key)q.curveCache={key,curve:findPourCurve(q,count,ms,source)};
   return q.curveCache.curve;
 }
 
@@ -2692,9 +2701,9 @@ function targetFreeSand(a){
   for(const [i,pass] of a.passes.entries()){
     if(CURVED_POUR){
       const ms=pass.pourTime??pass.end-pass.start;
-      pass.curve=pourCurve(targets.all[pass.id],pass.count,ms);
+      pass.curve=pourCurve(targets.all[pass.id],pass.count,ms,i?a.passes[i-1].finish:a.origin);
       if(pass.curve){
-        pass.pourTime=ms;
+        pass.pourTime=pass.curve.ms;
         pass.entry=pass.curve.entry;pass.finish=pass.curve.finish;
         changed=true;
         continue;
