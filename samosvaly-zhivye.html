@@ -992,7 +992,6 @@ const life=(()=>{
         [262,330,392,523].forEach((hz,i)=>audio?.note(hz,.45+i*.09));
     }
     if(endedAt&&!st.lost&&!winAt){winAt=endedAt;pulse([18,70,28])}
-    sky(smooth(closed/game.zones.length));
     warnings();
   }
 
@@ -1081,7 +1080,9 @@ const life=(()=>{
     p.x+=.175*Math.sin(clock/28.5+x);p.y+=(held?sink:0)+.225*Math.sin(clock/36+x);
     lamps(p,truckScale,true);
   }
-  function drawPads(){
+  function drawBackdrop(){
+    // На слое подсказок до теней и пыли, под 3D-машинами и песчинками.
+    sky(smooth(closed/game.zones.length));
     for(const pad of pads)drawPad(pad);
     pads.length=0;
   }
@@ -1217,7 +1218,7 @@ const life=(()=>{
     audio?.pour(!Sfx.muted&&fleet.some(a=>a.driving?.stream));
     puff();
   }
-  return {world,reset,sent,update,plate,pop,ground,platform,drawPads,miss,park,headlights,wind,finish,skip,
+  return {world,reset,sent,update,plate,pop,ground,platform,drawBackdrop,miss,park,headlights,wind,finish,skip,
     get winding(){return windAt!=null}};
 })();
 
@@ -2468,6 +2469,16 @@ const sandFeel=(()=>{
       oval(bx,by-z,size,size,tones[(i/3)%8]);
       oval(bx-.3,by-z-.5,size*.43,size*.36,'#fff9dbac');
     }
+    ctx.restore();
+    // Когда борт выше поля, летящая струя проходит поверх верхней рамки.
+    // Внутри поля по-прежнему видна только часть струи в своей зоне.
+    if(!falling.length)return;
+    let flight=q.path;
+    if(lip.y<g.y+1.5){
+      flight=new Path2D(q.path);
+      flight.rect(0,0,W,g.y);
+    }
+    ctx.save();ctx.clip(flight);
     for(const a of falling)oval(a.x,a.y,a.s,a.s,a.c);
     ctx.restore();
   }
@@ -2879,7 +2890,7 @@ function frame(time){
     if(!a.running)lamps(poseOf(a),truckScale,true);
   }
   ctx=guide;guide.clearRect(0,0,W,H);
-  life.drawPads();
+  life.drawBackdrop();
   sandFeel.surface();
   hints(grid());
   scene.ground(guide);
