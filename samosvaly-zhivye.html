@@ -10,12 +10,33 @@ main{position:relative;width:min(100vw,64dvh);height:100dvh;overflow:hidden}
 canvas{position:absolute;inset:0;width:100%;height:100%}
 button{position:absolute;top:calc(4% + 1px);right:3%;border:2px solid #fff;border-radius:16px;background:#fff8df;color:#20516a;box-shadow:0 4px #297493;width:44px;height:44px;cursor:pointer;display:grid;place-items:center}
 .sfx{left:3%;right:auto}
+#settings{left:calc(3% + 52px);right:auto}
+#sand-options{position:fixed;inset:calc(4dvh + 57px) auto auto calc(50% - min(47vw,30.08dvh));margin:0;padding:0;border:0;border-radius:20px;background:#fff8df;color:#20516a;box-shadow:0 5px #297493,0 9px 22px #15364a40;font:900 20px Arial,sans-serif}
+#sand-options::backdrop{background:#13344738}
+.chooser{width:min(292px,94vw,60dvh);padding:6px 12px 14px;border:2px solid white;border-radius:20px}
+.chooser header{display:flex;align-items:center;justify-content:space-between;padding-left:5px}
+.chooser button{position:static;border:0;background:transparent;box-shadow:none;font:700 16px Arial,sans-serif;border-radius:12px}
+.chooser button:active{transform:translateY(1px)}
+#close-settings{margin-right:-8px}
+.sand-switch{display:grid;grid-template-columns:2fr 3fr;padding:4px;background:#d8e9e7;border-radius:16px}
+.sand-switch button{width:100%;padding:0}
+.sand-switch button[aria-pressed=true]{background:#ffcf54;box-shadow:0 2px #d79424,inset 0 2px #ffe897;color:#163e50}
 #restart.again{top:auto;bottom:22%;right:calc(50% - 32px);width:64px;height:64px;border-radius:50%;background:#ffcb43;box-shadow:0 5px #af6413,0 0 0 7px #ffffff88}
 button:active{transform:translateY(4px);box-shadow:none}
 </style>
 <main>
 <canvas id="sky"></canvas><canvas id="hints"></canvas><canvas id="world"></canvas><canvas id="board"></canvas>
 <button id="restart" aria-label="Начать уровень заново"><svg width="28" height="28" viewBox="0 0 28 28"><path d="M5 12a10 10 0 1 1 2 9M5 4v8h8" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
+<button id="settings" aria-label="Настройки" aria-haspopup="dialog" aria-controls="sand-options"><svg width="27" height="27" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="3.8" stroke-linecap="round"><circle cx="14" cy="14" r="7.5"/><path d="M14 3v2 M14 23v2 M3 14h2 M23 14h2 M6.2 6.2l1.5 1.5 M20.3 20.3l1.5 1.5 M6.2 21.8l1.5-1.5 M20.3 7.7l1.5-1.5"/></svg></button>
+<dialog id="sand-options" aria-labelledby="sand-label">
+  <div class="chooser">
+    <header><span id="sand-label">Песок</span><button id="close-settings" aria-label="Закрыть настройки"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M5 5l12 12M17 5L5 17" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></header>
+    <div class="sand-switch" role="group" aria-labelledby="sand-label">
+      <button data-sand="heap" aria-label="Песок кучей">Кучей</button>
+      <button data-sand="grains" aria-label="Песок песчинками">Песчинками</button>
+    </div>
+  </div>
+</dialog>
 </main>
 <script id="three128">/**
  * @license
@@ -756,6 +777,29 @@ const R=Rules,log=[],holds=new Map(),ink='#17445a',ivory='#fffbee',tau=Math.PI*2
 let settledAt;
 let W,H,dx,step,ctx,game,st,li,wins=0,endedAt,clock,fleet,queue,bays,filled,dirty;
 const restart=document.querySelector('#restart');
+const sandSettings=(()=>{
+  const key='gamemaker.samosvaly.sand',panel=document.querySelector('#sand-options');
+  const options=panel.querySelectorAll('[data-sand]');
+  let grains=false;
+  try{grains=localStorage.getItem(key)==='grains'}catch{}
+  function render(){
+    for(const option of options)option.setAttribute('aria-pressed',String((option.dataset.sand==='grains')===grains));
+  }
+  for(const option of options)option.onclick=()=>{
+    grains=option.dataset.sand==='grains';
+    try{localStorage.setItem(key,option.dataset.sand)}catch{}
+    render();
+  };
+  document.querySelector('#settings').onclick=()=>{
+    holds.clear();
+    panel.showModal();
+    panel.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+  };
+  document.querySelector('#close-settings').onclick=()=>panel.close();
+  panel.onclick=e=>{if(e.target===panel)panel.close()};
+  render();
+  return {get grains(){return grains},get open(){return panel.open}};
+})();
 const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t));
 const smooth=t=>t*t*(3-2*t);
 function round(x,y,w,h,r,fill,stroke,l=2){
@@ -1776,7 +1820,6 @@ function impact(p,across=0){
           y:p.y-trail*Math.cos(p.a)-across*Math.sin(p.a)};
 }
 
-const INDIVIDUAL_GRAINS=false;
 const CURVED_POUR=false;
 // Столбики разбиты в местах, где сквозь зону проходит другой цвет.
 // Соседями считаются только участки с общим проходом. Порядок обхода
@@ -2082,7 +2125,12 @@ const sandFeel=(()=>{
       texture[q.c].setTransform(new DOMMatrix().scale(.85));
     }
   }
-  function newPile(q){
+  function newPile(q,grains=sandSettings.grains,prior){
+    // У новой порции собственная сетка. Старый слой остаётся под ней,
+    // занятые места исключаем из обеих моделей на всё время досыпки.
+    const free=prior?.freeMask(false);
+    const startN=prior?q.n:q.cells.length;
+    const available=(x,y)=>!free||free.mask[(y+1)*free.stride+x+1];
     const pts=q.cells.map(p=>center(p,g));
     const l=Math.floor(Math.min(...pts.map(p=>p.x))-2*g.cw);
     const t=Math.floor(Math.min(...pts.map(p=>p.y))-2*g.ch);
@@ -2095,18 +2143,32 @@ const sandFeel=(()=>{
       const col=[];
       let run;
       for(let j=0;j<h;j++){
-        if(pixels[(j*w+i)*4+3]<48){run=null;continue}
+        if(pixels[(j*w+i)*4+3]<48||!available(i,j)){run=null;continue}
         if(!run)col.push(run={i,x:l+i+.5,ceil:t+j});
         run.bottom=t+j+1;
       }
       return col;
     });
-    if(INDIVIDUAL_GRAINS)return individual(q,columns,l,t,w,h,mask);
+    const previous=prior?.draw;
+    if(grains){
+      const particles=individual(q,columns,l,t,w,h,mask,startN,available);
+      const draw=particles.draw;
+      particles.draw=()=>{previous?.();draw()};
+      return particles;
+    }
     const pile=sandPile(columns);
+    pile.startN=startN;
+    pile.previous=previous;
+    pile.draw=()=>{
+      previous?.();
+      ctx.save();ctx.clip(q.path);ctx.fillStyle=texture[q.c];
+      for(const r of pile.runs)if(r.y<r.bottom)ctx.fillRect(r.x-.5,r.y-1,1,r.bottom-r.y+2);
+      ctx.restore();
+    };
     pile.freeMask=project=>{
       const stride=w+2,free=new Uint8Array(stride*(h+2));
       const elapsed=q.rest==null?0:clock-q.rest;
-      const runs=project?pile.settled(1-q.n/q.cells.length,elapsed):pile.runs;
+      const runs=project?pile.settled(1-q.n/startN,elapsed):pile.runs;
       for(const r of runs){
         for(let y=r.ceil;y+.5<r.y;y++)free[(y-t+1)*stride+r.i+1]=1;
       }
@@ -2119,10 +2181,11 @@ const sandFeel=(()=>{
     };
     return pile;
   }
-  function individual(q,columns,l,t,w,h,mask){
+  function individual(q,columns,l,t,w,h,mask,startN,available){
     const size=1.5,width=Math.ceil(w/size),height=Math.ceil(h/size);
     const runs=columns.flat();
     const model=grainBed(width,height,(x,y)=>
+      available(Math.floor((x+.5)*size),Math.floor((y+.5)*size))&&
       mask.isPointInPath(q.path,(x+.5)*size,(y+.5)*size),random(29+q.id));
     const {bed,stride,sites}=model;
     const image=layer(width*3,height*3),painted=new Uint8Array(bed.length);
@@ -2149,7 +2212,7 @@ const sandFeel=(()=>{
     }
     function update(s){
       const now=Math.floor(clock*.24); // 240 шагов в секунду
-      const goal=Math.round(sites.length*(1-q.n/q.cells.length));
+      const goal=Math.round(sites.length*(1-q.n/startN));
       const before=model.count;
       const lip=s?.lip||previous||center(q.cells[0],g);
       if(s){
@@ -2184,27 +2247,47 @@ const sandFeel=(()=>{
       ctx.drawImage(image.canvas,l,t,width*size,height*size);
       ctx.restore();
     }
-    function target(project){
+    function projected(project){
       let cells=bed;
       if(project&&previous&&!asleep){
         // Между последним списанием и кадром с осевшими зёрнами может
         // начаться следующий рейс. Завершаем падение на отдельной сетке.
         const copy=grainBed(width,height,(x,y)=>bed[(y+1)*stride+x+1]!==255,random(29+q.id));
         copy.bed.set(bed);
-        const extra=Math.round(sites.length*(1-q.n/q.cells.length))-model.count;
+        const extra=Math.round(sites.length*(1-q.n/startN))-model.count;
         copy.feed(extra,(previous.x-l)/size-.5,(previous.y-t)/size-.5);
         for(let i=0;i<120;i++)if(!copy.step())break;
         cells=copy.bed;
       }
-      const p=deepestPocket(cells.map(k=>Number(k===0)),stride);
+      return cells;
+    }
+    function freeMask(project){
+      const free=new Uint8Array((w+2)*(h+2)),cells=projected(project);
+      for(const r of runs){
+        const x=Math.floor((r.x-l)/size)+1;
+        for(let y=r.ceil-t;y<r.bottom-t;y++){
+          if(!cells[(Math.floor((y+.5)/size)+1)*stride+x])free[(y+1)*(w+2)+r.i+1]=1;
+        }
+      }
+      return {mask:free,stride:w+2,l,t};
+    }
+    function target(project){
+      const p=deepestPocket(projected(project).map(k=>Number(k===0)),stride);
       if(p)return {x:l+(p.x+.5)*size,y:t+(p.y+.5)*size};
     }
-    return {runs,landing:(x,y)=>sandLanding(columns,runs,x,y),model,update,draw,target};
+    return {runs,landing:(x,y)=>sandLanding(columns,runs,x,y),model,update,draw,target,freeMask};
   }
   function pile(q,stream){
-    const model=q.pile??=newPile(q);
     const pass=stream?.pass;
-    if(INDIVIDUAL_GRAINS){
+    if(pass){
+      pass.grains??=sandSettings.grains;
+      if(q.pile&&!!q.pile.model!==pass.grains){
+        q.pile=newPile(q,pass.grains,q.n<q.cells.length?q.pile:null);
+        delete q.curveCache;
+      }
+    }
+    const model=q.pile??=newPile(q,pass?.grains);
+    if(model.model){
       if(pass)q.pour=pass;
       model.update(stream);model.draw();
       return;
@@ -2214,7 +2297,8 @@ const sandFeel=(()=>{
       const p=pass?.curve?stream.dest:pass?passImpact(pass.entry):center(q.cells[0],g);
       model.route(p.x,p.y);
     }
-    const f=1-q.n/q.cells.length;
+    model.previous?.();
+    const f=1-q.n/model.startN;
     if(pass)delete q.rest;
     else q.rest??=clock;
     model.fill(f,pass ? .4 : mix(.4,.02,clamp((clock-q.rest)/520)));
@@ -2260,7 +2344,7 @@ const sandFeel=(()=>{
         if(d>0)rim.push({x:r.x,y,d,nx:dx/d,ny:dy/d,radius:1.4+rand()*2});
       }
     }
-    waves.push({at:clock,q,p,far,grains,rim,mosaic:q.pile.draw});
+    waves.push({at:clock,q,p,far,grains,rim,mosaic:q.pile.model?q.pile.draw:q.pile.previous});
   }
   function compact({at,q,p,far,grains,rim,mosaic}){
     const t=clamp((clock-at)/waveMs),r=far*(1-(1-t)**1.7);
@@ -2405,7 +2489,7 @@ const sandFeel=(()=>{
           ctx.isPointInPath(finished,2*(g.x+a.x+dx),2*(g.y+a.y+dy)));
       }
       for(const q of targets.all)if(!q.n&&q.pour?.finish){
-        if(INDIVIDUAL_GRAINS)q.pile.update(streams.get(q.id));
+        q.pile.update?.(streams.get(q.id));
         wave(q,streams.get(q.id)?.dest||passImpact(q.pour.finish));
         delete q.pour;delete q.pile;
       }
@@ -2935,7 +3019,7 @@ function track(e){
 canvas.addEventListener('pointermove',track);
 function release(e,cancel){
   const h=holds.get(e.pointerId);
-  if(!h){if(!cancel)life.skip();return}
+  if(!h){if(!cancel&&!sandSettings.open)life.skip();return}
   track(e);holds.delete(e.pointerId);
   if(cancel||h.cancel)log.push({move:h.move,result:'cancelled'});
   else{move(h.move);if(log.at(-1)?.result==='applied')life.sent(h.move)}
