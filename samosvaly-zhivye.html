@@ -329,7 +329,7 @@ function toyScene(canvas){
   const hubs=batch(new T.CylinderGeometry(.5,.5,1,12).rotateZ(Math.PI/2),144);
   const heaps=batch(new T.SphereGeometry(.5,14,9),48);
   const grains=batch(new T.IcosahedronGeometry(.5,0),600);
-  const axle=new T.Object3D(),cab=new T.Object3D(),chassis=new T.Object3D();
+  const axle=new T.Object3D(),swing=new T.Object3D(),chassis=new T.Object3D();
   const colors=new Map();
   function enamel(pack){
     const c=paint[pack.c];
@@ -362,10 +362,11 @@ function toyScene(canvas){
     return c;
   }
   const cloud=sprite(true),shade=sprite(false),shadows=[],dust=[],bits=[];
+  const prints=[],flecks=[];
   let states,lastSound,cold,horn;
   function reset(){
     states=new WeakMap();lastSound={start:-Infinity,thud:-Infinity};cold=horn=null;
-    dust.length=bits.length=0;
+    dust.length=bits.length=prints.length=flecks.length=0;
   }
   function sound(type,pack){
     if(clock-lastSound[type]<400||Sfx.muted||horn)return;
@@ -388,8 +389,49 @@ function toyScene(canvas){
     }
     if(dust.length>60)dust.splice(0,dust.length-60);
   }
+  // С4. Один переход с песка на асфальт. Даже если ось проскочила
+  // несколько штрихов за кадр, каждый начинает таять в своё время.
+  function roadEntry(q,p,s,dt){
+    const edge=road.y+road.h-3,length=66*54/62; // над белым порогом
+    const y=p.y+s*(5-22*Math.cos(p.a)),prev=q.axleY;
+    q.axleY=y;
+    if(prev==null||prev<=y)return;
+    while(q.print<6){
+      const i=q.print,v=edge-i*length*.058;
+      if(y>v)break;
+      const at=clock-dt*clamp((v-y)/(prev-y));
+      if(!i)q.crossing={x:p.x-22*s*Math.sin(p.a),half:13.55*s};
+      for(const side of [-1,1]){
+        const x=q.crossing.x+side*q.crossing.half;
+        prints.push({x,y:v,side,at});
+        if(i>0&&i<=3)flecks.push({x,y:v,side,at,spread:length*(.06+.04*i)});
+      }
+      q.print++;
+    }
+  }
+  function drawPrints(p){
+    p.save();p.lineCap='round';p.lineWidth=2;p.strokeStyle='#f0cb89';
+    for(let i=prints.length-1;i>=0;i--){
+      const a=prints[i],t=(clock-a.at)/340;
+      if(t>=1){prints.splice(i,1);continue}
+      p.globalAlpha=.72*(1-t);
+      p.beginPath();p.moveTo(a.x-a.side,a.y);p.lineTo(a.x+a.side,a.y-1.2);p.stroke();
+    }
+    // С7 имеет приоритет при одновременном старте нескольких машин.
+    const excess=dust.length+flecks.length-60;
+    if(excess>0)flecks.splice(0,excess);
+    p.fillStyle='#ffe2ad';
+    for(let i=flecks.length-1;i>=0;i--){
+      const a=flecks[i],t=(clock-a.at)/335;
+      if(t>=1){flecks.splice(i,1);continue}
+      p.globalAlpha=.85*(1-t);
+      p.beginPath();p.arc(a.x+a.side*a.spread*t,a.y+7*t,1+1.5*t,0,tau);p.fill();
+    }
+    p.restore();
+  }
   function ground(p){
     p.save();
+    drawPrints(p);
     for(const {x,y,a,s,lift} of shadows){
       p.save();p.translate(x,y);p.rotate(-a);p.scale(s,s);
       p.globalAlpha=.65;p.drawImage(shade,-19,-36,40,75);
@@ -422,15 +464,45 @@ function toyScene(canvas){
     overlay.restore();
   }
 
+  // С5. Две пружины из примера. Масса влияет и на амплитуду,
+  // и на период. Импульсы привязаны к уже запланированным остановкам.
+  function suspension(q,trip,dt,da,load){
+    const leg=trip.running&&trip.moves.find(m=>trip.ms>=m.start&&trip.ms<=m.end);
+    const k=mix(420,150,load),d=mix(13,7,load);
+    const pitchLimit=mix(2,4,load)*Math.PI/180,rollLimit=mix(5,6,load)*Math.PI/180;
+    const impulse=mix(1.08,1.23,load);
+    if(clock===q.kick)q.pitchV=impulse;
+    if(leg&&!leg.pouring&&leg!==q.leg){
+      q.leg=leg;
+      if(leg.start)q.pitchV=impulse;
+    }
+    if(leg&&!leg.pouring&&leg!==q.braking&&leg.end-trip.ms<=170&&
+        (leg.end<trip.duration||trip.to>=0)){
+      q.braking=leg;q.pitchV=-impulse;
+    }
+    const bend=clamp(da*170/Math.max(8,dt),-.36,.36)*(leg?.reverse?-1:1);
+    const target=bend*rollLimit/.36;
+    for(let i=0,h=dt/4000;i<4;i++){
+      q.pitchV-=h*(q.pitch*k+q.pitchV*d);
+      q.pitch+=h*q.pitchV;
+      q.rollV+=h*((target-q.roll)*k-q.rollV*d);
+      q.roll+=h*q.rollV;
+    }
+    const pitch=clamp(q.pitch,-pitchLimit,pitchLimit),roll=clamp(q.roll,-rollLimit,rollLimit);
+    const sink=mix(.4,.7,load)*Math.abs(pitch)/pitchLimit;
+    return {pitch,roll,sink};
+  }
+
   function reaction(pack,p,s){
     const trip=fleet.find(a=>a.pack===pack)||queue.find(a=>a.pack===pack);
     let q=states.get(pack);
     if(!q){
-      q={x:p.x,y:p.y,a:p.a,spin:0,steer:0,press:0,time:clock,kick:-Infinity,hit:-Infinity,
-        brake:-Infinity,touch:-Infinity,settle:-Infinity,neighbor:-Infinity,side:0};
+      q={x:p.x,y:p.y,a:p.a,spin:0,steer:0,press:0,time:clock,kick:-Infinity,hit:-Infinity,print:0,
+        pitch:0,pitchV:0,roll:0,rollV:0,brake:-Infinity,touch:-Infinity,settle:-Infinity,neighbor:-Infinity,side:0};
       states.set(pack,q);
     }
     const dt=clamp(clock-q.time,0,50),da=p.a-q.a;
+    if(trip&&!trip.waitingFor&&q.print<6&&(!trip.running||trip.ms<trip.arrive))roadEntry(q,p,s,dt);
     const distance=((p.x-q.x)*Math.sin(p.a)+(p.y-q.y)*Math.cos(p.a))/s;
     q.spin+=distance/7;
     q.steer+=clamp(dt/40)*(clamp(13*da/(distance||1),-1,1)-q.steer);
@@ -485,9 +557,10 @@ function toyScene(canvas){
     const slam=2.7*pulse(q.hit,114)-.9*pulse(q.hit+114,172);
     const jig=2.1*wave(q.touch,.016,.004)+.7*q.side*wave(q.neighbor,.016,.004)
       +5.35*(wave(q.kick,.0128,.0025)-wave(q.brake,.0128,.0025))+wave(q.settle,.016,.004);
+    const weight=trip&&suspension(q,trip,dt,da,clamp(amount));
     return {lift,open,amount,press,jig,spin:q.spin,steer:q.steer,rearHeight:9-Math.max(0,slam),
-      bounce:jump-3*press-slam-nod,
-      pitch:.065*pulse(q.kick,142)-.052*nod+.017*pulse(q.hit,114)-.026*pulse(q.brake,180),
+      bounce:jump-3*press-slam-nod,weight,
+      pitch:-.052*nod+.017*pulse(q.hit,114),
       pop:2.7*press*(1-smooth(clamp((clock-q.touch-130)/200))),
       flash:horn===pack&&truckSignalMs.some(t=>clock-q.hit>=t&&clock-q.hit<t+150)};
   }
@@ -525,7 +598,7 @@ function toyScene(canvas){
 
   function truck(pack,pose,left=pack.n,s=truckScale){
     const {x,y,a}=pose,col=enamel(pack),rubber='#142b3b',steel='#456075',shell='#d0e2e4';
-    const {lift,open,amount,jig,spin,steer,rearHeight,bounce,pitch,press,pop,flash}=reaction(pack,pose,s);
+    const {lift,open,amount,jig,spin,steer,rearHeight,bounce,pitch,press,pop,flash,weight}=reaction(pack,pose,s);
     function project(x,y,z,parent=root){
       const v=new T.Vector3(x,y,z).applyMatrix4(parent.matrix).project(camera);
       return {x:(v.x+1)*W/2,y:(1-v.y)*H/2};
@@ -553,12 +626,25 @@ function toyScene(canvas){
     chassis.position.set(0,bounce,0);chassis.rotation.x=-pitch;
     chassis.scale.setScalar(1-.1*press);
     chassis.updateMatrix();chassis.matrix.premultiply(root.matrix);
-    cab.rotation.z=.1*steer;
-    cab.updateMatrix();cab.matrix.premultiply(chassis.matrix);
-    const box=(...args)=>put(soft,cab,...args);
+    if(weight){
+      // Ось качания у задней подвески. При подъёме кузова опора
+      // переходит к шарниру, чтобы лоток не уводил струю в сторону.
+      const pivot=mix(22,30,lift);
+      const lean=weight.roll*(1-.55*lift);
+      // Ограничители хода у задних колёс и на раме. На повороте
+      // нижний угол пустого кузова не должен провалиться в шину.
+      const tyreStop=12*Math.abs(lean)+7*Math.abs(weight.pitch)-.45-2*amount;
+      const frameStop=10*Math.abs(lean)+Math.max(-30*weight.pitch,6*weight.pitch)-3.4-bounce;
+      swing.rotation.set(-weight.pitch,0,lean);
+      swing.position.set(0,8+Math.max(-weight.sink,tyreStop,frameStop),-pivot);
+      swing.updateMatrix();
+      swing.matrix.multiply(turnMatrix.makeTranslation(0,-8,pivot));
+      chassis.matrix.multiply(swing.matrix);
+    }
+    const box=(...args)=>put(soft,chassis,...args);
     box(steel,0,6,31,26,4,4);
-    put(hoods,cab,col.side,0,10,20,1,1,1);
-    put(hoods,cab,col.body,0,12,20,1,.63,1);
+    put(hoods,chassis,col.side,0,10,20,1,1,1);
+    put(hoods,chassis,col.body,0,12,20,1,.63,1);
     box('#0f3d56',0,14,19,23,6,17);
     box('#17607f',0,15,25,21,4,5);
     box('#97edfa',0,17,25.5,14,1,1.65);
@@ -570,7 +656,7 @@ function toyScene(canvas){
       box(steel,d*15.6,14,24,3.4,4,3);
       box(flash?'#fff484':'#ffefb3',d*8,13,30,5.2,3,3);
       if(flash){
-        const lamp=project(d*8,13,32,cab);
+        const lamp=project(d*8,13,32,chassis);
         oval(lamp.x,lamp.y,7,8,'#fff58a88');oval(lamp.x,lamp.y,3,3,'#fffde4');
       }
     }
@@ -602,7 +688,7 @@ function toyScene(canvas){
     part(col.rim,0,gy,gz,30,1.5,2.6,-gate);
     cargo(pack,col,clamp(amount),lift,jig);
     const corners=[-1,1].flatMap(d=>[project(d*18,7,-29),project(d*18,7,24),
-      project(d*13,9,33,cab),project(d*14,14,31,cab),project(d*15,1,-1,bed),
+      project(d*13,9,33,chassis),project(d*14,14,31,chassis),project(d*15,1,-1,bed),
       project(d*15,gy,gz,bed),project(d*15,9,39,bed)]);
     const bounds=axis=>corners.map(p=>p[axis]);
     const l=Math.min(...bounds('x')),top=Math.min(...bounds('y'));
@@ -1623,6 +1709,7 @@ function impact(p,across=0){
           y:p.y-trail*Math.cos(p.a)-across*Math.sin(p.a)};
 }
 
+const INDIVIDUAL_GRAINS=false;
 // Столбики разбиты в местах, где сквозь зону проходит другой цвет.
 // Соседями считаются только участки с общим проходом. Порядок обхода
 // от борта нужен, когда ближайшие столбики заполнены до потолка.
@@ -1672,22 +1759,108 @@ function sandPile(columns){
       relax(slope);
     }while(goal-volume>1e-6);
   }
-  // Только непрерывный участок под бортом. Другая сторона выступа
-  // может принадлежать той же зоне, но струя туда не перелетает.
-  function landing(x,y){
-    let nearest,dist=Infinity;
-    for(const r of runs){
-      const d=(r.x-x)**2+(y-clamp(y,r.ceil+.5,r.bottom-.5))**2;
-      if(d<dist){nearest=r;dist=d}
-    }
-    const row=clamp(y,nearest.ceil+.5,nearest.bottom-.5);
-    const inside=i=>columns[i]?.some(r=>row>=r.ceil&&row<r.bottom);
-    let l=nearest.i,h=l;
-    while(inside(l-1))l--;
-    while(inside(h+1))h++;
-    return {left:nearest.x+l-nearest.i-.5,right:nearest.x+h-nearest.i+.5};
+  return {runs,route,fill,landing:(x,y)=>sandLanding(columns,runs,x,y)};
+}
+
+// Только непрерывный участок под бортом. Другая сторона выступа
+// может принадлежать той же зоне, но струя туда не перелетает.
+function sandLanding(columns,runs,x,y){
+  let nearest,dist=Infinity;
+  for(const r of runs){
+    const d=(r.x-x)**2+(y-clamp(y,r.ceil+.5,r.bottom-.5))**2;
+    if(d<dist){nearest=r;dist=d}
   }
-  return {runs,route,fill,landing};
+  const row=clamp(y,nearest.ceil+.5,nearest.bottom-.5);
+  const inside=i=>columns[i]?.some(r=>row>=r.ceil&&row<r.bottom);
+  let l=nearest.i,h=l;
+  while(inside(l-1))l--;
+  while(inside(h+1))h++;
+  return {left:nearest.x+l-nearest.i-.5,right:nearest.x+h-nearest.i+.5};
+}
+
+// П19. За границей маски стоит стенка 255, внутри 0 — воздух,
+// 1…12 — постоянный оттенок и блик конкретного зерна.
+function grainBed(width,height,inside,random){
+  const stride=width+2,wall=255;
+  const bed=new Uint8Array(stride*(height+2)).fill(wall),sites=[];
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(inside(x,y)){
+    const i=(y+1)*stride+x+1;
+    sites.push(i);bed[i]=0;
+  }
+  const seen=new Uint32Array(bed.length),queue=new Int32Array(sites.length);
+  let count=0,stamp=0;
+  function nearest(x,y,empty){
+    let best=Infinity,cell;
+    for(const i of sites){
+      if(empty&&bed[i])continue;
+      const d=(i%stride-1-x)**2+(Math.floor(i/stride)-1-y)**2;
+      if(d<best){best=d;cell=i}
+    }
+    return cell;
+  }
+  // Если под бортом уже занято, зерно катится по насыпи к ближайшей
+  // пустоте. Обход по четырём соседям не пересекает чужой цвет.
+  function vacancy(start){
+    if(!bed[start])return start;
+    const mark=++stamp;
+    queue[0]=start;seen[start]=mark;
+    let n=1;
+    const side=random()<.5?-1:1;
+    const directions=[stride,side,-side,-stride];
+    for(let k=0;k<n;k++){
+      const i=queue[k];
+      for(const d of directions){
+        const j=i+d;
+        if(!bed[j])return j;
+        if(bed[j]!==wall&&seen[j]!==mark){seen[j]=mark;queue[n++]=j}
+      }
+    }
+    // Отдельный островок маски получает собственную точку входа.
+    return nearest(start%stride-1,Math.floor(start/stride)-1,true);
+  }
+  function feed(goal,x,y){
+    if(goal<=count)return;
+    const center=nearest(x,y,false);
+    let l=center,r=center;
+    while(l>center-5&&bed[l-1]!==wall)l--;
+    while(r<center+5&&bed[r+1]!==wall)r++;
+    while(count<goal&&count<sites.length){
+      const i=l+Math.floor(random()*(r-l+1));
+      bed[vacancy(i)]=1+Math.floor(random()*12);
+      count++;
+    }
+  }
+  function step(){
+    let moved=false;
+    for(let y=height-1;y>0;y--){
+      const dir=random()<.5?1:-1;
+      let i=y*stride+(dir===1?1:width);
+      for(let k=0;k<width;k++,i+=dir){
+        const grain=bed[i];
+        if(!grain||grain===wall)continue;
+        const below=i+stride;
+        let dest=below;
+        if(bed[below]){
+          const side=random()<.5?1:-1;
+          let left=true,right=true;
+          // Свободный склон держится под 45°. Под напором сверху
+          // песчинка может проскользнуть по полке к ближайшей ямке.
+          const reach=bed[i-stride]?8:1;
+          for(let d=1;d<=reach&&(left||right);d++){
+            const dx=d*side;
+            if(left&&!bed[below+dx]&&(bed[below]!==wall||bed[i+dx]!==wall)){dest=below+dx;break}
+            if(right&&!bed[below-dx]&&(bed[below]!==wall||bed[i-dx]!==wall)){dest=below-dx;break}
+            if(bed[i+dx])left=false;
+            if(bed[i-dx])right=false;
+          }
+          if(dest===below)continue;
+        }
+        bed[dest]=grain;bed[i]=0;moved=true;
+      }
+    }
+    return moved;
+  }
+  return {bed,stride,sites,step,feed,get count(){return count}};
 }
 
 const sandFeel=(()=>{
@@ -1788,11 +1961,83 @@ const sandFeel=(()=>{
       }
       return col;
     });
-    return sandPile(columns);
+    return INDIVIDUAL_GRAINS?individual(q,columns,l,t,w,h,mask):sandPile(columns);
+  }
+  function individual(q,columns,l,t,w,h,mask){
+    const size=1.5,width=Math.ceil(w/size),height=Math.ceil(h/size);
+    const runs=columns.flat();
+    const model=grainBed(width,height,(x,y)=>
+      mask.isPointInPath(q.path,(x+.5)*size,(y+.5)*size),random(29+q.id));
+    const {bed,stride,sites}=model;
+    const image=layer(width*3,height*3),painted=new Uint8Array(bed.length);
+    const base=paint[q.c],other=q.c==='W'?'#d3bd91':tint(base,q.c==='K'?.25:-.25);
+    let last,rest,previous,asleep=false;
+    function paintBed(){
+      for(const i of sites){
+        const k=bed[i];
+        if(k===painted[i])continue;
+        painted[i]=k;
+        const x=(i%stride-1)*3,y=(Math.floor(i/stride)-1)*3;
+        if(!k){image.clearRect(x,y,3,3);continue}
+        image.fillStyle=k<3?other:base;image.fillRect(x,y,3,3);
+        image.fillStyle=k===4?'#fff9dc':'#fff9dc66';image.fillRect(x,y,1.7,1);
+      }
+      // П15 использует толщину неподвижного слоя под струёй.
+      for(const r of runs){
+        const x=Math.floor((r.x-l)/size)+1;
+        let y=Math.floor((r.bottom-t-.01)/size)+1;
+        while(y>0&&bed[y*stride+x]===255)y--;
+        while(y>0&&bed[y*stride+x]&&bed[y*stride+x]!==255)y--;
+        r.y=clamp(t+y*size,r.ceil,r.bottom);
+      }
+    }
+    function update(s){
+      const now=Math.floor(clock*.24); // 240 шагов в секунду
+      const goal=Math.round(sites.length*(1-q.n/q.cells.length));
+      const before=model.count;
+      const lip=s?.lip||previous||center(q.cells[0],g);
+      if(s){
+        if(rest!==undefined)previous=lip;
+        rest=undefined;asleep=false;
+      }
+      else{
+        rest??=clock;
+        if(before===goal&&(asleep||clock-rest>500)){last=now;return}
+      }
+      const steps=Math.max(goal>before?1:0,Math.min(120,now-(last??now)));
+      last=now;
+      let moved=false;
+      // Счётчик задаёт объём. Внутри этого интервала распределяем
+      // вылеты по той же кривой плотности, что и в струе П3.
+      const phase=s?ms=>.5-.5*Math.cos(Math.PI*clamp((s.time-s.pass.start-80-ms)/
+        (s.pass.end-s.pass.start-165))):()=>0;
+      const from=phase(steps/.24),span=phase(0)-from;
+      for(let k=1;k<=steps;k++){
+        moved=model.step()||moved;
+        if(goal<=before)continue;
+        const f=k/steps,u=span>0?(phase((steps-k)/.24)-from)/span:f;
+        const x=mix(previous?.x??lip.x,lip.x,f),y=mix(previous?.y??lip.y,lip.y,f);
+        model.feed(Math.round(mix(before,goal,u)),(x-l)/size-.5,(y-t)/size-.5);
+      }
+      previous=lip;
+      if(moved||before!==model.count)paintBed();
+      else if(steps)asleep=true;
+    }
+    function draw(){
+      ctx.save();ctx.clip(q.path);
+      ctx.drawImage(image.canvas,l,t,width*size,height*size);
+      ctx.restore();
+    }
+    return {runs,landing:(x,y)=>sandLanding(columns,runs,x,y),model,update,draw};
   }
   function pile(q,stream){
     const model=q.pile??=newPile(q);
     const pass=stream?.pass;
+    if(INDIVIDUAL_GRAINS){
+      if(pass)q.pour=pass;
+      model.update(stream);model.draw();
+      return;
+    }
     if(!q.pour||pass&&q.pour!==pass){
       q.pour=pass||{};
       const p=pass?passImpact(pass.entry):center(q.cells[0],g);
@@ -1844,9 +2089,9 @@ const sandFeel=(()=>{
         if(d>0)rim.push({x:r.x,y,d,nx:dx/d,ny:dy/d,radius:1.4+rand()*2});
       }
     }
-    waves.push({at:clock,q,p,far,grains,rim});
+    waves.push({at:clock,q,p,far,grains,rim,mosaic:q.pile.draw});
   }
-  function compact({at,q,p,far,grains,rim}){
+  function compact({at,q,p,far,grains,rim,mosaic}){
     const t=clamp((clock-at)/waveMs),r=far*(1-(1-t)**1.7);
     const dark='KDG'.includes(q.c);
     ctx.save();ctx.clip(q.path);
@@ -1854,6 +2099,7 @@ const sandFeel=(()=>{
     outside.rect(0,0,W,H);outside.moveTo(p.x+r,p.y);outside.arc(p.x,p.y,r,0,tau);
     ctx.save();ctx.clip(outside,'evenodd');
     ctx.fillStyle=texture[q.c];ctx.fill(q.path);
+    if(mosaic)mosaic();
     ctx.restore();
     const width=Math.min(25,far/2);
     const edge={B:'#1c6f8c',W:'#b59a5c',K:'#05101a',Y:'#b9720c'}[q.c]||tint(paint[q.c],-.35);
@@ -1985,6 +2231,7 @@ const sandFeel=(()=>{
           ctx.isPointInPath(finished,2*(g.x+a.x+dx),2*(g.y+a.y+dy)));
       }
       for(const q of targets.all)if(!q.n&&q.pour?.finish){
+        if(INDIVIDUAL_GRAINS)q.pile.update(streams.get(q.id));
         wave(q,streams.get(q.id)?.dest||passImpact(q.pour.finish));
         delete q.pour;delete q.pile;
       }
