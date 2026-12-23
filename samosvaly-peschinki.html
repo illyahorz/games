@@ -362,11 +362,11 @@ function toyScene(canvas){
     return c;
   }
   const cloud=sprite(true),shade=sprite(false),shadows=[],dust=[],bits=[];
-  const prints=[],flecks=[];
+  const prints=[],flecks=[],arrivals=[];
   let states,lastSound,cold,horn;
   function reset(){
     states=new WeakMap();lastSound={start:-Infinity,thud:-Infinity};cold=horn=null;
-    dust.length=bits.length=prints.length=flecks.length=0;
+    dust.length=bits.length=prints.length=flecks.length=arrivals.length=0;
   }
   function sound(type,pack){
     if(clock-lastSound[type]<400||Sfx.muted||horn)return;
@@ -467,11 +467,11 @@ function toyScene(canvas){
   // С5. Две пружины из примера. Масса влияет и на амплитуду,
   // и на период. Импульсы привязаны к уже запланированным остановкам.
   function suspension(q,trip,dt,da,load){
-    const leg=trip.running&&trip.moves.find(m=>trip.ms>=m.start&&trip.ms<=m.end);
+    const leg=trip?.running&&trip.moves.find(m=>trip.ms>=m.start&&trip.ms<=m.end);
     const k=mix(420,150,load),d=mix(13,7,load);
     const pitchLimit=mix(2,4,load)*Math.PI/180,rollLimit=mix(5,6,load)*Math.PI/180;
     const impulse=mix(1.08,1.23,load);
-    if(clock===q.kick)q.pitchV=impulse;
+    if(trip&&clock===q.kick)q.pitchV=impulse;
     if(leg&&!leg.pouring&&leg!==q.leg){
       q.leg=leg;
       if(leg.start)q.pitchV=impulse;
@@ -490,7 +490,7 @@ function toyScene(canvas){
     }
     const pitch=clamp(q.pitch,-pitchLimit,pitchLimit),roll=clamp(q.roll,-rollLimit,rollLimit);
     const sink=mix(.4,.7,load)*Math.abs(pitch)/pitchLimit;
-    return {pitch,roll,sink};
+    return {pitch,roll,sink,load};
   }
 
   function reaction(pack,p,s){
@@ -499,6 +499,13 @@ function toyScene(canvas){
     if(!q){
       q={x:p.x,y:p.y,a:p.a,spin:0,steer:0,press:0,time:clock,kick:-Infinity,hit:-Infinity,print:0,
         pitch:0,pitchV:0,roll:0,rollV:0,brake:-Infinity,touch:-Infinity,settle:-Infinity,neighbor:-Infinity,side:0};
+      // При въезде в карман движок создаёт новый объект груза.
+      // Передаём ему только пружины С5, без событий прошлого рейса.
+      const bay=trip?-1:bays.indexOf(pack);
+      if(bay>=0&&arrivals[bay]){
+        Object.assign(q,arrivals[bay]);
+        arrivals[bay]=null;
+      }
       states.set(pack,q);
     }
     const dt=clamp(clock-q.time,0,50),da=p.a-q.a;
@@ -525,6 +532,9 @@ function toyScene(canvas){
 
     let lift=0,open=0,amount=1-(trip?.settled||0)/pack.n;
     if(trip?.running){
+      if(trip.from>=0&&!trip.waitingFor&&trip.ms<=trip.moves[0].end&&!q.beep){
+        q.beep=true;Sfx.truck('reverse',pack.n);
+      }
       const time=trip.ms-trip.arrive;
       for(const pass of trip.passes){
         const t=time-pass.start,end=time-pass.end;
@@ -557,7 +567,12 @@ function toyScene(canvas){
     const slam=2.7*pulse(q.hit,114)-.9*pulse(q.hit+114,172);
     const jig=2.1*wave(q.touch,.016,.004)+.7*q.side*wave(q.neighbor,.016,.004)
       +5.35*(wave(q.kick,.0128,.0025)-wave(q.brake,.0128,.0025))+wave(q.settle,.016,.004);
-    const weight=trip&&suspension(q,trip,dt,da,clamp(amount));
+    const weight=trip?suspension(q,trip,dt,da,clamp(amount)):
+      q.parkLoad!=null&&suspension(q,null,dt,0,q.parkLoad);
+    if(trip?.running&&trip.to>=0&&trip.ms>=trip.moves.at(-1).start){
+      const {pitch,pitchV,roll,rollV,time}=q;
+      arrivals[trip.to]={pitch,pitchV,roll,rollV,time,parkLoad:weight.load};
+    }
     return {lift,open,amount,press,jig,spin:q.spin,steer:q.steer,rearHeight:9-Math.max(0,slam),
       bounce:jump-3*press-slam-nod,weight,
       pitch:-.052*nod+.017*pulse(q.hit,114),
@@ -633,7 +648,7 @@ function toyScene(canvas){
       const lean=weight.roll*(1-.55*lift);
       // Ограничители хода у задних колёс и на раме. На повороте
       // нижний угол пустого кузова не должен провалиться в шину.
-      const tyreStop=12*Math.abs(lean)+7*Math.abs(weight.pitch)-.45-2*amount;
+      const tyreStop=12*Math.abs(lean)+7*Math.abs(weight.pitch)-.45-2*weight.load;
       const frameStop=10*Math.abs(lean)+Math.max(-30*weight.pitch,6*weight.pitch)-3.4-bounce;
       swing.rotation.set(-weight.pitch,0,lean);
       swing.position.set(0,8+Math.max(-weight.sink,tyreStop,frameStop),-pivot);
@@ -727,6 +742,7 @@ function truckVoice(audio,master,voices,type,n){
   }
   if(type==='start')tone(big?72:116,big?128:205,.55,'triangle');
   if(type==='thud')tone(big?145:205,55,.18,'sine');
+  if(type==='reverse')tone(520,525,.15,'triangle');
   if(type==='horn')for(const delay of truckSignalMs)tone(520,525,.15,'triangle',delay/1000);
   return true;
 }
@@ -764,7 +780,7 @@ const mix=(a,b,t)=>a+(b-a)*t;
 
 const rect=(x,y,w,h)=>({x,y,w,h});
 const lane=i=>({x:W/2+(i-1)*dx,y:yardBox.y+step/2,a:Math.PI});
-const stall=i=>({x:pockets[i].x+pockets[i].w/2,y:pockets[i].y+pockets[i].h/2,a:Math.PI});
+const stall=i=>({x:pockets[i].x+pockets[i].w/2,y:pockets[i].y+pockets[i].h/2,a:0});
 const stop=i=>({x:lane(i).x,y:road.y+road.h/2,a:Math.PI});
 const grid=()=>({...picture,cw:picture.w/game.w,ch:picture.h/game.h});
 function layout(){
@@ -1062,7 +1078,7 @@ const life=(()=>{
     const gap=held?ease(down/110):up<200?1-up/200:0;
     const x=p.x,base=lane(i).y,w=dx*.82,h=step-12;
     pads.push({x,y:base+sink,w,h,base,gap,held});
-    p.x+=.35*Math.sin(clock/19+x);p.y+=(held?sink:0)+.45*Math.sin(clock/24+x);
+    p.x+=.175*Math.sin(clock/28.5+x);p.y+=(held?sink:0)+.225*Math.sin(clock/36+x);
     lamps(p,truckScale,true);
   }
   function drawPads(){
@@ -1610,6 +1626,20 @@ function plan(a){
   }
   a.cursor=0;
 }
+// Две касательные дуги от общей точки смены передачи. В обе стороны
+// первую часть проезжаем задом, вторую передом, без вращения на месте.
+function bayPaths(bay,field,leaving){
+  const low=Math.min(bay.x,field.x)-turnRadius,high=Math.max(bay.x,field.x)+turnRadius;
+  let side=Math.sign((field.x-bay.x)*(leaving?1:-1))||1;
+  if(low<36||high>W-36)side=low>W-high?1:-1;
+  const pivot={x:side>0?low:high,y:road.y+road.h-40,a:Math.PI-side*Math.PI/2};
+  const toBay=pathFrom(pivot),toField=pathFrom(pivot);
+  toBay.line(Math.abs(bay.x-pivot.x)-turnRadius);
+  toBay.turn(-side*Math.PI/2);toBay.line(bay.y-pivot.y-turnRadius);
+  toField.line(Math.abs(field.x-pivot.x)-turnRadius);
+  toField.turn(side*Math.PI/2);toField.line(pivot.y-field.y-turnRadius);
+  return leaving?[toBay,toField]:[toField,toBay];
+}
 function approach(a){
   a.origin=a.from<0?stage(+a.m):stall(a.from);
   a.moves=[];
@@ -1637,7 +1667,10 @@ function approach(a){
       travel(uphill(low,p),true);
       p=low;
     }
-    travel(uphill(p,high),false,first?125:500);
+    if(!first&&a.from>=0){
+      const [back,out]=bayPaths(a.origin,high,true);
+      travel(back,true,200);travel(out,false,300);
+    }else travel(uphill(p,high),false,first?125:500);
     if(high.y<entry.y)travel(uphill(entry,high),true);
     time+=56;
     if(a.moves.at(-1).reverse)time+=40;
@@ -1659,7 +1692,10 @@ function approach(a){
   }
   a.leave=time;
   clearRoad();
-  if(a.to>=0)travel(uphill(bay,p),true);
+  if(a.to>=0){
+    const [back,enter]=bayPaths(bay,p,false);
+    travel(back,true);travel(enter);
+  }
   else{
     // Back through a quarter circle, change gear, then drive off screen.
     const side=p.x<W/2?-1:1;
@@ -2318,16 +2354,16 @@ function resetTraffic(){
 }
 function pitch(){return Math.max(step,72*truckScale+3.1)}
 // Остаток ждёт за краем дороги, пока предыдущий хозяин P выезжает.
-// Возвращается задним ходом по той же полосе через четверть окружности.
+// Возвращается с края экрана носом вперёд, как и при обычном заезде.
 function returnToBay(first,to){
   const exit=first.moves.at(-1).path.at(1),side=Math.sign(exit.x-W/2),bay=stall(to);
-  const path=pathFrom(bay);
-  path.line(bay.y-exit.y-turnRadius);path.turn(-side*Math.PI/2);
+  const path=pathFrom({...exit,a:-side*Math.PI/2});
   path.line(Math.abs(exit.x-bay.x)-turnRadius);
+  path.turn(side*Math.PI/2);path.line(bay.y-exit.y-turnRadius);
   const duration=Math.ceil(path.length*6.55);
   return {pack:{c:first.pack.c,n:first.left},left:first.left,from:to,to,waitingFor:first,
     m:first.m,origin:exit,pixels:[],passes:[],steps:[],stops:[],settled:0,
-    arrive:duration,leave:0,duration,moves:[{path,start:0,end:duration,reverse:true}]};
+    arrive:duration,leave:0,duration,moves:[{path,start:0,end:duration,reverse:false}]};
 }
 function stage(i){return {...lane(i),y:yardBox.y-15}}
 function tail(i){
@@ -2519,7 +2555,7 @@ function frame(time){
   life.update();
   trucks.length=chips.length=0;yard(time);for(const a of fleet){
     drive(a);
-    life.headlights(a);
+    if(a.from>=0&&!a.waitingFor&&a.ms<=a.moves[0].end)life.headlights(a);
     if(!a.running)lamps(poseOf(a),truckScale,true);
   }
   ctx=guide;guide.clearRect(0,0,W,H);
