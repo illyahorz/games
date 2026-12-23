@@ -1,0 +1,100 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Голос машины</title>
+<style>body{margin:0;background:#142b3b;display:grid;place-items:center;min-height:100svh}canvas{width:min(360px,100vw);touch-action:pan-y;border-radius:18px;display:block}</style>
+<canvas width="720" height="560" aria-label="Голос машины"></canvas>
+<script>
+const mode=12, canvas=document.querySelector('canvas'), c=canvas.getContext('2d');
+c.scale(2,2);
+const ink='#142b3b',steel='#456075',white='#fffcdf',shell='#d0e2e4',red='#ff5140',orange='#ed791d',yellow='#ffce0a';
+function box(x,y,w,h,r,col){c.fillStyle=col;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
+function oval(x,y,w,h,col){c.fillStyle=col;c.beginPath();c.ellipse(x,y,w,h,0,0,7);c.fill()}
+function line(x,y,X,Y,w,col){c.strokeStyle=col;c.lineWidth=w;c.lineCap='round';c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.stroke()}
+function grad(y,h,...colors){let g=c.createLinearGradient(0,y,0,y+h);colors.forEach((v,j)=>g.addColorStop(j/(colors.length-1),v));return g}
+function label(s,x,y,size,col){c.font='900 '+size+'px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillStyle=col;c.fillText(s,x,y)}
+const sat=x=>Math.max(0,Math.min(1,x)),ease=x=>sat(x)**2*(3-2*sat(x));
+function wheel(x,d){
+ c.save();c.translate(x,173);c.rotate(d/16);
+ oval(0,0,16,16,ink);oval(0,0,10,10,steel);oval(0,0,7,7,shell);oval(0,0,3,3,steel);
+ for(let j=0;j<8;j++){c.rotate(Math.PI/4);box(-1,-15,2,3,1,'#37586a')}
+ oval(0,5,1.3,1.3,ink);c.restore()
+}
+function truck(x,angle,q,gate,press,light){
+ c.save();c.translate(x,0);
+ oval(74,183,92,11,'#142b3b66');
+ if(light){
+  c.save();c.globalAlpha=light;
+  let g=c.createLinearGradient(148,0,220,0);g.addColorStop(0,'#fffab8cc');g.addColorStop(1,'#fffab800');
+  c.fillStyle=g;c.beginPath();c.moveTo(147,145);c.lineTo(220,131);c.lineTo(220,183);c.lineTo(147,153);c.fill();c.restore()
+ }
+ box(0,153,151,12,5,ink);
+ for(let w of [17,54,128])wheel(w,x);
+ c.translate(0,press);
+ box(94,98,51,58,10,grad(98,58,'#f4fbf8',shell));
+ box(98,100,48,32,7,'#124864');box(121,102,24,27,5,'#3696b9');
+ line(125,106,140,106,3,'#97edfa');box(100,104,17,20,3,'#58bbd7');
+ box(91,90,57,13,6,'#f4fbf8');box(95,99,49,4,2,shell);
+ box(96,130,55,24,6,shell);box(138,134,13,18,3,steel);
+ box(140,137,12,6,2,light?white:'#ffb41d');box(101,134,9,3,1,steel);
+ box(139,152,17,7,3,ink);box(2,148,95,9,3,steel);
+ const a=angle,dx=64*Math.cos(a),dy=143-64*Math.sin(a);
+ line(45,149,dx,dy,7,shell);line(45,149,(45+dx)/2,(149+dy)/2,10,steel);
+ c.save();c.translate(0,143);c.rotate(-a);
+ box(-2,-45,92,48,5,grad(-45,48,red,'#b97436'));
+ box(2,-42,84,28,4,ink);
+ if(q<1){
+  c.save();c.beginPath();c.rect(2,-63,85,48);c.clip();
+  oval(43-17*q,-21+18*q,55,32-8*q,yellow);
+  for(let j=0;j<42;j++){
+   let u=(j*31)%85,v=-46+((u-41)/12)**2+j%9+q*29;
+   oval(u,v,1.5,1.2,j%4?'#ffe48e':orange)
+  }c.restore()
+ }
+ box(-1,-23,92,26,4,grad(-23,26,red,'#ed791d'));
+ for(let j=0;j<4;j++)box(8+j*22,-18,5,17,2,'#b97436');
+ box(0,-24,92,4,2,'#ffe2ad');box(86,-49,6,47,2,red);
+ c.save();c.rotate(-gate);box(-5,-45,7,47,3,red);box(-5,-45,7,5,2,shell);c.restore();
+ oval(0,0,5,5,steel);oval(0,0,2,2,shell);
+ c.translate(44,-36);c.rotate(a);
+ if(q<1){c.strokeStyle=white;c.lineWidth=3;c.font="900 20px system-ui";c.textAlign="center";c.textBaseline="middle";c.strokeText(Math.ceil(74*(1-q)),0,0);label(Math.ceil(74*(1-q)),0,0,20,ink)}
+ c.restore();c.restore()
+}
+let audio=null,cycle=-1,eventIndex=0;
+canvas.style.cursor='pointer';
+canvas.onclick=()=>{
+ if(audio){audio.close();audio=null;return}
+ audio=new AudioContext();audio.resume();origin=performance.now();cycle=-1
+};
+function play(f,end,len,type){
+ let o=audio.createOscillator(),g=audio.createGain(),n=audio.currentTime;
+ o.type=type;o.frequency.setValueAtTime(f,n);o.frequency.exponentialRampToValueAtTime(end,n+len);
+ g.gain.setValueAtTime(.001,n);g.gain.linearRampToValueAtTime(.16,n+.018);g.gain.exponentialRampToValueAtTime(.001,n+len);
+ o.connect(g).connect(audio.destination);o.start(n);o.stop(n+len)
+}
+let origin=performance.now();
+function frame(now){const time=Math.max(0,(now-origin)/1000);
+
+ const t=time%8, phase=t%4,big=t>=4,scale=big?1.14:.87;
+ box(0,0,360,280,0,grad(0,280,'#ffe2ad','#f0cb89'));
+ box(0,111,360,95,0,grad(111,95,'#37586a','#536170'));
+ for(let i=0;i<10;i++)box(9+i*38,196,21,3,1,'#ffe48e');
+ let x=45+56*ease((phase-.22)/1.22)+275*ease((phase-3.1)/1.4)-217*(1-ease((phase+.44)/.74));
+ let a=.39*(ease((phase-1.27)/.58)-ease((phase-2.02)/.32)),q=ease((phase-1.63)/.39);
+ c.save();c.translate(x,189*(1-scale));c.scale(scale,scale);
+ truck(0,a,q,a*3,3*Math.sin((phase-2.34)*31)*sat(1-Math.abs(phase-2.34)*5),1);
+ c.restore();
+ const signal=big&&((phase>=2.74&&phase<2.91)||(phase>=3.04&&phase<3.21));
+ if(signal)for(let i=-1;i<=1;i++)line(288,130+i*9,306,130+i*18,4,yellow);
+ label(big?'Большая · последняя в уровне':'Малая машина',180,22,15,ink);
+ label(phase<.32?'Старт':phase<1.29?(big?'Врум · ниже':'Врум · выше'):phase<2.34?'Разгрузка':phase<2.74?'Тук!':big?'Бип-бип!':'Выезд',180,51,21,ink);
+ box(38,222,284,44,22,ink);label(audio?'Выключить звук':'Коснитесь, чтобы услышать',180,244,15,white);
+ let key=Math.floor(time/4);
+ if(key!==cycle){cycle=key;eventIndex=0}
+ const events=[[.33,big?72:116,big?128:205,.55,'triangle'],[2.34,big?145:205,55,.18,'sine'],[2.74,520,525,.15,'triangle'],[3.04,520,525,.15,'triangle']];
+ while(eventIndex<(big?4:2)&&phase>=events[eventIndex][0]){
+  let [at,...params]=events[eventIndex++];if(audio&&phase-at<.1)play(...params)
+ }
+
+requestAnimationFrame(frame)}
+requestAnimationFrame(frame)
+</script></html>

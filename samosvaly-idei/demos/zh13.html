@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Последнее место</title>
+<style>body{margin:0;background:#214861;display:grid;place-items:center;min-height:100svh}canvas{width:360px;max-width:100%;display:block}</style>
+<canvas width="720" height="680" aria-label="Последнее место"></canvas>
+<script>
+const c=document.querySelector('canvas').getContext('2d'), tau=2*Math.PI;
+c.scale(2,2);
+const B='#36b7dc',K='#142c40',W='#fff9dc',Y='#ffbd23',R='#e43c2b',O='#f57a21';
+function oval(x,y,w,h,color){
+ c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,0,0,tau);c.fill()
+}
+function box(x,y,w,h,r,color){
+ c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()
+}
+function shape(d,color){c.fillStyle=color;c.fill(new Path2D(d))}
+function star(x,y,r){
+ c.save();c.translate(x,y);c.scale(r,r);
+ shape('M0 -1 Q.06 -.06 .78 0 Q.06 .06 0 1 Q-.06 .06 -.78 0 Q-.06 -.06 0 -1','white');c.restore()
+}
+const scarf=new Path2D('M80 181 Q170 225 269 181 Q285 193 265 212 Q182 255 84 213 Q66 195 80 181Z');
+const clamp=x=>Math.min(1,Math.max(0,x));
+const grain=document.createElement('canvas');grain.width=grain.height=144;
+const g=grain.getContext('2d');
+for(let i=0;i<2200;i++){
+ g.fillStyle=i%2?'#fff9dc26':'#142c4014';g.fillRect(Math.random()*144,Math.random()*144,1+Math.random()*2,2)
+}
+const sand=c.createPattern(grain,'repeat');
+function truck(f,color){
+ oval(0,5,28,39,'#142c4033');
+ for(const x of [-26,17])for(const y of [-29,12])box(x,y,9,20,3,K);
+ box(-22,-33,44,68,7,K);box(-20,-31,40,64,6,Y);
+ box(-19,7,38,19,5,W);box(-17,9,34,12,4,'#214861');
+ box(-14,10,28,3,1,B);
+ for(const x of [-16,9])box(x,27,7,4,2,W);
+ box(-23,-36,46,43,4,O);box(-23,-38,46,42,4,Y);
+ box(-19,-34,38,34,3,K);
+ if(f<1){box(-17,-32+30*f,34,30*(1-f),2,color);box(-17,-32+30*f,34,30*(1-f),2,sand)}
+}
+let audio,enabled=false,lastBeat=-1;
+c.canvas.style.cursor='pointer';
+c.canvas.addEventListener('click',()=>{
+ audio??=new AudioContext();audio.resume();enabled=!enabled;
+});
+function note(beat,hz,duration,volume){
+ if(beat===lastBeat)return;
+ lastBeat=beat;
+ if(!enabled)return;
+ const a=audio.currentTime,o=audio.createOscillator(),v=audio.createGain();
+ o.frequency.setValueAtTime(hz,a);o.frequency.exponentialRampToValueAtTime(hz*.67,a+duration);
+ v.gain.setValueAtTime(.0001,a);v.gain.linearRampToValueAtTime(volume,a+.002);
+ v.gain.exponentialRampToValueAtTime(.0001,a+duration);
+ o.connect(v).connect(audio.destination);o.start(a);o.stop(a+duration)
+}
+function caption(y,label){
+ box(0,y,360,60,0,K);
+ c.textAlign='center';c.fillStyle=W;c.font='bold 16px sans-serif';c.fillText(label,180,y+23);
+ c.font='14px sans-serif';c.fillStyle='#6dcadd';c.fillText(enabled?'Коснитесь, чтобы выключить звук':'Коснитесь, чтобы включить звук',180,y+46)
+}
+const start=performance.now();
+function draw(now){
+ const t=(now-start)%5600,full=t>=1600&&t<4300;
+ box(0,0,360,280,0,'#f0cb89');
+ box(0,0,360,116,0,'#37586a');
+ for(let i=0;i<360;i+=36){
+  box(i,54,20,3,1,'#ffe48e');box(i,108,36,8,0,i%72?W:O)
+ }
+ for(let i=0;i<3;i++){
+  let x=74+i*106;
+  box(x-44,116,88,132,12,'#385568');box(x-41,116,82,129,10,W);box(x-39,116,78,127,9,'#385568');
+  c.textAlign='center';c.font='bold 29px sans-serif';c.fillStyle='#a4bec6';c.fillText('P',x,191);
+  const glow=full?.5-.5*Math.cos((t-1600)*Math.PI/480):0;
+  for(const side of [-1,1]){
+   const px=x+side*27;
+   oval(px,232,6,6,K);oval(px,232,4,4,'#c1d6db');
+   if(full){
+    c.save();c.globalAlpha=glow;oval(px,232,16,16,'#ffbd2333');oval(px,232,9,9,'#ffbd2366');oval(px,232,5,5,Y);oval(px,232,3,3,W);c.restore()
+   }
+  }
+ }
+ for(let i=0;i<3;i++){
+  const y=i!==1?180:Math.min(180,-44+t*.14)-Math.max(0,t-3500)*.14;
+  c.save();c.translate(74+i*106,y);c.rotate(Math.PI);truck(0,[R,B,'#106553'][i]);c.restore()
+ }
+ note(Math.floor((now-start)/700),full?175:530,.13,full?.11:.16);
+ caption(280,full?'Мест нет · звук глуше':'Есть место · обычный звук');
+ if(t<200||t>5300)box(0,0,360,280,0,'rgba(33,72,97,'+(t<200?1-t/200:(t-5300)/300)+')');
+ requestAnimationFrame(draw)
+}
+requestAnimationFrame(draw)
+</script></html>

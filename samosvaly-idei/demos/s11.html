@@ -1,0 +1,78 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стоянка с характером</title>
+<style>body{margin:0;background:#142b3b;display:grid;place-items:center;min-height:100svh}canvas{width:min(360px,100vw);touch-action:pan-y;border-radius:18px;display:block}</style>
+<canvas width="720" height="560" aria-label="Стоянка с характером"></canvas>
+<script>
+const mode=11, canvas=document.querySelector('canvas'), c=canvas.getContext('2d');
+c.scale(2,2);
+const ink='#142b3b',steel='#456075',white='#fffcdf',shell='#d0e2e4',red='#ff5140',orange='#ed791d',yellow='#ffce0a';
+function box(x,y,w,h,r,col){c.fillStyle=col;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
+function oval(x,y,w,h,col){c.fillStyle=col;c.beginPath();c.ellipse(x,y,w,h,0,0,7);c.fill()}
+function line(x,y,X,Y,w,col){c.strokeStyle=col;c.lineWidth=w;c.lineCap='round';c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.stroke()}
+function grad(y,h,...colors){let g=c.createLinearGradient(0,y,0,y+h);colors.forEach((v,j)=>g.addColorStop(j/(colors.length-1),v));return g}
+function label(s,x,y,size,col){c.font='900 '+size+'px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillStyle=col;c.fillText(s,x,y)}
+const sat=x=>Math.max(0,Math.min(1,x)),ease=x=>sat(x)**2*(3-2*sat(x));
+function wheel(x,d){
+ c.save();c.translate(x,173);c.rotate(d/16);
+ oval(0,0,16,16,ink);oval(0,0,10,10,steel);oval(0,0,7,7,shell);oval(0,0,3,3,steel);
+ for(let j=0;j<8;j++){c.rotate(Math.PI/4);box(-1,-15,2,3,1,'#37586a')}
+ oval(0,5,1.3,1.3,ink);c.restore()
+}
+function truck(x,angle,q,gate,press,light){
+ c.save();c.translate(x,0);
+ oval(74,183,92,11,'#142b3b66');
+ if(light){
+  c.save();c.globalAlpha=light;
+  let g=c.createLinearGradient(148,0,220,0);g.addColorStop(0,'#fffab8cc');g.addColorStop(1,'#fffab800');
+  c.fillStyle=g;c.beginPath();c.moveTo(147,145);c.lineTo(220,131);c.lineTo(220,183);c.lineTo(147,153);c.fill();c.restore()
+ }
+ box(0,153,151,12,5,ink);
+ for(let w of [17,54,128])wheel(w,x);
+ c.translate(0,press);
+ box(94,98,51,58,10,grad(98,58,'#f4fbf8',shell));
+ box(98,100,48,32,7,'#124864');box(121,102,24,27,5,'#3696b9');
+ line(125,106,140,106,3,'#97edfa');box(100,104,17,20,3,'#58bbd7');
+ box(91,90,57,13,6,'#f4fbf8');box(95,99,49,4,2,shell);
+ box(96,130,55,24,6,shell);box(138,134,13,18,3,steel);
+ box(140,137,12,6,2,light?white:'#ffb41d');box(101,134,9,3,1,steel);
+ box(139,152,17,7,3,ink);box(2,148,95,9,3,steel);
+ const a=angle,dx=64*Math.cos(a),dy=143-64*Math.sin(a);
+ line(45,149,dx,dy,7,shell);line(45,149,(45+dx)/2,(149+dy)/2,10,steel);
+ c.save();c.translate(0,143);c.rotate(-a);
+ box(-2,-45,92,48,5,grad(-45,48,red,'#b97436'));
+ box(2,-42,84,28,4,ink);
+ if(q<1){
+  c.save();c.beginPath();c.rect(2,-63,85,48);c.clip();
+  oval(43-17*q,-21+18*q,55,32-8*q,yellow);
+  for(let j=0;j<42;j++){
+   let u=(j*31)%85,v=-46+((u-41)/12)**2+j%9+q*29;
+   oval(u,v,1.5,1.2,j%4?'#ffe48e':orange)
+  }c.restore()
+ }
+ box(-1,-23,92,26,4,grad(-23,26,red,'#ed791d'));
+ for(let j=0;j<4;j++)box(8+j*22,-18,5,17,2,'#b97436');
+ box(0,-24,92,4,2,'#ffe2ad');box(86,-49,6,47,2,red);
+ c.save();c.rotate(-gate);box(-5,-45,7,47,3,red);box(-5,-45,7,5,2,shell);c.restore();
+ oval(0,0,5,5,steel);oval(0,0,2,2,shell);
+ c.translate(44,-36);c.rotate(a);
+ if(q<1){c.strokeStyle=white;c.lineWidth=3;c.font="900 20px system-ui";c.textAlign="center";c.textBaseline="middle";c.strokeText(Math.ceil(74*(1-q)),0,0);label(Math.ceil(74*(1-q)),0,0,20,ink)}
+ c.restore();c.restore()
+}
+
+let origin=performance.now();
+function frame(now){const time=Math.max(0,(now-origin)/1000);
+
+ const t=time%6.4, arrive=ease(t/1.85), depart=ease((t-4.65)/1.75);
+ box(0,0,360,280,0,grad(0,280,'#638491','#37586a'));
+ box(41,63,330,147,13,'#385568');
+ for(let y of [63,210])line(42,y,360,y,3,white);
+ line(42,63,42,210,3,white);box(54,90,9,104,4,'#ffcc65');
+ label('P',157,140,58,'#638491');
+ const light=1-ease((t-2.12)/.24)+ease((t-4.12)/.09);
+ truck(75+299*(1-arrive+depart),0,.68,0,5*Math.sin(15*(t-1.85))*sat(1-Math.abs(t-1.85)*2.3),light);
+ label(t<1.85?'Задним ходом к упору':t<2.36?'Короткий качок':t<4.12?'Ждёт с остатком груза':t<4.65?'Сначала вспыхивают фары':'Снова в путь',180,246,16,white);
+
+requestAnimationFrame(frame)}
+requestAnimationFrame(frame)
+</script></html>

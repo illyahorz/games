@@ -1,0 +1,68 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кабина с козырьком</title>
+<style>body{margin:0;background:#142b3b;display:grid;place-items:center;min-height:100svh}canvas{width:min(360px,100vw);touch-action:pan-y;border-radius:18px;display:block}</style>
+<canvas width="720" height="560" aria-label="Кабина с козырьком"></canvas>
+<script>
+const mode=14, canvas=document.querySelector('canvas'), c=canvas.getContext('2d');
+c.scale(2,2);
+const ink='#142b3b',steel='#456075',white='#fffcdf',shell='#d0e2e4',red='#ff5140',orange='#ed791d',yellow='#ffce0a';
+function box(x,y,w,h,r,col){c.fillStyle=col;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
+function oval(x,y,w,h,col){c.fillStyle=col;c.beginPath();c.ellipse(x,y,w,h,0,0,7);c.fill()}
+function line(x,y,X,Y,w,col){c.strokeStyle=col;c.lineWidth=w;c.lineCap='round';c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.stroke()}
+function grad(y,h,...colors){let g=c.createLinearGradient(0,y,0,y+h);colors.forEach((v,j)=>g.addColorStop(j/(colors.length-1),v));return g}
+function label(s,x,y,size,col){c.font='900 '+size+'px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillStyle=col;c.fillText(s,x,y)}
+const sat=x=>Math.max(0,Math.min(1,x)),ease=x=>sat(x)**2*(3-2*sat(x));
+
+let origin=performance.now();
+function frame(now){const time=Math.max(0,(now-origin)/1000);
+const t=time%5, lift=ease((t-.55)/1.1)-ease((t-3.1)/1.12), pale=mode===13&&t>2.5;
+box(0,0,360,280,0,mode===16?'#ffe2ad':grad(0,280,'#638491','#37586a'));
+const fg=mode===16?ink:white;
+line(180,14,180,232,1,'#ffffff55');
+for(let proposed=0;proposed<=1;proposed++){
+ const x=90+180*proposed;
+ label(proposed?'Идея':'Сейчас',x,20,16,fg);
+ c.save();c.translate(x,140);
+ if(mode===14)c.rotate(.38*Math.sin(time*1.5));
+ const h=mode===16?lift:0;
+ box(-42,-88,88,182,19,'#142b3b35');
+ if(proposed&&mode===16){
+  c.save();c.translate(0,83);c.transform(1,0,-.36*h,1+.18*h,0,0);
+  for(let k=0;k<8;k++)box(-37-k,-108-k,74+2*k,107+k,12,'#142b3b0c');
+  c.restore()
+ }
+ for(let side of [-1,1])for(let y of [-68,25,58])box(side*38-6,y,12,26,4,ink);
+ box(-34,-87,68,175,8,ink);
+ box(-37,-90,74,66,12,shell);box(-30,-92,60,7,3,steel);
+ for(let s of [-1,1]){
+  box(s*27-6,-89,12,7,3,white);
+  box(s*40-5,-68,10,10,3,steel)
+ }
+ box(-35,-80,70,45,10,'#124864');box(-29,-76,58,27,5,'#3696b9');
+ line(-23,-72,18,-72,3,'#97edfa');
+ const visor=mode===14&&proposed;
+ if(visor)box(-34,-67,68,22,6,'#142b3b80');
+ box(-36,visor?-61:-54,72,visor?35:28,7,grad(-61,35,'#f4fbf8',shell));
+ if(visor)box(-38,-62,76,7,3,'#f4fbf8');
+ box(-35,-20,70,107,6,steel);
+ c.save();c.translate(0,88);c.scale(1,1-.23*h);
+ box(-40,-110,80,110,8,red);
+ let rim=mode===13&&proposed;
+ box(-38,-108,76,106,7,rim?'#fff6d8':shell);
+ box(-36,-106,72,102,6,rim?(pale?'#638491':'#b38050'):red);
+ let fill=pale?white:mode===14?'#1685fd':yellow;
+ box(-33,rim?-99:-103,66,rim?93:97,5,fill);
+ for(let j=0;j<68;j++)oval(-29+(j*37)%59,-94+(j*23)%82,1.45,1.45,j%2?'#ffffff55':'#142b3b18');
+ if(rim){
+  box(-33,-100,66,7,3,grad(-100,7,'#142b3b55','#142b3b00'));
+  box(-35+55*ease((t%2.5)/2.5),-108,15,3,1,'#ffffff')
+ }
+ c.restore();
+ label('74',0,33+13*h,25,mode===14?white:ink);
+ c.restore()
+}
+label(mode===13?(pale?'Белый песок · холодная тень':'Жёлтый песок · светлый край'):mode===14?'Выступ крыши и тень на стекле':lift>.5?'Тень вытянулась за кузовом':'Кузов у рамы · тень короткая',180,257,15,fg);
+requestAnimationFrame(frame)}
+requestAnimationFrame(frame)
+</script></html>

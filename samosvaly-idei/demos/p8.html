@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>П8. Крупинки трёх тонов и двух размеров</title>
+<style>body{margin:0;background:#214861;overflow:hidden}canvas{display:block;width:360px;height:420px}</style>
+<canvas id="c"></canvas>
+<script>
+{
+'use strict';
+// Палитра «Самосвалы на поле», уровень 1. Масштаб сцены ×2,2 к телефону шириной 360.
+const P={B:'#36b7dc',K:'#142c40',W:'#fff9dc',Y:'#ffbd23',R:'#e43c2b',O:'#f57a21'},Z=2.2;
+const W=360,D=2,cv=document.querySelector('#c');
+const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t)),smooth=t=>t*t*(3-2*t),mix=(a,b,t)=>a+(b-a)*t;
+let seed=7;function rnd(){let n=seed+=0x6D2B79F5;n=Math.imul(n^n>>>15,n|1);n^=n+Math.imul(n^n>>>7,n|61);return((n^n>>>14)>>>0)/4294967296}
+const rgb=c=>c.slice(1).match(/../g).map(v=>parseInt(v,16));
+const shade=(c,k)=>'rgb('+rgb(c).map(v=>Math.round(k<0?v*(1+k):v+(255-v)*k))+')';
+const pale=c=>'rgb('+rgb(c).map(v=>Math.round(v*.52+[255,249,231][0]*.48))+')';
+function size(c,w,h){c.width=w*D;c.height=h*D;c.style.height=h+'px';const p=c.getContext('2d');p.scale(D,D);return p}
+function sand(pen,c,rough=0){
+  const t=document.createElement('canvas');t.width=t.height=256;
+  const p=t.getContext('2d'),im=p.createImageData(256,256),b=rgb(c),dark=b[0]+b[1]+b[2]<250;
+  for(let y=0;y<256;y+=2)for(let x=0;x<256;x+=2){
+    let v=(rnd()-.5)*(24+rough*34);const s=rnd();
+    if(s<.03)v+=dark?50:26;else if(s<.03+rough*.09)v-=dark?-34:42;
+    for(let k=0;k<4;k++){const i=((y+(k>>1))*256+x+(k&1))*4;for(let j=0;j<3;j++)im.data[i+j]=b[j]+v;im.data[i+3]=255}
+  }
+  p.putImageData(im,0,0);const q=pen.createPattern(t,'repeat');q.setTransform(new DOMMatrix().scale(.5));return q;
+}
+function blob(pts){ // сглаженный замкнутый контур
+  const p=new Path2D(),n=pts.length,m=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  p.moveTo(...m(pts[n-1],pts[0]));for(let i=0;i<n;i++)p.quadraticCurveTo(...pts[i],...m(pts[i],pts[(i+1)%n]));p.closePath();return p;
+}
+function box(p,x,y,w,h,r,c){p.beginPath();p.roundRect(x,y,w,h,r);p.fillStyle=c;p.fill()}
+function word(p,t,x,y,s,c,o,oc){p.font='900 '+s+'px "Arial Rounded MT Bold",Arial,sans-serif';p.textAlign='center';p.textBaseline='middle';p.lineJoin='round';
+  if(o){p.lineWidth=o;p.strokeStyle=oc;p.strokeText(t,x,y)}p.fillStyle=c;p.fillText(t,x,y)}
+function chip(p,n,x,y,c){box(p,x-29,y-22,58,44,20,'#102331');box(p,x-26,y-19,52,38,17,'#fff');box(p,x-23.5,y-16.5,47,33,15,P[c]);word(p,n,x,y+1,30,c==='K'?'#fff':'#000')}
+// Машина сверху, кабина смотрит вверх, задний борт внизу на y+68.
+function truck(p,x,y,c,left,num,gate,tex,now){
+  p.save();p.translate(x,y);
+  box(p,-37,-66,74,140,14,'#102c3d55');
+  for(const s of[-1,1])for(const v of[-44,14,40])box(p,s*31-6,v,12,23,4,'#142b3b');
+  box(p,-31,-20,62,86,6,'#456075');box(p,-33,-22,66,88,6,shade(P[c],-.14));box(p,-27,-16,54,80,3,'#33495a');
+  if(left>0){p.save();p.beginPath();p.rect(-27,-16,54,80);p.clip();p.fillStyle=tex;
+    if(now){p.fillRect(-27,-16,54,80);p.fillStyle='#fff';p.globalAlpha=.32*left;p.beginPath();p.ellipse(0,24,6+17*left,8+28*left,0,0,7);p.fill()} // горка просто ниже
+    else{const u=1-left,top=mix(-14,60,clamp(u/.8)); // песок едет к борту, последняя горсть отдельно
+      if(u<.8){p.beginPath();p.moveTo(-27,66);p.lineTo(-27,top+9);p.quadraticCurveTo(0,top-11,27,top+9);p.lineTo(27,66);p.fill();p.strokeStyle='#ffffff77';p.lineWidth=3;p.stroke()}
+      const v=clamp((u-.72)/.28);if(v>0){p.beginPath();p.ellipse(3,mix(8,66,v*v),17,10,0,0,7);p.fill();p.strokeStyle='#ffffff66';p.lineWidth=2;p.stroke()}}
+    p.restore()}
+  if(gate<.5)box(p,-33,60,66,7,2,shade(P[c],.18));else box(p,-31,66,62,5,2,shade(P[c],.3));
+  box(p,-32,-68,64,44,11,'#d0e2e4');box(p,-26,-58,52,17,6,'#124864');box(p,-24,-57,48,4,2,'#97edfa');box(p,-27,-40,54,14,5,'#f4fbf8');
+  for(const s of[-1,1])box(p,s*23-6,-69,12,5,2,'#ffb41d');
+  if(num>0)word(p,num,0,22,32,'#fff',8,'#102737');
+  p.restore();
+}
+const MINI=236;
+
+const H=420,ctx=size(cv,W,H),tex={},Q=178,FB=404,LO=396,HI=276,TX=98,IN=900,POUR=1040,END=3700;
+for(const c in P)tex[c]=sand(ctx,P[c]);
+const zone=blob([[14,384],[8,330],[20,284],[70,276],[120,284],[168,278],[172,336],[166,388],[110,398],[50,396]]);
+const lvl=v=>mix(LO,HI,v);
+function field(c){box(ctx,0,0,Q,H,0,pale(P.B));ctx.fillStyle=c==='W'?tex.B:tex.W;ctx.beginPath();ctx.moveTo(0,262);ctx.bezierCurveTo(50,240,120,268,Q,246);ctx.lineTo(Q,FB);ctx.lineTo(0,FB);ctx.fill();
+  ctx.strokeStyle='#193c517d';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle=c==='W'?'#fffdf3':pale(P[c]);ctx.fill(zone)}
+function fill(c,v,bump=0){if(v<=0)return;ctx.save();ctx.clip(zone);ctx.fillStyle=tex[c];const y=v>=1?0:lvl(v);ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(0,y);ctx.lineTo(TX-46,y);ctx.quadraticCurveTo(TX,y-bump*2,TX+46,y);ctx.lineTo(Q,y);ctx.lineTo(Q,H);ctx.fill();ctx.restore()}
+function dash(c,a=1){if(a<=0)return;ctx.save();ctx.globalAlpha*=a;ctx.lineWidth=7;ctx.strokeStyle=c==='K'?'#fff6d8':'#1b3849';ctx.stroke(zone);ctx.setLineDash([12,7]);ctx.lineWidth=5;ctx.strokeStyle=P[c];ctx.stroke(zone);ctx.restore()}
+function road(){box(ctx,0,FB,Q*2+4,H-FB,0,'#3d4f5b');for(let i=0;i<6;i++)box(ctx,i*70,FB,68,6,0,i%2?'#f9eac9':'#e79054')}
+// Ход машины один для обеих половин: подъехала, сыплет 1040 мс, уехала задом.
+function trip(T,y0=lvl(0)-102,y1=lvl(1)-102){const v=clamp((T-IN)/POUR),pour=T>IN&&T<IN+POUR;
+  const y=T<IN?mix(H+80,y0,smooth(T/IN)):T<IN+POUR+80?mix(y0,y1,v):mix(y1,H+90,smooth(clamp((T-IN-POUR-80)/900)));return{v,pour,y}}
+function stream(T,x,y0,y1,fn,n=110,ms=170,w=22){if(T<IN)return;for(let i=0;i<n;i++){const u=(T/ms+i*.618034)%1,b=T-u*ms;if(b<IN||b>IN+POUR)continue;fn(x+Math.sin(i*34)*w*(.7+.3*u),mix(y0,y1,u*u*.6+u*.4),i)}}
+function plain(c){return(x,y,i)=>{ctx.fillStyle=i%6?P[c]:i%12?'#fffbee':'#382a19';ctx.beginPath();ctx.arc(x,y,2.1,0,7);ctx.fill()}}
+function half(k,name,fn){ctx.save();ctx.translate(k*182,0);ctx.beginPath();ctx.rect(0,0,Q,H);ctx.clip();fn(k===0);box(ctx,Q/2-42,8,84,28,10,k?'#ffcb43':'#102331');word(ctx,name,Q/2,23,16,k?'#102331':'#fff');ctx.restore()}
+function pair(fn){box(ctx,0,0,W,H,0,'#214861');half(0,'сейчас',fn);half(1,'идея',fn)}
+function run(draw){const h=location.hash.slice(1);if(h)return draw(+h);const go=t=>{draw(t);requestAnimationFrame(go)};requestAnimationFrame(go)}
+
+const dots=[];for(let i=0;i<620;i++)dots.push([rnd()*Q,HI+rnd()*(LO-HI),rnd()<.25?6:3,rnd()<.5?.45:-.28]);
+run(ms=>{const T=ms%END,c='YBWK'[Math.floor(ms/END)%4],soft=c==='W'?.5:1;pair(now=>{const r=trip(T,lvl(0)-136,lvl(1)-136);field(c);fill(c,r.v,r.pour?12:0);
+  const tone=k=>c==='W'&&k>0?'#ffffff':shade(P[c],k*(k<0?soft*.8:.8));
+  if(!now&&r.v>0){ctx.save();ctx.clip(zone);for(const[x,y,s,k]of dots)if(y>lvl(r.v)+3){ctx.fillStyle=tone(k);ctx.fillRect(x,y,s*.8,s*.8)}ctx.restore()}
+  if(r.v<1)dash(c);const a=r.y+70,b=lvl(r.v)-2;
+  stream(T,TX,a,Math.max(a+6,b),now?plain(c):(x,y,i)=>{const s=i%5?3:6.5;ctx.fillStyle=[P[c],tone(.45),tone(-.28)][i%3];ctx.fillRect(x-s/2,y-s/2,s,s)});
+  road();truck(ctx,TX,r.y,c,1-r.v,Math.ceil(47*(1-r.v)),r.pour?1:0,tex[c],1)})});
+}
+</script>
+</html>
