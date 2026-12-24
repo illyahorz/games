@@ -7,19 +7,26 @@
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
 body{margin:0;overflow:hidden;background:#214861;display:grid;justify-items:center}
 main{position:relative;width:min(100vw,64dvh);height:100dvh;overflow:hidden}
-canvas{position:absolute;inset:0;width:100%;height:100%}
+main>canvas{position:absolute;inset:0;width:100%;height:100%}
 button{position:absolute;top:calc(4% + 1px);right:3%;border:2px solid #fff;border-radius:16px;background:#fff8df;color:#20516a;box-shadow:0 4px #297493;width:44px;height:44px;cursor:pointer;display:grid;place-items:center}
 .sfx{left:3%;right:auto}
 #settings{left:calc(3% + 52px);right:auto}
 #sand-options{position:fixed;inset:calc(4dvh + 57px) auto auto calc(50% - min(47vw,30.08dvh));margin:0;padding:0;border:0;border-radius:20px;background:#fff8df;color:#20516a;box-shadow:0 5px #297493,0 9px 22px #15364a40;font:900 20px Arial,sans-serif}
 #sand-options::backdrop{background:#13344738}
-.chooser{width:min(292px,94vw,60dvh);padding:6px 12px 14px;border:2px solid white;border-radius:20px}
-.chooser header{display:flex;align-items:center;justify-content:space-between;padding-left:5px}
+#sand-options{max-height:calc(96dvh - 72px);overflow-y:auto;overscroll-behavior:contain}
+#sand-options,#sand-options *{touch-action:pan-y}
+.chooser{width:min(308px,94vw);padding:6px 12px 14px;border:2px solid white;border-radius:20px}
+.chooser header{height:44px;display:flex;align-items:center;justify-content:space-between;padding-left:5px}
 .chooser button{position:static;border:0;background:transparent;box-shadow:none;font:700 16px Arial,sans-serif;border-radius:12px}
 .chooser button:active{transform:translateY(1px)}
+.chooser header:first-child{position:sticky;top:0;background:#fff8df;z-index:1;border-bottom:1px solid #d8e9e7}
+.chooser small{font:700 13px Arial;color:#527181}
+.chooser button:disabled{opacity:.5;cursor:default}
 #close-settings{margin-right:-8px}
-.sand-switch{display:grid;grid-template-columns:2fr 3fr;padding:4px;background:#d8e9e7;border-radius:16px}
+.sand-switch{display:grid;grid-template-columns:1fr 1fr;padding:4px;background:#d8e9e7;border-radius:16px}
 .sand-switch button{width:100%;padding:0}
+.sand-switch button[data-sand]{height:110px;padding:4px}
+.chooser canvas{width:100%;height:76px;border-radius:9px;pointer-events:none}
 .sand-switch button[aria-pressed=true]{background:#ffcf54;box-shadow:0 2px #d79424,inset 0 2px #ffe897;color:#163e50}
 #restart.again{top:auto;bottom:22%;right:calc(50% - 32px);width:64px;height:64px;border-radius:50%;background:#ffcb43;box-shadow:0 5px #af6413,0 0 0 7px #ffffff88}
 button:active{transform:translateY(4px);box-shadow:none}
@@ -30,16 +37,18 @@ button:active{transform:translateY(4px);box-shadow:none}
 <button id="settings" aria-label="Настройки" aria-haspopup="dialog" aria-controls="sand-options"><svg width="27" height="27" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="3.8" stroke-linecap="round"><circle cx="14" cy="14" r="7.5"/><path d="M14 3v2 M14 23v2 M3 14h2 M23 14h2 M6.2 6.2l1.5 1.5 M20.3 20.3l1.5 1.5 M6.2 21.8l1.5-1.5 M20.3 7.7l1.5-1.5"/></svg></button>
 <dialog id="sand-options" aria-label="Настройки">
   <div class="chooser">
-    <header><span id="sand-label">Песок</span><button id="close-settings" aria-label="Закрыть настройки"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M5 5l12 12M17 5L5 17" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></header>
+    <header><span>Настройки</span><button id="close-settings" aria-label="Закрыть настройки"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M5 5l12 12M17 5L5 17" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></header>
+    <header id="sand-label">Песок</header>
     <div class="sand-switch" role="group" aria-labelledby="sand-label">
-      <button data-sand="heap" aria-label="Песок кучей">Кучей</button>
-      <button data-sand="grains" aria-label="Песок песчинками">Песчинками</button>
+      <button data-sand="heap" aria-label="Песок кучей"><canvas width="224" height="152" aria-hidden="true"></canvas>Кучей</button>
+      <button data-sand="grains" aria-label="Песок песчинками"><canvas width="224" height="152" aria-hidden="true"></canvas>Песчинками</button>
     </div>
-    <header id="drive-label" style="height:44px">Езда</header>
+    <header id="drive-label">Езда</header>
     <div class="sand-switch" role="group" aria-labelledby="drive-label">
       <button data-drive="straight" aria-label="Езда прямо">Прямо</button>
       <button data-drive="curve" aria-label="Езда по кривой">По кривой</button>
     </div>
+    <header id="vibration-label">Вибрация</header><div class="sand-switch" role="group" aria-labelledby="vibration-label"><button data-vibration="off">Выкл</button><button data-vibration="on">Вкл</button></div>
   </div>
 </dialog>
 </main>
@@ -783,38 +792,98 @@ let settledAt;
 let W,H,dx,step,ctx,game,st,li,wins=0,endedAt,clock,fleet,queue,bays,filled,dirty;
 const restart=document.querySelector('#restart');
 const DEFAULT_CURVED=false;
+// Б7. Миниатюры работают только пока открыто окно, не трогают песок уровня.
+function showSamples(panel){
+  const [heap,grains]=Array.from(panel.querySelectorAll('[data-sand] canvas'),c=>c.getContext('2d'));
+  const start=performance.now();
+  let frame,last=-Infinity;
+  function draw(now){
+    if(!panel.open)return;
+    frame=requestAnimationFrame(draw);
+    if(now-last<32)return;
+    last=now;
+    const t=((now-start)%3400)/1000;
+    for(const pen of [heap,grains]){
+      const loose=pen===grains;
+      pen.setTransform(2,0,0,2,0,0);
+      pen.fillStyle='#97d7e2';pen.fillRect(0,0,112,76);
+      pen.globalAlpha=Math.min(1,(3.4-t)*10);
+      const h=54*Math.sqrt(Math.min(t/2.56,1));
+      if(loose){
+        for(let x=-26;x<=26;x++){
+          const rows=Math.round((h-2*Math.abs(x)+Math.cos(x*37))/2);
+          for(let j=0;j<rows;j++){
+            pen.fillStyle=['#1f93b8','#36b7dc','#7fd6ee'][(x*x+7*j+x*j+99)%3];
+            pen.fillRect(55+x*2,74-j*2,1.9,1.9);
+          }
+        }
+      }else{
+        pen.fillStyle='#1f93b8';pen.beginPath();pen.moveTo(56-h*1.04,76);
+        pen.quadraticCurveTo(56-h*.36,76-h,56,76-h);
+        pen.quadraticCurveTo(56+h*.36,76-h,56+h*1.04,76);pen.fill();
+        pen.fillStyle='#36b7dc';pen.fillRect(55,76-h,3,h);
+        pen.beginPath();pen.moveTo(56,76-h);pen.lineTo(56,76);
+        pen.lineTo(56-h*1.04,76);pen.quadraticCurveTo(56-h*.36,76-h,56,76-h);pen.fill();
+      }
+      for(let i=0;i<36;i++){
+        const f=(t*2.9+i*.618)%1;
+        if(t-f/2.9>2.56)continue;
+        const x=Math.sin(i*43)*(loose?10*f:2);
+        pen.fillStyle=i%2?'#7fd6ee':'#1f93b8';
+        pen.fillRect(55+x,f*f*(76-h+Math.abs(x)*.7),2,loose?2:4);
+      }
+      pen.globalAlpha=1;
+    }
+  }
+  draw(start);
+  panel.addEventListener('close',()=>cancelAnimationFrame(frame),{once:true});
+}
+
 const sandSettings=(()=>{
   const panel=document.querySelector('#sand-options');
+  const refresh=[];
   function choice(name,initial,change){
     const key='gamemaker.samosvaly.'+name,buttons=panel.querySelectorAll('[data-'+name+']');
-    let value=initial;
+    let value;
+    const selected=()=>value??(typeof initial==='function'?initial():initial);
     try{
       const saved=localStorage.getItem(key);
       if([...buttons].some(b=>b.dataset[name]===saved))value=saved;
     }catch{}
     function render(){
-      for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset[name]===value));
+      for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset[name]===selected()));
     }
     for(const b of buttons)b.onclick=()=>{
-      const before=value;
+      const before=selected();
       value=b.dataset[name];
       try{localStorage.setItem(key,value)}catch{}
       render();
       if(before!==value)change?.();
     };
     render();
-    return ()=>value;
+    refresh.push(render);
+    return selected;
   }
   const sand=choice('sand','heap');
   const drive=choice('drive',DEFAULT_CURVED?'curve':'straight',changeDrive);
+  const vibration=choice('vibration',()=>Sfx.muted?'off':'on',()=>{
+    if(vibration()==='on')try{navigator.vibrate?.(10)}catch{}
+  });
+  if(!navigator.vibrate){
+    panel.querySelector('#vibration-label').insertAdjacentHTML('beforeend','<small>Здесь недоступна</small>');
+    for(const b of panel.querySelectorAll('[data-vibration]'))b.disabled=true;
+  }
   document.querySelector('#settings').onclick=()=>{
     holds.clear();
-    panel.showModal();
+    for(const render of refresh)render();
+    panel.showModal();panel.scrollTop=0;showSamples(panel);
     panel.querySelector('[aria-pressed=true]').focus({preventScroll:true});
   };
   document.querySelector('#close-settings').onclick=()=>panel.close();
   panel.onclick=e=>{if(e.target===panel)panel.close()};
-  return {get grains(){return sand()==='grains'},get curved(){return drive()==='curve'},get open(){return panel.open}};
+  return {
+    get vibration(){return vibration()==='on'},
+    get grains(){return sand()==='grains'},get curved(){return drive()==='curve'},get open(){return panel.open}};
 })();
 const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t));
 const smooth=t=>t*t*(3-2*t);
@@ -983,7 +1052,9 @@ const life=(()=>{
   function reset(){
     tailDust=winAt&&paper&&!skipped&&clock-winAt>=660?{...paper,at:windAt}:null;
     windAt=null;
-    opened=clock;closed=0;fullAt=winAt=paper=null;skipped=false;
+    if(!winAt)dayTurn=null;
+    if(!dayTurn)opened=clock;
+    closed=0;fullAt=winAt=paper=null;skipped=false;
     burst=[];dust=[];parked=[];released=[];
     if(audio){audio.pour(false);audio.muffle(false)}
     // Готовим подложку в свободное время, до выезда последней машины.
@@ -1026,7 +1097,7 @@ const life=(()=>{
     };
   }
   function pulse(pattern){
-    if(touched&&!Sfx.muted)try{navigator.vibrate?.(pattern)}catch{}
+    if(touched&&sandSettings.vibration)try{navigator.vibrate?.(pattern)}catch{}
   }
   function sent(i){released[i]=clock;pulse(10)}
   function update(){
@@ -1055,21 +1126,48 @@ const life=(()=>{
     warnings();
   }
 
+  // Б20. Рассвет, золото, кремовый, светлая бирюза и полдень.
+  const zenith=[0xe99a72,0xffbe7d,0xffe3b0,0xa9e2ea,0x6dcadd];
+  const horizon=[0xffd9a0,0xffe2a8,0xfff3d2,0xe6f4e4,0xbfe3d8];
+  function tint(a,b,t){
+    return 'rgb('+[16,8,0].map(i=>Math.round(mix(a>>i&255,b>>i&255,t))).join()+')';
+  }
+  function ramp(colors,p){
+    const q=p*(colors.length-1),i=Math.min(colors.length-2,Math.floor(q));
+    return tint(colors[i],colors[i+1],q-i);
+  }
+  // Б26. Четыре ключа на 1800 мс ветра и долёта, без паузы при смене поля.
+  let dayTurn;
+  const evening=[
+    [0x6dcadd,0xb5d6c4,0xf2bd8a,0xe99a72],
+    [0xbfe3d8,0xffe6b4,0xffe0a8,0xffd9a0],
+    [0xfff7c0,0xffe08a,0xffc766,0xffcf6b],
+    [0xffe6b2,0xfbdca4,0xf0bf86,0xebb27a],
+    [0xf0cb89,0xecbf80,0xdfa56c,0xd99a63]
+  ];
   // Ж7, Ж8. Палитра меняется только над рамой.
   function sky(p){
-    const tint=(a,b)=>'rgb('+[16,8,0].map(i=>Math.round(mix(a>>i&255,b>>i&255,p))).join()+')';
-    const top=picture.y-5,sy=top*mix(.87,.35,p),sx=W*.62;
+    if(dayTurn&&clock>=dayTurn.end&&windAt==null)dayTurn=null;
+    const changing=!!dayTurn;
+    const t=changing?clamp((clock-dayTurn.at)/(dayTurn.end-dayTurn.at)):0;
+    const up=changing?ramp(evening[0],t):DEFAULT_CURVED?tint(zenith[0],zenith[4],p):ramp(zenith,p);
+    const down=changing?ramp(evening[1],t):DEFAULT_CURVED?tint(horizon[0],horizon[4],p):ramp(horizon,p);
+    const hue=(i,a,b)=>changing?ramp(evening[i],t):tint(a,b,p);
+    const top=picture.y-5,sx=W*.62;
+    const sy=!changing?top*mix(.87,.35,p):t<.5?
+      mix(top*.35,top+16,ease(2*t)):mix(top+16,top*.87,ease(2*t-1));
     ctx.save();ctx.beginPath();ctx.rect(0,0,W,top);ctx.clip();
-    round(0,0,W,top,0,gradient(0,top,tint(0xe99a72,0x6dcadd),tint(0xffd9a0,0xbfe3d8)));
-    oval(sx,sy,22+6*p,22+6*p,'#fff7c040');
-    oval(sx,sy,14,14,tint(0xffcf6b,0xfff7c0));
+    round(0,0,W,top,0,gradient(0,top,up,down));
+    const halo=22+6*(changing?1-t:p);
+    oval(sx,sy,halo,halo,'#fff7c040');
+    oval(sx,sy,14,14,hue(2,0xffcf6b,0xfff7c0));
     const x=((clock-opened)*.011+W*.42+28)%(W+56)-28;
     for(const [a,b,r] of [[-15,2,8],[-4,-3,11],[9,0,9],[18,3,6]])
       oval(x+a,top*.31+b,r*1.25,r*.8,'#fffdf0aa');
     for(const k of [0,1]){
       ctx.beginPath();ctx.moveTo(0,top);
       for(let i=0;i<=W+3;i+=3)ctx.lineTo(i,top-14+8*k+Math.sin(i*.031+k*3)*8);
-      ctx.lineTo(W,top);ctx.fillStyle=k?tint(0xd99a63,0xf0cb89):tint(0xebb27a,0xffe6b2);ctx.fill();
+      ctx.lineTo(W,top);ctx.fillStyle=k?hue(4,0xd99a63,0xf0cb89):hue(3,0xebb27a,0xffe6b2);ctx.fill();
     }
     ctx.restore();
     ctx.save();ctx.lineWidth=1.5;ctx.lineCap='round';
@@ -1246,7 +1344,10 @@ const life=(()=>{
     if(settledAt==null||st.lost||queue.length||fleet.some(a=>!a.running))return;
     const remaining=Math.max(0,240-(clock-settledAt),...fleet.map(a=>a.duration-a.ms));
     if(remaining>320)return;
-    windAt??=clock+remaining-320;
+    if(windAt==null){
+      windAt=clock+remaining-320;
+      if(!DEFAULT_CURVED)dayTurn={at:windAt,end:windAt+1800};
+    }
     if(paper?.rect!==picture)paper=nextPaper();
     const t=skipped?1:clamp((clock-windAt)/1000);
     const {x,y,w,h}=picture,front=mix(-30,W+40,t);
@@ -1273,7 +1374,14 @@ const life=(()=>{
     }
     ctx.restore();
   }
-  function skip(){if(windAt!=null)skipped=true;tailDust=null}
+  function skip(){
+    if(windAt!=null)skipped=true;
+    if(dayTurn&&dayTurn.end-clock>250){
+      const t=clamp((clock-dayTurn.at)/(dayTurn.end-dayTurn.at));
+      dayTurn={at:clock-250*t/(1-t),end:clock+250};
+    }
+    tailDust=null;
+  }
   function finish(){
     audio?.pour(!Sfx.muted&&fleet.some(a=>a.driving?.stream));
     puff();
