@@ -848,7 +848,6 @@ const R=Rules,log=[],holds=new Map(),ink='#17445a',ivory='#fffbee',tau=Math.PI*2
 let settledAt;
 let W,H,dx,step,ctx,game,st,li,wins=0,endedAt,clock,fleet,queue,bays,filled,dirty;
 const restart=document.querySelector('#restart');
-const DEFAULT_CURVED=false;
 // Б7. Обе пробы работают только при открытых настройках. У них свой
 // песок, но правую насыпь рассчитывает та же модель, что и на поле.
 function showSamples(panel){
@@ -995,7 +994,7 @@ const colorMarks=(()=>{
       const fits=({x,y})=>x>=picture.x+10&&x<=picture.x+picture.w-10&&
         y>=picture.y+10&&y<=picture.y+picture.h-10&&
         groups.every(({label:b})=>Math.hypot(Math.max(0,Math.abs(x-b.x)-b.w/2),
-          Math.max(0,Math.abs(y-b.y)-b.h/2))>=9.5)&&
+          Math.max(0,Math.abs(y-b.y)-b.h/2))>=10.5)&&
         [...positions.values()].every(p=>Math.hypot(x-p.x,y-p.y)>=19)&&
         ctx.isPointInPath(q.path,x,y)&&!ctx.isPointInStroke(q.path,x,y);
       const {x,y}=q.label,dx=x>W*.76?-24:24;
@@ -1069,7 +1068,8 @@ const askPicture=(()=>{
     const {x,y}=answer.zone.label,k=1+.12*Math.sin((clock-answer.at)*.007);
     ctx.save();ctx.globalAlpha*=answer.alpha;
     ctx.shadowColor='#ffd766';ctx.shadowBlur=14;
-    round(x-18*k,y-14*k,36*k,28*k,13,null,'#ffbf23',4);
+    const w=plateWidth(answer.zone.n)/2+4*k,h=14+4*k;
+    round(x-w,y-h,w*2,h*2,10,null,'#ffbf23',4);
     ctx.restore();
   }
   return {ask,update,truck,backdrop,number,clear(){answer=null}};
@@ -1149,47 +1149,54 @@ const zoneReveal=(()=>{
 
 const sandSettings=(()=>{
   const panel=document.querySelector('#sand-options');
-  const refresh=[];
+  const prefix='gamemaker.samosvaly.',version=2;
+  const defaults={yard:'warm',shapes:'soft',sand:'grains',drive:'curve',flourish:'off',contour:'calm'};
+  // Сначала все шесть значений, затем номер версии. Даже при запрете
+  // записи для этой партии используем новые настройки, а не старые ключи.
+  let migrated=false;
+  try{
+    if(!(Number(localStorage.getItem(prefix+'settingsVersion'))>=version)){
+      migrated=true;
+      for(const [name,value] of Object.entries(defaults))localStorage.setItem(prefix+name,value);
+      localStorage.setItem(prefix+'settingsVersion',String(version));
+    }
+  }catch{}
   function choice(name,initial,change){
-    const key='gamemaker.samosvaly.'+name,buttons=panel.querySelectorAll('[data-'+name+']');
-    let value;
-    const selected=()=>value??(typeof initial==='function'?initial():initial);
+    const key=prefix+name,buttons=panel.querySelectorAll('[data-'+name+']');
+    let value=initial;
     try{
-      const saved=localStorage.getItem(key);
+      const saved=migrated&&Object.hasOwn(defaults,name)?initial:localStorage.getItem(key);
       if([...buttons].some(b=>b.dataset[name]===saved))value=saved;
     }catch{}
     function render(){
-      for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset[name]===selected()));
+      for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset[name]===value));
     }
     for(const b of buttons)b.onclick=()=>{
-      const before=selected();
+      const before=value;
       value=b.dataset[name];
       try{localStorage.setItem(key,value)}catch{}
       render();
       if(before!==value)change?.();
     };
     render();
-    refresh.push(render);
-    return selected;
+    return ()=>value;
   }
-  if(DEFAULT_CURVED)for(const e of panel.querySelectorAll('#yard-label,[aria-labelledby="yard-label"],#shapes-label,[aria-labelledby="shapes-label"]'))e.remove();
-  const yard=choice('yard','classic',()=>{dirty=true});
-  const shapes=choice('shapes','classic',changeDrawing);
-  const sand=choice('sand','heap');
-  const drive=choice('drive',DEFAULT_CURVED?'curve':'straight',changeDrive);
-  const flourish=choice('flourish','on');
+  const yard=choice('yard',defaults.yard,()=>{dirty=true});
+  const shapes=choice('shapes',defaults.shapes,changeDrawing);
+  const sand=choice('sand',defaults.sand);
+  const drive=choice('drive',defaults.drive,changeDrive);
+  const flourish=choice('flourish',defaults.flourish);
   const marks=choice('marks','off');
-  const vibration=choice('vibration',()=>Sfx.muted?'off':'on',()=>{
+  const vibration=choice('vibration','off',()=>{
     if(vibration()==='on')try{navigator.vibrate?.(10)}catch{}
   });
   if(!navigator.vibrate){
     panel.querySelector('#vibration-label').insertAdjacentHTML('beforeend','<small>Здесь недоступна</small>');
     for(const b of panel.querySelectorAll('[data-vibration]'))b.disabled=true;
   }
-  const contour=choice('contour','ties');
+  const contour=choice('contour',defaults.contour);
   document.querySelector('#settings').onclick=()=>{
     holds.clear();
-    for(const render of refresh)render();
     panel.showModal();panel.scrollTop=0;showSamples(panel);
     panel.querySelector('[aria-pressed=true]').focus({preventScroll:true});
   };
@@ -1379,7 +1386,7 @@ function boxes(){
 // Резервы st.remaining и st.bays могут опережать картинку на много рейсов.
 const life=(()=>{
   // Д6. Вырез экрана учитываем только для кнопок, поле остаётся на месте.
-  if(!DEFAULT_CURVED)document.querySelector('main').classList.add('dunes');
+  document.querySelector('main').classList.add('dunes');
   const notes=[262,294,330,392,440,523,587,659];
   const ease=t=>smooth(clamp(t));
   let opened,closed,fullAt,winAt,windAt,paper,tailDust,skipped,burst,dust,parked,released;
@@ -1474,7 +1481,7 @@ const life=(()=>{
     }
     if(endedAt&&!st.lost&&!winAt){winAt=endedAt;pulse([18,70,28])}
     if(windAt==null)startWind();
-    if(windAt==null||DEFAULT_CURVED||fullAt!=null)warnings();
+    if(windAt==null||fullAt!=null)warnings();
   }
 
   // Б20. Рассвет, золото, кремовый, светлая бирюза и полдень.
@@ -1501,8 +1508,8 @@ const life=(()=>{
   function buildSky(top){
     const scale=Math.min(1,(W*.94-188)/184),right=W*.97-44;
     const signX=Math.min(W/2+26,right-40-92*scale);
-    const sx=DEFAULT_CURVED?W*.62:(signX+92*scale+right)/2;
-    const dawn=DEFAULT_CURVED?top*.87:Math.min(top*.87,top-32+8*Math.sin(sx*.031));
+    const sx=(signX+92*scale+right)/2;
+    const dawn=Math.min(top*.87,top-32+8*Math.sin(sx*.031));
     const dunes=[0,1].map(k=>{
       const path=new Path2D();path.moveTo(0,top);
       for(let i=0;i<=W+3;i+=3)path.lineTo(i,top-14+8*k+Math.sin(i*.031+k*3)*8);
@@ -1517,7 +1524,7 @@ const life=(()=>{
         pen.fillStyle=g;pen.fillRect(0,0,2,c.height);return c;
       });
     }
-    const day=DEFAULT_CURVED?strips([zenith[0],zenith[4]],[horizon[0],horizon[4]]):strips(zenith,horizon);
+    const day=strips(zenith,horizon);
     return {W,top,sx,dawn,dunes,signX,scale,day,dusk:strips(evening[0],evening[1])};
   }
   // Ж7, Ж8. Палитра меняется только над рамой.
@@ -1556,12 +1563,6 @@ const life=(()=>{
   }
 
   // Ж9, Ж14. Число рисуется в исходной точке, пружинит только подложка.
-  function plate(q){
-    const t=clock-q.hitAt,u=clock-q.shrinkAt;
-    const w=q.n>=10?28:u<90?20+8*(1-u/90)**2:20;
-    const k=t<90?1+(q.n<=5?mix(.05,.17,(5-q.n)/4):.05*Math.abs(Math.sin(clock/110)))*(1-ease((t-45)/45)):1;
-    return {w:w*k,h:q.label.h*k};
-  }
   function pop(){
     burst=burst.filter(q=>clock-q.hitAt<850);
     for(const q of burst)sandFeel.sink(q);
@@ -1703,8 +1704,8 @@ const life=(()=>{
   function drawBackdrop(){
     // На слое подсказок до теней и пыли, под 3D-машинами и песчинками.
     sky(smooth(closed/game.zones.length));
-    if(!DEFAULT_CURVED)sign();
-    if(!DEFAULT_CURVED)badges();
+    sign();
+    badges();
     for(const pad of pads)drawPad(pad);
     pads.length=0;
   }
@@ -1794,13 +1795,13 @@ const life=(()=>{
     const remaining=Math.max(0,240-(clock-settledAt),...fleet.map(a=>a.duration-a.ms));
     if(remaining>320)return;
     windAt=clock+remaining-320;
-    if(!DEFAULT_CURVED)dayTurn={from:li,at:windAt,end:windAt+1800};
+    dayTurn={from:li,at:windAt,end:windAt+1800};
   }
   // А2. Снимаем готовый рельеф до теней машин, чисел и ветра.
   // На время полёта этот же снимок остаётся под фронтом ветра.
   let card,finishedSand;
   function surface(){
-    if(DEFAULT_CURVED||windAt==null){sandFeel.surface();return}
+    if(windAt==null){sandFeel.surface();return}
     if(finishedSand?.box===picture){
       const {image,x,y}=finishedSand;
       ctx.drawImage(image,x,y,image.width/2,image.height/2);
@@ -1900,12 +1901,12 @@ const life=(()=>{
     audio?.pour(!Sfx.muted&&fleet.some(a=>a.driving?.stream));
     puff();
   }
-  return {refreshPaper(){paper=nextPaper()},world,reset,sent,update,plate,pop,ground,platform,surface,drawBackdrop,miss,park,headlights,wind,finish,skip,
+  return {refreshPaper(){paper=nextPaper()},world,reset,sent,update,pop,ground,platform,surface,drawBackdrop,miss,park,headlights,wind,finish,skip,
     get winding(){return windAt!=null}};
 })();
 
 // Эффекты двора в основной игре. Скорость и диспетчеризация остаются в traffic.js.
-const yardFeel=DEFAULT_CURVED?null:(()=>{
+const yardFeel=(()=>{
   // А4. Сторону определяет въезд в карман, даже если машина
   // подъезжает с другого края экрана после размена мест.
   function signal(a){
@@ -2121,6 +2122,7 @@ const yardFeel=DEFAULT_CURVED?null:(()=>{
 
 const labels=[[{"w":338.4,"h":268,"items":[{"x":322.5,"y":18.625},{"x":214.5,"y":12.125},{"x":165.5,"y":23.625},{"x":35,"y":12.125},{"x":102.5,"y":16.625},{"x":31,"y":122.125},{"x":70,"y":64.625},{"x":24,"y":75.125},{"x":235,"y":38.625},{"x":275.5,"y":43.125},{"x":47,"y":40.625},{"x":122,"y":26.125,"dx":0,"dy":16,"r":2.387202178019147},{"x":299.5,"y":26.125,"dx":16,"dy":0,"r":2.482246162657712},{"x":284,"y":121.625},{"x":243.5,"y":167.125,"dx":17.064252305862055,"dy":-29.55615198692746,"r":2.5},{"x":200.5,"y":64.625},{"x":124,"y":64.625},{"x":314.5,"y":64.625},{"x":269.5,"y":88.625},{"x":322.5,"y":89.625},{"x":101,"y":123.625},{"x":164,"y":97.625},{"x":225,"y":123.625},{"x":42,"y":88.625,"dx":16,"dy":0,"r":2.263975444393381},{"x":116.5,"y":106.125},{"x":207.5,"y":93.125,"dx":16,"dy":0,"r":2.5},{"x":213,"y":106.125,"dx":0,"dy":16,"r":2.5},{"x":178,"y":116.125,"dx":0,"dy":-16,"r":2.5},{"x":14.5,"y":160.625},{"x":164,"y":124.125,"dx":0,"dy":16,"r":2.5},{"x":201,"y":142.625},{"x":116,"y":150.625},{"x":163.5,"y":131.625,"dx":16,"dy":0,"r":2.3742391215719243},{"x":45,"y":172.125},{"x":78.5,"y":162.625},{"x":276.5,"y":166.625},{"x":314.5,"y":160.125},{"x":206.5,"y":190.625},{"x":151,"y":202.125},{"x":149,"y":172.625},{"x":122.5,"y":176.625,"dx":16,"dy":0,"r":2.5},{"x":14.01,"y":189.125},{"x":315.5,"y":188.625},{"x":320.5,"y":208.125},{"x":314.5,"y":238.625},{"x":44,"y":208.625},{"x":181.5,"y":257.625},{"x":89.5,"y":256.125},{"x":107,"y":189.125,"dx":0,"dy":16,"r":2.4136799296643066},{"x":116,"y":225.625},{"x":211,"y":225.125},{"x":261.5,"y":232.125},{"x":60,"y":232.125},{"x":168,"y":225.125,"dx":16,"dy":0,"r":2.5},{"x":14.01,"y":257.99},{"x":292,"y":257.99}]},{"w":369.41999999999996,"h":323,"items":[{"x":351,"y":24.125},{"x":237,"y":14.625},{"x":180.5,"y":28.625},{"x":38.5,"y":16.125},{"x":113,"y":21.625},{"x":34,"y":147.125},{"x":80,"y":75.125},{"x":26,"y":93.125},{"x":257.5,"y":48.125},{"x":301,"y":51.625},{"x":54,"y":51.125},{"x":132,"y":31.625,"dx":0,"dy":16,"r":2.5},{"x":327,"y":31.625,"dx":16,"dy":0,"r":2.5},{"x":310,"y":146.625},{"x":265.5,"y":196.125,"dx":19.87124362384168,"dy":-25.896708880499602,"r":2.5},{"x":231.5,"y":80.625},{"x":135.5,"y":80.625},{"x":336,"y":80.625},{"x":294.5,"y":106.125},{"x":354,"y":141.625},{"x":119,"y":149.625},{"x":179.5,"y":115.125},{"x":242.5,"y":149.625},{"x":42.5,"y":107.125,"dx":16,"dy":0,"r":2.5},{"x":128,"y":127.625},{"x":227,"y":112.125,"dx":16,"dy":0,"r":2.5},{"x":232,"y":127.125},{"x":193.5,"y":139.625,"dx":0,"dy":-16,"r":2.5},{"x":15.5,"y":193.625},{"x":179,"y":149.625,"dx":0,"dy":16,"r":2.5},{"x":220.5,"y":173.125},{"x":126.5,"y":180.125},{"x":179,"y":158.625,"dx":16,"dy":0,"r":2.5},{"x":49,"y":207.625},{"x":85.5,"y":196.125},{"x":302,"y":201.125},{"x":343.5,"y":192.625},{"x":224,"y":229.125},{"x":165,"y":243.625},{"x":163,"y":208.125},{"x":133.5,"y":212.625,"dx":16,"dy":0,"r":2.5},{"x":14.5,"y":227.625},{"x":351,"y":226.125},{"x":341,"y":248.625},{"x":343,"y":288.125},{"x":48,"y":251.625},{"x":193,"y":311.625},{"x":89,"y":306.125},{"x":115.5,"y":228.125,"dx":0,"dy":16,"r":2.5},{"x":126.5,"y":271.625},{"x":241,"y":271.125},{"x":282,"y":282.125},{"x":67,"y":282.125},{"x":181,"y":271.125,"dx":16,"dy":0,"r":2.5},{"x":14.01,"y":312.99},{"x":338,"y":311.625}]},{"w":366.59999999999997,"h":370,"items":[{"x":347,"y":26.625},{"x":235,"y":18.125},{"x":179.5,"y":32.625},{"x":38,"y":18.125},{"x":113,"y":25.125},{"x":34,"y":168.125},{"x":82,"y":84.625},{"x":26.5,"y":108.125},{"x":255.5,"y":55.125},{"x":298.5,"y":59.125},{"x":54,"y":58.625},{"x":133.5,"y":36.125,"dx":0,"dy":16,"r":2.5},{"x":324.5,"y":36.125,"dx":16,"dy":0,"r":2.5},{"x":307.5,"y":167.625},{"x":263.5,"y":220.125,"dx":17.417035825149696,"dy":-22.69832300701941,"r":2.5},{"x":232.5,"y":94.125},{"x":134,"y":94.125},{"x":332.5,"y":92.125},{"x":292.5,"y":121.625},{"x":350.5,"y":130.125},{"x":115,"y":169.625},{"x":178,"y":130.125},{"x":236,"y":170.625},{"x":42,"y":122.625,"dx":16,"dy":0,"r":2.5},{"x":127,"y":146.125},{"x":225,"y":128.625,"dx":16,"dy":0,"r":2.5},{"x":230.5,"y":145.625},{"x":192,"y":159.625,"dx":0,"dy":-16,"r":2.5},{"x":15.5,"y":220.625},{"x":177.5,"y":171.625,"dx":0,"dy":16,"r":2.5},{"x":219.5,"y":199.625},{"x":125.5,"y":206.125},{"x":179,"y":181.625,"dx":16,"dy":0,"r":2.5},{"x":49,"y":237.625},{"x":84.5,"y":225.125},{"x":299.5,"y":230.125},{"x":341,"y":220.625},{"x":222.5,"y":265.125},{"x":163.5,"y":279.125},{"x":161.5,"y":238.125},{"x":132,"y":243.125,"dx":16,"dy":0,"r":2.5},{"x":15,"y":262.125},{"x":350,"y":259.125},{"x":322.5,"y":282.625},{"x":337.5,"y":331.625},{"x":48,"y":288.125},{"x":197,"y":356.125},{"x":70.5,"y":349.125},{"x":115,"y":261.125,"dx":0,"dy":16,"r":2.5},{"x":126,"y":311.625},{"x":228.5,"y":310.625},{"x":277,"y":325.125},{"x":66.5,"y":325.125},{"x":179.5,"y":310.625,"dx":16,"dy":0,"r":2.5},{"x":14.01,"y":359.99},{"x":330,"y":358.125}]}],[{"w":338.4,"h":268,"items":[{"x":299,"y":16.625},{"x":32,"y":18.125},{"x":77.5,"y":34.125},{"x":136.5,"y":66.125},{"x":128,"y":28.125},{"x":171.5,"y":12.125},{"x":107.5,"y":18.125,"dx":0,"dy":16,"r":2.5},{"x":184.5,"y":57.625},{"x":221.5,"y":58.125},{"x":263,"y":39.125},{"x":334.5,"y":19.625,"dx":-16,"dy":3.552713678800501e-15,"r":2.5},{"x":202.5,"y":29.125},{"x":289.5,"y":87.625},{"x":320.5,"y":51.625},{"x":22,"y":34.625,"dx":16,"dy":0,"r":2.5},{"x":15.5,"y":66.625},{"x":35.5,"y":97.625},{"x":46,"y":55.125,"dx":0,"dy":16,"r":2.5},{"x":271,"y":60.125,"dx":0,"dy":16,"r":2.5},{"x":57,"y":83.125,"dx":0,"dy":16,"r":2.5},{"x":78.5,"y":107.125},{"x":137.5,"y":112.625},{"x":240.5,"y":112.125},{"x":182,"y":112.625},{"x":330,"y":79.125,"dx":-6.592310519120872,"dy":15.915245462636449,"r":2.5},{"x":244.5,"y":90.625,"dx":0,"dy":16,"r":2.5},{"x":86,"y":88.625,"dx":0,"dy":16,"r":2.5},{"x":311,"y":116.625},{"x":16,"y":125.625},{"x":106,"y":112.625,"dx":16,"dy":0,"r":2.4019438271355367},{"x":208,"y":112.625,"dx":0,"dy":16,"r":2.1800750168200618},{"x":107,"y":122.125,"dx":0,"dy":16,"r":2.5},{"x":208.5,"y":122.125,"dx":0,"dy":16,"r":2.5},{"x":161.5,"y":208.125},{"x":95.5,"y":144.625},{"x":220.5,"y":146.125},{"x":159,"y":175.125},{"x":273,"y":149.125,"dx":-2.106439961398337,"dy":16,"r":2.5},{"x":314,"y":136.625,"dx":0,"dy":16,"r":2.2828786981123486},{"x":314,"y":156.125},{"x":289,"y":187.125},{"x":334.5,"y":161.625,"dx":-10.514490018860272,"dy":25.384224404969075,"r":2.5},{"x":161,"y":146.625},{"x":45.5,"y":155.625,"dx":0,"dy":16,"r":2.5},{"x":47.5,"y":182.125},{"x":87.5,"y":261.125,"dx":0,"dy":-16,"r":2.5},{"x":15,"y":218.625},{"x":3,"y":169.625,"dx":16,"dy":0,"r":2.5},{"x":13,"y":171.625,"dx":2.106439961398337,"dy":16,"r":2.5},{"x":296,"y":213.125},{"x":238.5,"y":172.125},{"x":198.5,"y":208.125},{"x":244.5,"y":214.125},{"x":23.5,"y":163.625,"dx":16,"dy":0,"r":2.5},{"x":79,"y":168.125,"dx":0,"dy":16,"r":2.5},{"x":162.5,"y":160.125,"dx":16,"dy":0,"r":2.4249258789316994},{"x":279,"y":168.125},{"x":110.5,"y":198.125},{"x":332,"y":225.625,"dx":-8.520632706293327,"dy":31.79943417251974,"r":2.5},{"x":72,"y":209.625,"dx":0,"dy":16,"r":2.5},{"x":66,"y":234.125},{"x":292,"y":242.125},{"x":175.5,"y":251.125},{"x":116.5,"y":229.625},{"x":192,"y":225.125,"dx":0,"dy":16,"r":2.5},{"x":114.5,"y":252.125,"dx":0,"dy":-24,"r":2.5},{"x":256,"y":257.125,"dx":-10.5144900188603,"dy":-25.384224404969075,"r":2.5},{"x":312,"y":257.99},{"x":40,"y":261.625,"dx":14.035442898203016,"dy":-24.310100206419378,"r":2.5}]},{"w":369.41999999999996,"h":323,"items":[{"x":326.5,"y":20.125},{"x":34,"y":24.125},{"x":85,"y":38.625},{"x":149,"y":79.625},{"x":138,"y":32.625},{"x":194,"y":12.125},{"x":117,"y":22.125,"dx":0,"dy":16,"r":2.5},{"x":201,"y":69.625},{"x":241.5,"y":70.625},{"x":287,"y":47.625},{"x":365,"y":23.125,"dx":-16,"dy":3.552713678800501e-15,"r":2.5},{"x":218.5,"y":35.125},{"x":316.5,"y":106.625},{"x":349.5,"y":62.625},{"x":24,"y":41.625,"dx":16,"dy":0,"r":2.5},{"x":18.5,"y":79.625},{"x":38,"y":117.625},{"x":50,"y":66.625,"dx":0,"dy":16,"r":2.5},{"x":296,"y":72.625,"dx":0,"dy":16,"r":2.5},{"x":62,"y":99.125,"dx":0,"dy":16,"r":2.5},{"x":87.5,"y":127.125},{"x":150,"y":135.625},{"x":265.5,"y":133.125},{"x":200,"y":136.125},{"x":355,"y":97.125},{"x":266.5,"y":108.625},{"x":94,"y":106.625},{"x":339.5,"y":140.625},{"x":17.5,"y":151.625},{"x":115.5,"y":135.625,"dx":16,"dy":0,"r":2.5},{"x":227,"y":135.625,"dx":0,"dy":16,"r":2.5},{"x":119,"y":145.625},{"x":231,"y":147.125},{"x":176,"y":251.125},{"x":104.5,"y":174.125},{"x":241,"y":178.625},{"x":172,"y":210.125},{"x":294.5,"y":185.125},{"x":343,"y":164.625,"dx":0,"dy":16,"r":2.5},{"x":342,"y":188.125},{"x":315.5,"y":224.625},{"x":365.5,"y":201.625,"dx":-12.480953292412039,"dy":16.265495007917337,"r":2.5},{"x":175.5,"y":177.125},{"x":50,"y":187.625,"dx":0,"dy":16,"r":2.5},{"x":51.5,"y":219.125},{"x":99.5,"y":312.99},{"x":15,"y":267.625},{"x":3.5,"y":204.625,"dx":16,"dy":0,"r":2.5},{"x":14.5,"y":206.625,"dx":1.7763568394002505e-15,"dy":16,"r":2.5},{"x":323,"y":257.125},{"x":260.5,"y":207.125},{"x":215.5,"y":253.625},{"x":267,"y":258.125},{"x":25,"y":197.625,"dx":16,"dy":0,"r":2.5},{"x":86,"y":202.625,"dx":0,"dy":16,"r":2.5},{"x":176.5,"y":193.125,"dx":16,"dy":0,"r":2.5},{"x":304.5,"y":202.125},{"x":120.5,"y":237.125},{"x":361,"y":296.625,"dx":-6.592310519120872,"dy":15.915245462636449,"r":2.5},{"x":78.5,"y":252.625,"dx":0,"dy":16,"r":2.5},{"x":72,"y":282.125},{"x":322,"y":293.125},{"x":154,"y":301.125},{"x":127,"y":276.625},{"x":214,"y":271.125,"dx":0,"dy":16,"r":2.5},{"x":124.5,"y":304.125,"dx":0,"dy":-26,"r":2.5},{"x":279,"y":310.125,"dx":-12.064534948027188,"dy":-29.126363895251416,"r":2.5},{"x":340.5,"y":312.99},{"x":44,"y":315.625,"dx":15.04649023413399,"dy":-26.061285561109003,"r":2.5}]},{"w":366.59999999999997,"h":370,"items":[{"x":324,"y":23.125},{"x":34,"y":29.125},{"x":84.5,"y":43.125},{"x":147.5,"y":91.125},{"x":137,"y":36.125},{"x":197,"y":12.125},{"x":111.5,"y":25.625},{"x":199.5,"y":79.625},{"x":245.5,"y":47.625},{"x":285,"y":54.125},{"x":362,"y":26.125,"dx":-16,"dy":3.552713678800501e-15,"r":2.5},{"x":215.5,"y":42.625},{"x":314,"y":121.625},{"x":347,"y":71.625},{"x":23.5,"y":47.125,"dx":16,"dy":0,"r":2.5},{"x":18.5,"y":90.625},{"x":38,"y":136.125},{"x":49.5,"y":76.125},{"x":294,"y":83.125,"dx":0,"dy":16,"r":2.5},{"x":61.5,"y":112.625,"dx":0,"dy":16,"r":2.5},{"x":86,"y":143.625},{"x":149,"y":155.125},{"x":263.5,"y":150.625},{"x":198.5,"y":155.625},{"x":351,"y":111.625},{"x":264.5,"y":124.625},{"x":93.5,"y":122.125},{"x":337,"y":161.125},{"x":17,"y":173.625},{"x":115,"y":155.125,"dx":16,"dy":0,"r":2.5},{"x":223,"y":155.125,"dx":0,"dy":16,"r":2.5},{"x":117.5,"y":166.625},{"x":229,"y":168.625},{"x":175,"y":287.625},{"x":103.5,"y":199.625},{"x":239,"y":206.125},{"x":169,"y":243.125},{"x":301.5,"y":202.625},{"x":340.5,"y":188.625,"dx":0,"dy":16,"r":2.5},{"x":339.5,"y":215.625},{"x":314,"y":255.625},{"x":362.5,"y":225.125,"dx":-13.022436485962146,"dy":22.555521632025147,"r":2.5},{"x":173,"y":202.125},{"x":49.5,"y":214.625},{"x":51.5,"y":251.125},{"x":98.5,"y":359.99},{"x":15,"y":307.625},{"x":3.5,"y":234.625,"dx":16,"dy":0,"r":2.5},{"x":15,"y":236.625,"dx":1.7763568394002505e-15,"dy":16,"r":2.5},{"x":321,"y":294.625},{"x":258.5,"y":237.625},{"x":214,"y":292.125},{"x":265,"y":295.625},{"x":25,"y":226.125,"dx":16,"dy":0,"r":2.5},{"x":85,"y":232.125,"dx":0,"dy":16,"r":2.5},{"x":176,"y":221.125,"dx":16,"dy":0,"r":2.5},{"x":302.5,"y":231.625},{"x":119.5,"y":271.625},{"x":357.5,"y":340.625,"dx":-6.592310519120872,"dy":15.915245462636449,"r":2.5},{"x":73.5,"y":289.625},{"x":71.5,"y":323.125},{"x":319,"y":335.625},{"x":160.5,"y":346.625},{"x":126,"y":317.125},{"x":210.5,"y":310.625,"dx":0,"dy":16,"r":2.5},{"x":123,"y":348.625,"dx":0,"dy":-28,"r":2.5},{"x":276,"y":355.625,"dx":-12.837659138750894,"dy":-30.992850801895372,"r":2.5},{"x":336.5,"y":359.99},{"x":43,"y":361.625,"dx":16.05599192523804,"dy":-27.809793780427924,"r":2.5}]}]]
 ;
+if(typeof module!=='undefined')module.exports={neighbours,placeLabels,plateWidth,plateSize};
 // Один объект на зону на весь уровень. Номер в очереди резервирует
 // единицу площади, видимое списание наступает только при падении.
 function frontier(R,game,left){
@@ -2174,15 +2176,64 @@ function frontier(R,game,left){
   return {all,visible,settle,drop,painted,sand,get groups(){return groups}};
 }
 
+// Два контура могут быть видны одновременно, если для открытия
+// одного не обязательно засыпать другой (в том числе через цепочку).
+function neighbours(game){
+  const deps=[];
+  function need(id){
+    if(deps[id])return deps[id];
+    const paths=game.zones[id].windows.map(win=>new Set(win.below.flatMap(i=>[i,...need(i)])));
+    return deps[id]=new Set([...paths[0]].filter(i=>paths.every(s=>s.has(i))));
+  }
+  return game.zones.map((_,i)=>game.zones.map((_,j)=>i!==j&&!need(i).has(j)&&!need(j).has(i)));
+}
+
+// Цифры остаются одного размера. На каждую следующую добавляем 10 точек.
+function plateWidth(n){return 14+10*String(n).length}
+function plateSize(q,now){
+  const t=now-q.hitAt,u=now-q.shrinkAt;
+  const w=plateWidth(q.n)+(q.n<10&&u<90?10*(1-u/90)**2:0);
+  const k=t<90?1+(q.n<=5?mix(.05,.17,(5-q.n)/4):.05*Math.abs(Math.sin(now/110)))*(1-smooth(clamp((t-45)/45))):1;
+  return {w:Math.min(w*k,w+2),h:Math.min(28*k,30)};
+}
 function placeLabels(groups,g,layouts){
+  if(groups.every(q=>q.label))return;
   const w=g.cw*48,h=g.ch*56;
   const layout=layouts.reduce((a,b)=>Math.hypot(b.w-w,b.h-h)<Math.hypot(a.w-w,a.h-h)?b:a);
-  for(const q of groups){
+  // В игре размещаем сразу все зоны. При проверке одного состояния
+  // переданы только видимые соседи, поэтому разводим каждую пару.
+  const near=groups.length===layout.items.length?neighbours({zones:groups}):null;
+  const placed=groups.filter(q=>q.label);
+  // Углы и края оставляют меньше свободы, занимаем их первыми.
+  function room(q){
+    const {x,y,dx=0,dy=0}=layout.items[q.id];
+    return Math.min(x+dx,layout.w-x-dx)*Math.min(y+dy,layout.h-y-dy);
+  }
+  for(const q of [...groups].sort((a,b)=>room(a)-room(b))){
     if(q.label)continue;
     const {x,y,dx=0,dy=0,r}=layout.items[q.id];
     const ax=g.x+x*w/layout.w,ay=g.y+y*h/layout.h;
-    q.label={x:ax+dx,y:ay+dy,w:q.cells.length<10?20:28,h:20,font:16,
-      anchor:r?{x:ax,y:ay,r}:null};
+    const width=plateWidth(q.cells.length);
+    const left=g.x+width/2+1.01,right=g.x+w-width/2-1.01,top=g.y+15.01,bottom=g.y+h-15.01;
+    const px=Math.max(left,Math.min(right,ax+dx)),py=Math.max(top,Math.min(bottom,ay+dy));
+    const boxes=placed.filter(b=>!near||near[q.id][b.id]).map(b=>b.label);
+    const fits=(x,y)=>boxes.every(b=>Math.abs(b.x-x)>=(b.w+width)/2+3||Math.abs(b.y-y)>=31);
+    let best=Infinity,bx=px,by=py;
+    if(!fits(px,py)){
+      const xs=[px],ys=[py];
+      for(const b of boxes){
+        const d=(b.w+width)/2+3.01;
+        xs.push(b.x-d,b.x+d);ys.push(b.y-31.01,b.y+31.01);
+      }
+      for(const u of xs)for(const v of ys){
+        const d=(u-px)**2+(v-py)**2;
+        if(d<best&&u>=left&&u<=right&&v>=top&&v<=bottom&&fits(u,v)){
+          best=d;bx=u;by=v;
+        }
+      }
+    }
+    q.label={x:bx,y:by,w:width,h:28,font:16,anchor:r?{x:ax,y:ay,r}:null};
+    placed.push(q);
   }
 }
 const truckLabels=[];
@@ -2539,6 +2590,12 @@ function leader(label,boxes){
   }
   return {x:x+end*dx,y:y+end*dy,full:end===1};
 }
+function drawPlate(n,c,x,y,w,h,font){
+  round(x-w/2,y-h/2,w,h,6.5,'#102331');
+  round(x-w/2+1.25,y-h/2+1.25,w-2.5,h-2.5,5.25,'white');
+  round(x-w/2+2.5,y-h/2+2.5,w-5,h-5,4,paint[c]);
+  text(n,x,y,font,'white',4,'#183247');
+}
 function regionNumbers(){
   ctx.save();
   for(const {label,reveal} of groups)if(label.anchor&&!reveal){
@@ -2553,16 +2610,13 @@ function regionNumbers(){
     }
   }
   for(const q of groups){
-    const {n,c,label:{x,y,font}}=q,{w,h}=life.plate(q);
+    const {n,c,label:{x,y,font}}=q,{w,h}=plateSize(q,clock);
     if(q.reveal){
       if(q.reveal.t<550)continue;
       oval(x,y+9,14,3.5,'#3a211044');
       ctx.save();ctx.translate(0,q.reveal.dy);
     }
-    round(x-w/2,y-h/2,w,h,9,'#102331');
-    round(x-w/2+1.25,y-h/2+1.25,w-2.5,h-2.5,7.75,'white');
-    round(x-w/2+2.5,y-h/2+2.5,w-5,h-5,6.5,paint[c]);
-    text(n,x,y+0.5,font,['K','D','G'].includes(c)?'white':'black');
+    drawPlate(n,c,x,y,w,h,font);
     if(q.reveal)ctx.restore();
     if(typeof sandSettings!=='undefined'&&sandSettings.marks)colorMarks.field(q);
     chips.push(rect(x-w/2,y-h/2+(q.reveal?.dy??0),w,h));
@@ -3760,10 +3814,7 @@ const sandFeel=(()=>{
       ctx.save();ctx.translate(x,y+7*k);
       ctx.scale(1+.12*Math.sin(k*3)*(1-k)-.25*k,1-.75*smooth(k));
       ctx.globalAlpha=1-k*k;
-      round(-11,-11,22,22,9,'#102331');
-      round(-9.8,-9.8,19.6,19.6,8,'white');
-      round(-8.5,-8.5,17,17,7,paint[c]);
-      text(0,0,.5,font,'KDG'.includes(c)?'white':'black');
+      drawPlate(0,c,0,0,plateWidth(0),28,font);
       ctx.restore();
       ctx.save();ctx.clip(path);
       oval(x,y+16,24*smooth(clamp(k*1.6)),15*k,texture[c]);
@@ -4326,11 +4377,10 @@ function roll(y,i,dt){
 }
 // Б3. Проверяем дорогу на момент прибытия к старой точке stage.
 // Открытый проезд бронируется на время обычного разгона в 208 мс.
-const gateAtPad=typeof DEFAULT_CURVED==='undefined'||!DEFAULT_CURVED;
 function approachGate(a,lead,dt){
   const i=+a.m,head=lane(i).y;
   const first=lead===undefined||lead+pitch()<=head;
-  if(gateAtPad&&a.y<=head&&first&&!a.launch){
+  if(a.y<=head&&first&&!a.launch){
     const delay=208-quantum;
     const waiting=a.to>=0&&fleet.some(b=>b!==a&&b.to>=0&&
       (a===queue[0]||fleet.indexOf(b)<fleet.indexOf(a)));
@@ -4354,7 +4404,7 @@ function lineUp(dt){
   const tails=[0,1,2].map(tail);
   for(const a of queue)if(a.from<0){
     const i=+a.m;
-    if(!a.launch)a.y=Math.max(roll(a.y,i,dt),tails[i]+pitch(),gateAtPad?lane(i).y:-Infinity);
+    if(!a.launch)a.y=Math.max(roll(a.y,i,dt),tails[i]+pitch(),lane(i).y);
     tails[i]=a.y;
   }
   for(const [i,row] of st.yard.entries()){
@@ -4379,7 +4429,7 @@ function stepTraffic(dt=quantum){
   // Пока один рейс заканчивается, следующая машина может пройти
   // свои 208 мс по двору. На дороге по-прежнему максимум три машины.
   const next=queue[0];
-  if(gateAtPad&&next?.from<0&&fleet.length===3&&
+  if(next?.from<0&&fleet.length===3&&
      (next.launch||fleet.some(b=>b.running&&b.duration-b.ms<=208-quantum))){
     next.ms=0;
     if(next.launch||next.y<=lane(+next.m).y)approachGate(next,front.get(next.m),dt);
