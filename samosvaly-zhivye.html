@@ -2339,10 +2339,10 @@ function makeField(g,{game,targets,paint}){
     q.maskPath=outline(q,original,masks);
     q.path=soft?outline(q,project,curves):q.maskPath;
   }
-  function layer(){
+  function layer(fixed=false){
     const c=document.createElement('canvas');
     c.width=bg.canvas.width;c.height=Math.ceil((g.y+g.h+2)*2);
-    const pen=c.getContext('2d');
+    const pen=c.getContext('2d',fixed?{willReadFrequently:true}:undefined);
     pen.scale(2,2);pen.lineJoin='round';
     return pen;
   }
@@ -2353,7 +2353,10 @@ function makeField(g,{game,targets,paint}){
   }
   // Рисунок целиком, без разбиения на зоны. Под сглаженными краями
   // лежит песок соседнего цвета, чтобы не просвечивала подложка.
-  const sand=layer(),paper=layer(),lines=layer();
+  // После чтения пикселей для рельефа Chrome может сменить GPU на CPU.
+  // У них разное округление узора и сглаживание линий. Три постоянных
+  // слоя сразу готовим на CPU, чтобы повтор совпадал со свежим полем.
+  const sand=layer(true),paper=layer(true),lines=layer(true);
   paper.fillStyle='#fff4d9';paper.fillRect(0,0,W,H);
   sand.fillStyle=textures[art[0]];sand.fillRect(0,0,W,H);
   for(const [c,p] of Object.entries(byColor)){
