@@ -2096,7 +2096,7 @@ const yardFeel=(()=>{
     showHand=!touched&&li===0&&!st.cursor&&t>=0;
     if(!showHand)return;
     const phase=(t-900)%1500;
-    if(phase>=0&&phase<750)holds.set(demo,{move:first,at:clock-phase});
+    if(phase>=0&&phase<750)holds.set(demo,{move:first,at:clock-phase,demo:true});
   }
   function hand(){
     const down=holds.delete(demo),p=lane(+first);
@@ -2465,10 +2465,25 @@ function focusZone(game,R,st,targets,held){
 // Дальнюю точку показываем только после последнего зерна предыдущей
 // порции. Исчезновение самого флажка занимает первые 300 мс выгрузки.
 function flagPass(a){
-  if(!a.running)return a.passes.length?0:-1;
+  // Бронь будущего рейса не означает выезд. Разгон от шлагбаума
+  // уже считается выездом, на стоянке ждём освобождения места.
+  if(!a.running)return a.launch>0&&a.passes.length?0:-1;
   const t=a.ms-a.arrive;
   const i=a.passes.findIndex(p=>t<p.end);
   return i>=0&&t<a.passes[i].start+300?i:-1;
+}
+function flagTrips(fleet,queue){
+  // Первая машина очереди может уже разгоняться, пока уезжает
+  // третья машина на поле. Остальные всё ещё во дворе или в кармане.
+  const moving=queue[0]?.launch?[...fleet,queue[0]]:fleet;
+  const coming=[];
+  for(const a of moving){
+    const i=flagPass(a);
+    if(i<0)continue;
+    const pass=a.passes[i],eta=(a.launch||0)+a.arrive+pass.start-a.ms;
+    coming.push({a,pass,eta});
+  }
+  return coming.sort((a,b)=>a.eta-b.eta);
 }
 function hints(g,calm=false,zoneRim=true){
   const hold=Array.from(holds.values()).at(-1),held=hold?.move;
@@ -2502,7 +2517,7 @@ function hints(g,calm=false,zoneRim=true){
       ctx.setLineDash([small?5:6,3]);edge(path,3,c);
     }
     ctx.restore();
-    if(q===focus){
+    if(q===focus&&!hold.demo){
       const bottom=Math.max(...q.space.map(b=>b.y+b.h));
       const win=R.entrance(q,st.remaining);
       const aim=q.pourHint?.(Math.min(q.n,st.yard[held][0].n),stage(+held))??(q.n<q.cells.length?q.pile?.target():null);
@@ -2515,20 +2530,9 @@ function hints(g,calm=false,zoneRim=true){
     for(const rim of rims.values())edge(rim,4.2,'#17445acc');
     for(const [color,rim] of rims)edge(rim,2.4,color);
   }
-  const coming=[];
-  for(const a of [...fleet,...queue]){
-    const i=flagPass(a);
-    if(i<0)continue;
-    const pass=a.passes[i],eta=a.arrive+pass.start-(a.ms||0);
-    coming.push({a,i,pass,eta,order:a.running?eta:Infinity});
-  }
-  coming.sort((a,b)=>a.order-b.order);
-  for(const {a,i,pass,eta} of coming){
+  for(const {pass,eta} of flagTrips(fleet,queue)){
     if(flags.length>=3)break;
-    const q=targets.all[pass.id],offset=a.stops[i].offset;
-    const aim=!a.path&&q.n===q.cells.length-offset?
-      q.pourHint?.(pass.count,a.origin)??(offset?q.pile?.target():null):null;
-    mark(q,aim??passImpact(pass.entry),pass.flagAt??=clock,clamp(-eta/300));
+    mark(targets.all[pass.id],passImpact(pass.entry),pass.flagAt??=clock,clamp(-eta/300));
   }
   for(const {q,p,at,fall} of flags)pourFlag(g,p,q.c,at,fall);
   ctx.restore();
