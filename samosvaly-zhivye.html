@@ -1403,7 +1403,8 @@ const life=(()=>{
     tailDust=winAt&&paper&&!skipped&&clock-winAt>=660?{...paper,at:windAt}:null;
     windAt=null;
     if(!dayTurn)opened=clock;
-    closed=0;fullAt=winAt=paper=null;skipped=false;
+    closed=0;fullAt=winAt=null;skipped=false;
+    if(paper?.rect!==picture)paper=null;
     burst=[];dust=[];parked=[];released=[];
     if(audio){audio.pour(false);audio.muffle(false)}
     // Готовим подложку в свободное время, до выезда последней машины.
@@ -2389,7 +2390,18 @@ function makeField(g,{game,targets,paint}){
     draw(ctx,blend);
     return true;
   }
-  return {surface,byColor,sand,paper,lines,project};
+  // При повторе карты меняются счётчики, но не форма зон и рисунок.
+  // Новый объект поля также сбрасывает анимацию открытия зон.
+  function replay(next){
+    for(const q of next.all){
+      const prev=targets.all[q.id];
+      q.path=prev.path;q.maskPath=prev.maskPath;
+    }
+    targets=next;
+    while(stages.length)spare.push(stages.pop().edges);
+    return {surface,byColor,sand,paper,lines,project,replay};
+  }
+  return {surface,byColor,sand,paper,lines,project,replay};
 }
 // Обводка и число используют один и тот же видимый остаток.
 function focusZone(game,R,st,targets,held){
@@ -2397,6 +2409,14 @@ function focusZone(game,R,st,targets,held){
   const trace=[];
   R.apply(game,st,held,trace);
   return targets.groups.find(q=>q.id===trace[0].stops[0]?.id);
+}
+// Дальнюю точку показываем только после последнего зерна предыдущей
+// порции. Исчезновение самого флажка занимает первые 300 мс выгрузки.
+function flagPass(a){
+  if(!a.running)return a.passes.length?0:-1;
+  const t=a.ms-a.arrive;
+  const i=a.passes.findIndex(p=>t<p.end);
+  return i>=0&&t<a.passes[i].start+300?i:-1;
 }
 function hints(g,calm=false){
   const hold=Array.from(holds.values()).at(-1),held=hold?.move;
@@ -2407,8 +2427,7 @@ function hints(g,calm=false){
   function edge(path,width,color){
     ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke(path);
   }
-  // Б1. Якорь совпадает с точкой падения. Сторону и размер полотна
-  // выбираем по месту, чтобы не перекрывать таблички по соседству.
+  // Б1. Привязываем флажок к месту падения и обходим таблички.
   const flags=[],rim=calm?new Path2D():null;
   function mark(q,p,at,fall=0){
     if(flags.some(b=>b.q===q||Math.hypot(b.p.x-p.x,b.p.y-p.y)<18))return;
@@ -2441,7 +2460,7 @@ function hints(g,calm=false){
   }
   const coming=[];
   for(const a of [...fleet,...queue]){
-    const i=a.passes.findIndex(p=>!a.running||a.ms<a.arrive+p.start+300);
+    const i=flagPass(a);
     if(i<0)continue;
     const pass=a.passes[i],eta=a.arrive+pass.start-(a.ms||0);
     coming.push({a,i,pass,eta,order:a.running?eta:Infinity});
@@ -2457,19 +2476,18 @@ function hints(g,calm=false){
   for(const {q,p,at,fall} of flags)pourFlag(g,p,q.c,at,fall);
   ctx.restore();
 }
-// В тесном месте укорачиваем древко или слегка наклоняем его
-// в сторону свободного места. Полотнище всегда выше точки выгрузки.
+// В тесном месте сдвигаем флажок целиком, древко остаётся вертикальным.
 function flagFit(g,x,y,labels){
   const room=y-g.y;
   let best,least=Infinity;
   for(const size of [1,.8,.65,.5,.4]){
     const scale=Math.min(size,room/35);
-    for(const [lean,rise] of [[0,30],[10,26],[17,22],[22,17],[0,9],[12,9],[25,10]]){
+    for(const [shift,rise] of [[0,30],[10,26],[17,22],[22,17],[0,9],[12,9],[25,10]]){
       // У самого края для маленького полотнища остаётся место над числом.
       const dy=Math.min(size===.4?room-5*scale:scale*30,rise);
       if(dy<=15*scale)continue;
       for(const side of [1,-1]){
-        const dx=lean*side;
+        const dx=shift*side;
         const cx=x+dx+side*11*scale,cy=y-dy+5*scale;
         if(cx-12*scale<g.x||cx+12*scale>g.x+g.w)continue;
         let overlap=0;
@@ -2490,14 +2508,15 @@ function pourFlag(g,{x,y},color,at,fall){
   if(!k)return;
   // У верхней кромки до точки порой меньше пикселя. Сдвигаем
   // только рисунок флажка внутрь рамки, сохраняя его читаемый размер.
-  y=Math.max(y,g.y+17.5);
+  x=clamp(x,g.x+2,g.x+g.w-2);
+  y=clamp(y,g.y+17.5,g.y+g.h-2);
   const {side,scale,dx,dy}=flagFit(g,x,y,groups);
-  ctx.save();ctx.translate(x,y-26*(1-k));
+  ctx.save();ctx.translate(x+dx,y-Math.min(26,y-g.y-dy-5*scale)*(1-k));
   ctx.globalAlpha=Math.min(1,k*3)*(1-fall*fall);
   oval(side*5*scale,1,8*k*scale,2.6*k*scale,'#3a211055');
-  ctx.rotate(side*fall*(1.4-Math.atan2(Math.abs(dx),dy)));ctx.lineCap='round';ctx.lineWidth=3.6*scale;ctx.strokeStyle='#7a5a3a';
-  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(dx,-dy);ctx.stroke();
-  ctx.translate(dx,-dy+30*scale);ctx.scale(side*scale,scale);
+  ctx.lineCap='round';ctx.lineWidth=3.6*scale;ctx.strokeStyle='#7a5a3a';
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-dy);ctx.stroke();
+  ctx.translate(0,-dy+30*scale);ctx.scale(side*scale,scale);
   ctx.beginPath();ctx.moveTo(1,-31);
   ctx.quadraticCurveTo(11,-33+Math.sin(clock*.006)*2,21,-26+Math.sin(clock*.006+1)*2);
   ctx.quadraticCurveTo(11,-21,1,-17);ctx.closePath();
@@ -3182,12 +3201,16 @@ const sandFeel=(()=>{
     pattern.setTransform(new DOMMatrix().scale(.5));
     return pattern;
   }
-  function reset(grid,field,{repaint=false}={}){
-    g=grid;relief=bake(field);
+  let emptyHollows;
+  function reset(grid,field,{repaint=false,replay=false}={}){
+    g=grid;
+    if(!replay){relief=bake(field);emptyHollows=null}
     if(repaint){closed=-1;return}
-    texture={};
-    hollows=layer(field.sand.canvas.width,field.sand.canvas.height);
-    hollows.scale(2,2);
+    if(!replay){
+      texture={};
+      hollows=layer(field.sand.canvas.width,field.sand.canvas.height);
+      hollows.scale(2,2);
+    }
     start=clock;tracks=[];waves=[];closed=-1;
     const rand=random(5843);
     stars=[];
@@ -3586,7 +3609,30 @@ const sandFeel=(()=>{
       finished=new Path2D();
       if(!closed)finished.rect(g.x,g.y,g.w,g.h);
       else for(const q of targets.all)if(!q.n)finished.addPath(q.path);
-      hollows.clearRect(0,0,W,H);
+      // У пустого поля одни и те же тени. Сохраняем слой первого кадра,
+      // чтобы не строить заново тени и зернистые края после проигрыша.
+      const empty=closed===targets.all.length;
+      if(empty&&emptyHollows?.calm===calm)hollows=emptyHollows.pen;
+      else{
+        if(hollows===emptyHollows?.pen){
+          hollows=layer(hollows.canvas.width,hollows.canvas.height);
+          hollows.scale(2,2);
+        }
+        hollows.clearRect(0,0,W,H);
+        if(empty)emptyHollows={calm,pen:hollows};
+        drawHollows();
+      }
+      for(const a of stars){
+        a.clear=[[-4,-4],[-4,4],[4,-4],[4,4]].every(([dx,dy])=>
+          ctx.isPointInPath(finished,2*(g.x+a.x+dx),2*(g.y+a.y+dy)));
+      }
+      for(const q of targets.all)if(!q.n&&q.pour?.finish){
+        q.pile.update?.(streams.get(q.id));
+        wave(q,streams.get(q.id)?.dest||passImpact(q.pour.finish));
+        delete q.pour;delete q.pile;
+      }
+    }
+    function drawHollows(){
       for(const q of groups){
         const outside=new Path2D();
         outside.rect(0,0,W,H);outside.addPath(q.path);
@@ -3616,15 +3662,6 @@ const sandFeel=(()=>{
           }
         }
         hollows.restore();
-      }
-      for(const a of stars){
-        a.clear=[[-4,-4],[-4,4],[4,-4],[4,4]].every(([dx,dy])=>
-          ctx.isPointInPath(finished,2*(g.x+a.x+dx),2*(g.y+a.y+dy)));
-      }
-      for(const q of targets.all)if(!q.n&&q.pour?.finish){
-        q.pile.update?.(streams.get(q.id));
-        wave(q,streams.get(q.id)?.dest||passImpact(q.pour.finish));
-        delete q.pour;delete q.pile;
       }
     }
     if(closed<targets.all.length){
@@ -3757,43 +3794,52 @@ const sandFeel=(()=>{
   function restartSand(sameLevel){
     shake=null;
     if(!sameLevel||!targets.all.some(q=>q.n<q.cells.length))return;
-    const pen=layer(field.sand.canvas.width,field.sand.canvas.height);
-    const prev=ctx,colors=[];
+    // Объединяем завершённые зоны в одну маску. Незаконченные кучки
+    // и россыпь за рамкой тоже рисуем только в момент снимка.
+    const sheet=document.createElement('canvas');
+    sheet.width=field.sand.canvas.width;sheet.height=field.sand.canvas.height;
+    const pen=sheet.getContext('2d'),mask=new Path2D(),colors=[];
+    const prev=ctx;
     ctx=pen;pen.scale(2,2);
     for(const q of targets.all)if(q.n<q.cells.length){
       colors.push(paint[q.c]);
-      if(!q.n){pen.fillStyle=relief;pen.fill(q.path)}
+      if(!q.n)mask.addPath(q.path);
       else q.pile?.draw();
     }
+    pen.fillStyle=relief;pen.fill(mask);
+    const rain=layer(2*W,168);ctx=rain;rain.scale(2,2);
+    for(let i=0;i<150;i++)oval(g.x+8+(i*.618%1)*(g.w-16),82-i*78/150,1.8,1.8,colors[i%colors.length]);
     ctx=prev;
-    shake={sheet:pen.canvas,colors};
+    shake={sheet,rain:rain.canvas};
   }
   function cancelShake(){shake=null}
   function scatter(){
     const age=clock-(shake.at??=clock);
     if(age>=1300||shake.sheet.width!==2*W)return cancelShake();
-    const {sheet,colors}=shake,{x,y,w,h}=g;
+    const {sheet,rain}=shake,{x,y,w,h}=g;
     const angle=Math.sin(age*.025)*.035*(1-clamp(age/750));
     const slide=clamp((age-120)/700)**2;
     if(slide<1){
       ctx.save();
       ctx.beginPath();ctx.rect(0,y-12,W,road.y-y+12);ctx.clip();
-      ctx.fillStyle='#f0cb89';ctx.fillRect(x-5,y-5,w+10,h+10);
+      ctx.fillStyle=yardPaint().sand[0];ctx.fillRect(x-5,y-5,w+10,h+10);
       ctx.translate(x+w/2+angle*90,y+h/2);ctx.rotate(angle);ctx.translate(-x-w/2,-y-h/2);
       const left=x-5,top=y-5;
       ctx.drawImage(bg.canvas,left*2,top*2,(w+10)*2,(h+9)*2,left,top,w+10,h+9);
       ctx.beginPath();ctx.roundRect(x,y,w,h,9);ctx.clip();
-      // Узкие полоски с общей фазой сохраняют рваную кромку частичных кучек.
-      for(let i=0;i<W;i+=4){
-        const dy=slide*(h+8)+5*Math.sin(.06*i+1)*clamp(slide*30);
-        ctx.drawImage(sheet,2*i,0,10,sheet.height,i,dy,5,sheet.height/2);
+      const dy=slide*(h+8);
+      if(dy>0){
+        ctx.beginPath();ctx.moveTo(0,y+h);
+        for(let i=0;i<W+8;i+=8)ctx.lineTo(i,y+dy+5*Math.sin(.06*i+1)*clamp(slide*30));
+        ctx.lineTo(W,y+h);ctx.clip();
       }
+      ctx.drawImage(sheet,0,2*y,2*W,2*h,0,y+dy,W,h);
       ctx.restore();
     }
-    for(let i=0;i<150;i++){
-      const t=(age-120-i*620/150)/550;
-      if(t<0||t>=1)continue;
-      oval(x+8+(i*.618%1)*(w-16)+Math.sin(i)*8*t,y+h+4+t*t*70,1.8,1.8,colors[i%colors.length]);
+    if(age>120){
+      ctx.save();ctx.beginPath();ctx.rect(x,y+h+4,w,70);ctx.clip();
+      ctx.drawImage(rain,0,y+h+4-84+(age-120)*154/1180,W,84);
+      ctx.restore();
     }
   }
   // И13. На обеих картах находка в зоне 52. До последнего зерна
@@ -4385,14 +4431,20 @@ function advance(dt){
 }
 
 function load(index){
-  sandFeel.restartSand(index===li);
+  const replay=index===li&&W===canvas.clientWidth&&H===canvas.clientHeight;
+  sandFeel.restartSand(replay);
   scene.reset();
   Object.assign(paint,levels[index].palette);
   li=index;game=levels[index];st=R.initial(game);
   filled=st.remaining.slice();bays=st.bays.slice();
   clock=performance.now();
   settledAt=undefined;endedAt=0;holds.clear();
-  restart.classList.remove('again');resetTraffic();layout();resetRows();life.reset();
+  restart.classList.remove('again');resetTraffic();
+  if(replay){
+    field=field.replay(targets);dirty=true;
+    sandFeel.reset(grid(),field,{replay:true});
+  }else layout();
+  resetRows();life.reset();
   yardFeel?.reset();
 }
 function move(m){
