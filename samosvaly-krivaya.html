@@ -28,12 +28,17 @@ button:active{transform:translateY(4px);box-shadow:none}
 <canvas id="sky"></canvas><canvas id="hints"></canvas><canvas id="world"></canvas><canvas id="board"></canvas>
 <button id="restart" aria-label="Начать уровень заново"><svg width="28" height="28" viewBox="0 0 28 28"><path d="M5 12a10 10 0 1 1 2 9M5 4v8h8" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
 <button id="settings" aria-label="Настройки" aria-haspopup="dialog" aria-controls="sand-options"><svg width="27" height="27" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="3.8" stroke-linecap="round"><circle cx="14" cy="14" r="7.5"/><path d="M14 3v2 M14 23v2 M3 14h2 M23 14h2 M6.2 6.2l1.5 1.5 M20.3 20.3l1.5 1.5 M6.2 21.8l1.5-1.5 M20.3 7.7l1.5-1.5"/></svg></button>
-<dialog id="sand-options" aria-labelledby="sand-label">
+<dialog id="sand-options" aria-label="Настройки">
   <div class="chooser">
     <header><span id="sand-label">Песок</span><button id="close-settings" aria-label="Закрыть настройки"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M5 5l12 12M17 5L5 17" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></header>
     <div class="sand-switch" role="group" aria-labelledby="sand-label">
       <button data-sand="heap" aria-label="Песок кучей">Кучей</button>
       <button data-sand="grains" aria-label="Песок песчинками">Песчинками</button>
+    </div>
+    <header id="drive-label" style="height:44px">Езда</header>
+    <div class="sand-switch" role="group" aria-labelledby="drive-label">
+      <button data-drive="straight" aria-label="Езда прямо">Прямо</button>
+      <button data-drive="curve" aria-label="Езда по кривой">По кривой</button>
     </div>
   </div>
 </dialog>
@@ -777,19 +782,31 @@ const R=Rules,log=[],holds=new Map(),ink='#17445a',ivory='#fffbee',tau=Math.PI*2
 let settledAt;
 let W,H,dx,step,ctx,game,st,li,wins=0,endedAt,clock,fleet,queue,bays,filled,dirty;
 const restart=document.querySelector('#restart');
+const DEFAULT_CURVED=true;
 const sandSettings=(()=>{
-  const key='gamemaker.samosvaly.sand',panel=document.querySelector('#sand-options');
-  const options=panel.querySelectorAll('[data-sand]');
-  let grains=false;
-  try{grains=localStorage.getItem(key)==='grains'}catch{}
-  function render(){
-    for(const option of options)option.setAttribute('aria-pressed',String((option.dataset.sand==='grains')===grains));
-  }
-  for(const option of options)option.onclick=()=>{
-    grains=option.dataset.sand==='grains';
-    try{localStorage.setItem(key,option.dataset.sand)}catch{}
+  const panel=document.querySelector('#sand-options');
+  function choice(name,initial,change){
+    const key='gamemaker.samosvaly.'+name,buttons=panel.querySelectorAll('[data-'+name+']');
+    let value=initial;
+    try{
+      const saved=localStorage.getItem(key);
+      if([...buttons].some(b=>b.dataset[name]===saved))value=saved;
+    }catch{}
+    function render(){
+      for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset[name]===value));
+    }
+    for(const b of buttons)b.onclick=()=>{
+      const before=value;
+      value=b.dataset[name];
+      try{localStorage.setItem(key,value)}catch{}
+      render();
+      if(before!==value)change?.();
+    };
     render();
-  };
+    return ()=>value;
+  }
+  const sand=choice('sand','heap');
+  const drive=choice('drive',DEFAULT_CURVED?'curve':'straight',changeDrive);
   document.querySelector('#settings').onclick=()=>{
     holds.clear();
     panel.showModal();
@@ -797,8 +814,7 @@ const sandSettings=(()=>{
   };
   document.querySelector('#close-settings').onclick=()=>panel.close();
   panel.onclick=e=>{if(e.target===panel)panel.close()};
-  render();
-  return {get grains(){return grains},get open(){return panel.open}};
+  return {get grains(){return sand()==='grains'},get curved(){return drive()==='curve'},get open(){return panel.open}};
 })();
 const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t));
 const smooth=t=>t*t*(3-2*t);
@@ -1714,7 +1730,40 @@ function fieldCrossing(low,high){
   }};
 }
 
-function approach(a){
+// Дуга сопряжения с прежним вертикальным въездом. На выезде та же
+// конструкция проходится задним ходом до дороги.
+function pourTurn(end){
+  const delta=end.a-Math.PI,r=Math.sign(delta)*turnRadius;
+  const start={x:end.x+r*(1+Math.cos(end.a)),y:end.y-r*Math.sin(end.a),a:Math.PI};
+  const path=pathFrom(start);path.turn(delta);
+  return path;
+}
+
+// Прямой переезд между двумя произвольными курсами. Общая касательная
+// к двум окружностям, как и для вертикальных целей. Смотрим обе передачи.
+function connectPours(from,to){
+  if(Math.hypot(from.x-to.x,from.y-to.y)<1e-6&&Math.cos(from.a-to.a)>.999999)return {path:pathFrom(from),reverse:false};
+  let best;
+  for(const reverse of [false,true]){
+    const a=reverse?to:from,b=reverse?from:to;
+    for(const s of [-1,1])for(const t of [-1,1]){
+      const r=turnRadius;
+      const dx=b.x-a.x+r*(t*Math.cos(b.a)-s*Math.cos(a.a));
+      const dy=b.y-a.y-r*(t*Math.sin(b.a)-s*Math.sin(a.a));
+      const span=Math.hypot(dx,dy),diff=(t-s)*r;
+      if(span<=Math.abs(diff))continue;
+      const dir=Math.atan2(dx,dy)-Math.asin(diff/span);
+      const arc=(v,sign)=>sign*((sign*v%(2*Math.PI)+2*Math.PI)%(2*Math.PI));
+      const path=pathFrom(a);
+      path.turn(arc(dir-a.a,s));path.line(Math.sqrt(span**2-diff**2));path.turn(arc(b.a-dir,t));
+      if(best&&path.length>=best.path.length)continue;
+      best={path,reverse};
+    }
+  }
+  return best;
+}
+
+function approach(a,resume){
   a.origin=a.from<0?stage(+a.m):stall(a.from);
   a.moves=[];
   let time=0,p={...a.origin,a:Math.PI};
@@ -1732,13 +1781,20 @@ function approach(a){
     if(high.y<p.y)travel(uphill(p,high));
     p=high;
   }
-  for(const pass of a.passes){
+  if(resume){
+    a.moves=resume.prefix.slice();
+    time=resume.time+resume.wait;
+    p=resume.pose;
+  }
+  for(const pass of a.passes.slice(resume?.index??0)){
     const {entry,finish,first,count,heights}=pass;
-    if(first&&(p.a!==Math.PI||entry.a!==Math.PI)){
+    if(resume||first&&(p.a!==Math.PI||entry.a!==Math.PI)){
       const {path,reverse}=connectPours(p,entry);
       time+=reverse?100:140;
       travel(path,reverse,125);
       time+=190;
+      if(!first)a.arrive=time;
+      resume=null;
     }else if(first){
       const reverse=entry.y>p.y;
       time+=reverse?100:140; // вместе со сменой передачи ждём опускания кузова
@@ -1831,7 +1887,6 @@ function impact(p,across=0){
           y:p.y+(p.onLine?floorOffset:0)-trail*Math.cos(p.a)-across*Math.sin(p.a)};
 }
 
-const CURVED_POUR=true;
 // Столбики разбиты в местах, где сквозь зону проходит другой цвет.
 // Соседями считаются только участки с общим проходом. Порядок обхода
 // от борта нужен, когда ближайшие столбики заполнены до потолка.
@@ -2113,16 +2168,15 @@ const sandFeel=(()=>{
       if(stars.every(a=>Math.hypot(a.x-x,a.y-y)>26))stars.push({x,y,delay:rand()*260});
     }
     for(const q of targets.all){
-      delete q.pile;delete q.pour;
+      delete q.pile;delete q.pour;delete q.lastCurve;
       q.emptyTarget=()=>(q.pile??=newPile(q)).target();
-      if(CURVED_POUR){
-        delete q.curveCache;
-        q.pourHint=(count,source)=>{
-          const ms=Math.max(count===1?310:380,190+count*18);
-          const curve=pourCurve(q,count,ms,source);
-          if(curve)return passImpact(curve.entry);
-        };
-      }
+      delete q.curveCache;
+      q.pourHint=(count,source)=>{
+        if(!sandSettings.curved)return;
+        const ms=Math.max(count===1?310:380,190+count*18);
+        const curve=pourCurve(q,count,ms,source);
+        if(curve)return passImpact(curve.entry);
+      };
       if(texture[q.c])continue;
       const p=layer(96,96),img=p.createImageData(96,96);
       const rgb=paint[q.c].slice(1).match(/../g).map(v=>parseInt(v,16));
@@ -2136,11 +2190,13 @@ const sandFeel=(()=>{
       texture[q.c].setTransform(new DOMMatrix().scale(.85));
     }
   }
-  function newPile(q,grains=sandSettings.grains,prior){
+  function newPile(q,grains=sandSettings.grains,prior,portion){
     // У новой порции собственная сетка. Старый слой остаётся под ней,
     // занятые места исключаем из обеих моделей на всё время досыпки.
-    const free=prior?.freeMask(false);
+    const strip=portion&&pourStrip(portion.curve,portion.curve.from?prior?.freeMask(false):undefined);
+    const free=strip?{mask:strip.part,stride:strip.stride}:prior?.freeMask(false);
     const startN=prior?q.n:q.cells.length;
+    const fraction=()=>clamp((startN-q.n)/(portion?.count??startN));
     const available=(x,y)=>!free||free.mask[(y+1)*free.stride+x+1];
     const pts=q.cells.map(p=>center(p,g));
     const l=Math.floor(Math.min(...pts.map(p=>p.x))-2*g.cw);
@@ -2161,15 +2217,33 @@ const sandFeel=(()=>{
       return col;
     });
     const previous=prior?.draw;
-    if(grains){
-      const particles=individual(q,columns,l,t,w,h,mask,startN,available);
-      const draw=particles.draw;
-      particles.draw=()=>{previous?.();draw()};
-      return particles;
-    }
-    const pile=sandPile(columns);
-    pile.startN=startN;
+    const pile=grains?individual(q,columns,l,t,w,h,mask,fraction,available):sandPile(columns);
+    pile.fraction=fraction;
     pile.previous=previous;
+    const grainsDraw=pile.draw;
+    if(strip){
+      const shape=new Path2D();
+      for(const r of pile.runs)shape.rect(r.x-.5,r.ceil,1,r.bottom-r.ceil);
+      pile.strip=shape;
+      pile.draw=()=>{
+        previous?.();
+        ctx.save();ctx.clip(q.path);ctx.clip(shape);
+        // На общем стыке под мозаикой закрываем и краевые доли зёрен.
+        if(fraction()>=1){ctx.fillStyle=texture[q.c];ctx.fill(q.path)}
+        grainsDraw?.();
+        ctx.restore();
+      };
+      pile.freeMask=()=>strip.rest;
+      pile.target=()=>{
+        const p=deepestPocket(strip.rest.mask,strip.stride);
+        if(p)return {x:l+p.x+.5,y:t+p.y+.5};
+      };
+      return pile;
+    }
+    if(grains){
+      pile.draw=()=>{previous?.();grainsDraw()};
+      return pile;
+    }
     pile.draw=()=>{
       previous?.();
       ctx.save();ctx.clip(q.path);ctx.fillStyle=texture[q.c];
@@ -2179,7 +2253,7 @@ const sandFeel=(()=>{
     pile.freeMask=project=>{
       const stride=w+2,free=new Uint8Array(stride*(h+2));
       const elapsed=q.rest==null?0:clock-q.rest;
-      const runs=project?pile.settled(1-q.n/startN,elapsed):pile.runs;
+      const runs=project?pile.settled(fraction(),elapsed):pile.runs;
       for(const r of runs){
         for(let y=r.ceil;y+.5<r.y;y++)free[(y-t+1)*stride+r.i+1]=1;
       }
@@ -2192,7 +2266,7 @@ const sandFeel=(()=>{
     };
     return pile;
   }
-  function individual(q,columns,l,t,w,h,mask,startN,available){
+  function individual(q,columns,l,t,w,h,mask,fraction,available){
     const size=1.5,width=Math.ceil(w/size),height=Math.ceil(h/size);
     const runs=columns.flat();
     const model=grainBed(width,height,(x,y)=>
@@ -2223,7 +2297,7 @@ const sandFeel=(()=>{
     }
     function update(s){
       const now=Math.floor(clock*.24); // 240 шагов в секунду
-      const goal=Math.round(sites.length*(1-q.n/startN));
+      const goal=Math.round(sites.length*fraction());
       const before=model.count;
       const lip=s?.lip||previous||center(q.cells[0],g);
       if(s){
@@ -2265,7 +2339,7 @@ const sandFeel=(()=>{
         // начаться следующий рейс. Завершаем падение на отдельной сетке.
         const copy=grainBed(width,height,(x,y)=>bed[(y+1)*stride+x+1]!==255,random(29+q.id));
         copy.bed.set(bed);
-        const extra=Math.round(sites.length*(1-q.n/startN))-model.count;
+        const extra=Math.round(sites.length*fraction())-model.count;
         copy.feed(extra,(previous.x-l)/size-.5,(previous.y-t)/size-.5);
         for(let i=0;i<120;i++)if(!copy.step())break;
         cells=copy.bed;
@@ -2292,12 +2366,17 @@ const sandFeel=(()=>{
     const pass=stream?.pass;
     if(pass){
       pass.grains??=sandSettings.grains;
-      if(q.pile&&!!q.pile.model!==pass.grains){
-        q.pile=newPile(q,pass.grains,q.n<q.cells.length?q.pile:null);
+      const split=pass.curve&&(pass.curve.from>0||pass.curve.to<1);
+      if(pass!==q.pour&&(split||q.pile?.strip||q.pile&&!!q.pile.model!==pass.grains)){
+        q.pile=newPile(q,pass.grains,q.n<q.cells.length?q.pile:null,split?pass:null);
         delete q.curveCache;
       }
     }
     const model=q.pile??=newPile(q,pass?.grains);
+    if(model.strip&&(!pass||!model.runs.length||model.fraction()===1)){
+      if(pass)q.pour=pass;
+      model.update?.(stream);model.draw();return;
+    }
     if(model.model){
       if(pass)q.pour=pass;
       model.update(stream);model.draw();
@@ -2309,11 +2388,12 @@ const sandFeel=(()=>{
       model.route(p.x,p.y);
     }
     model.previous?.();
-    const f=1-q.n/model.startN;
+    const f=model.fraction();
     if(pass)delete q.rest;
     else q.rest??=clock;
     model.fill(f,pass ? .4 : mix(.4,.02,clamp((clock-q.rest)/520)));
     ctx.save();ctx.clip(q.path);
+    if(model.strip)ctx.clip(model.strip);
     const face=new Path2D(),rim=new Path2D();
     for(const r of model.runs){
       if(r.y>=r.bottom-.08)continue;
@@ -2529,6 +2609,7 @@ const sandFeel=(()=>{
     const count=t=>Math.floor(total*(.5-.5*Math.cos(Math.PI*clamp(t/duration))));
     const last=count(elapsed),first=count(elapsed-300);
     const falling=[],runs=q.pile.runs;
+    if(!runs.length)return;
     const {left,right}=q.pile.landing(dest.x,dest.y);
     const acrossX=-Math.cos(angle),acrossY=Math.sin(angle);
     ctx.save();ctx.clip(q.path);
@@ -2700,7 +2781,7 @@ function axlePose(line,u){
   return {x:x+wheelOffset*Math.sin(a),y:y-floorOffset+wheelOffset*Math.cos(a),a,onLine:true};
 }
 
-function followLine(line,first,last,ms){
+function followLine(line,first,last){
   const knots=[];
   let distance=0,peak=1,curvature=0,previous;
   for(let u=first;u<=last;u+=.25){
@@ -2717,19 +2798,12 @@ function followLine(line,first,last,ms){
   }
   // Одинаковый ход оси за единицу времени, с разгоном и торможением.
   // Предел скорости соблюдаем и для центра на самом крутом повороте.
-  const ramp=120;
   // Максимум 5° за 24 мс даже в самой тесной части прохода.
   const pace=Math.max(6.05*peak,curvature*24*180/(5*Math.PI));
-  ms=Math.max(ms,2*ramp+165,Math.ceil(distance*pace+ramp+165));
-  const duration=ms-165,budget=duration-ramp;
-  const entry=axlePose(line,first),finish=axlePose(line,last);
-  function at(t){
-    const time=t*ms-80;
-    if(time<=0)return {...entry};
-    if(time>=duration)return {...finish};
-    const v=time<ramp?time*time/(2*ramp):time>duration-ramp?
-      budget-(duration-time)**2/(2*ramp):time-ramp/2;
-    const d=distance*v/budget;
+  function pose(f){
+    if(f<=0)return axlePose(line,first);
+    if(f>=1)return axlePose(line,last);
+    const d=distance*f;
     let i=0,j=knots.length-1;
     while(j-i>1){
       const k=(i+j)>>1;
@@ -2738,11 +2812,31 @@ function followLine(line,first,last,ms){
     const a=knots[i],b=knots[j];
     return axlePose(line,mix(a.u,b.u,(d-a.distance)/(b.distance-a.distance)));
   }
-  return {length:0,ms,at,entry,finish,distance,pace,swing:Math.abs(finish.x-entry.x)};
+  const track={distance,pace,pose};
+  return track;
+}
+
+// Единый параметр от 0 до 1 измеряется по пути задней оси. Соседние
+// порции получают буквально одну точку и касательную на общем шве.
+function portion(track,from,to,ms){
+  const ramp=120,distance=track.distance*(to-from),pace=track.pace;
+  // На отрезке сохраняем прежний предел скорости и время высыпки груза.
+  ms=Math.max(ms,405,Math.ceil(distance*pace+ramp+165));
+  const duration=ms-165,budget=duration-ramp;
+  const entry=track.pose(from),finish=track.pose(to);
+  function at(t){
+    const time=t*ms-80;
+    if(time<=0)return {...entry};
+    if(time>=duration)return {...finish};
+    const v=time<ramp?time*time/(2*ramp):time>duration-ramp?
+      budget-(duration-time)**2/(2*ramp):time-ramp/2;
+    return track.pose(mix(from,to,v/budget));
+  }
+  return {length:0,track,from,to,ms,at,entry,finish,distance,pace,swing:Math.abs(finish.x-entry.x)};
 }
 
 function findPourCurve(q,count,ms,source){
-  const path=middleLine(pourMask(q));
+  const surface=pourMask(q),path=middleLine(surface);
   if(!path)return;
   const {line,clearance}=path;
   const d=p=>Math.hypot(p.x-source.x,p.y-source.y);
@@ -2773,45 +2867,67 @@ function findPourCurve(q,count,ms,source){
     }
   }
   if(!best)return;
-  return followLine(best.smooth,best.first,best.last,ms);
+  return {...followLine(best.smooth,best.first,best.last),surface};
 }
 
 function pourCurve(q,count,ms,source){
+  const previous=q.lastCurve;
+  if(previous){
+    const from=previous.to,to=count===q.n?1:from+(1-from)*count/q.n;
+    return portion(previous.track,from,to,ms);
+  }
+  // Отдельный кэш подсказки. Направление фиксируем лишь с началом
+  // настоящей выгрузки, когда машина уже получила право проезда.
   const key=[q.n,count,ms,source.x,source.y,q.n===q.cells.length?0:clock].join('/');
-  if(q.curveCache?.key!==key)q.curveCache={key,curve:findPourCurve(q,count,ms,source)};
+  if(q.curveCache?.key!==key){
+    const track=findPourCurve(q,count,ms,source);
+    q.curveCache={key,curve:track&&portion(track,0,Math.min(1,count/q.n),ms)};
+  }
   return q.curveCache.curve;
 }
 
-// Дуга сопряжения с прежним вертикальным въездом. На выезде та же
-// конструкция проходится задним ходом до дороги.
-function pourTurn(end){
-  const delta=end.a-Math.PI,r=Math.sign(delta)*turnRadius;
-  const start={x:end.x+r*(1+Math.cos(end.a)),y:end.y-r*Math.sin(end.a),a:Math.PI};
-  const path=pathFrom(start);path.turn(delta);
-  return path;
-}
-
-// Прямой переезд между двумя произвольными курсами. Общая касательная
-// к двум окружностям, как и для вертикальных целей. Смотрим обе передачи.
-function connectPours(from,to){
-  let best;
-  for(const reverse of [false,true]){
-    const a=reverse?to:from,b=reverse?from:to;
-    for(const s of [-1,1])for(const t of [-1,1]){
-      const r=turnRadius;
-      const dx=b.x-a.x+r*(t*Math.cos(b.a)-s*Math.cos(a.a));
-      const dy=b.y-a.y-r*(t*Math.sin(b.a)-s*Math.sin(a.a));
-      const span=Math.hypot(dx,dy),diff=(t-s)*r;
-      if(span<=Math.abs(diff))continue;
-      const dir=Math.atan2(dx,dy)-Math.asin(diff/span);
-      const arc=(v,sign)=>sign*((sign*v%(2*Math.PI)+2*Math.PI)%(2*Math.PI));
-      const path=pathFrom(a);
-      path.turn(arc(dir-a.a,s));path.line(Math.sqrt(span**2-diff**2));path.turn(arc(b.a-dir,t));
-      if(best&&path.length>=best.path.length)continue;
-      best={path,reverse};
-    }
+// Делим оставшуюся площадь поперёк следа струи. Для каждой точки
+// сравниваем, насколько близки пройденный и предстоящий участки пути.
+// Расстояния внутри контура удерживают границу у борта даже на изгибе.
+// Число пикселей порции задаёт груз, включая узкие хвосты и широкие углы.
+function pourStrip({track,from,to},free=track.surface){
+  const {mask,stride,l,t}=free;
+  const part=new Uint8Array(mask.length),rest={...free,mask:mask.slice()};
+  if(to===1){
+    part.set(mask);rest.mask.fill(0);
+    return {part,stride,rest};
   }
-  return best;
+  const offsets=[-1,1,-stride,stride,-stride-1,-stride+1,stride-1,stride+1];
+  function distance(begin,end,exclude){
+    const dist=new Int32Array(mask.length),queue=[],pending=new Uint8Array(mask.length);
+    dist.fill(0x3fffffff);
+    const steps=Math.max(1,Math.ceil(track.distance*(end-begin)*5));
+    for(let i=0;i<=steps;i++){
+      const p=impact(track.pose(mix(begin,end,i/steps)));
+      const k=(Math.floor(p.y-t)+1)*stride+Math.floor(p.x-l)+1;
+      if(!mask[k]||!dist[k]||exclude?.[k]===0)continue;
+      dist[k]=0;queue.push(k);pending[k]=1;
+    }
+    for(let head=0;head<queue.length;head++){
+      const i=queue[head];pending[i]=0;
+      for(let d=0;d<8;d++){
+        const j=i+offsets[d],cost=dist[i]+(d<4?10:14);
+        if(!mask[j]||cost>=dist[j])continue;
+        dist[j]=cost;
+        if(!pending[j]){queue.push(j);pending[j]=1}
+      }
+    }
+    return dist;
+  }
+  const before=distance(from,to),after=distance(to,1,before),order=[];
+  for(let i=0;i<mask.length;i++)if(mask[i])order.push(i);
+  order.sort((i,j)=>before[i]*after[j]-before[j]*after[i]||before[i]-before[j]||after[j]-after[i]);
+  const count=Math.round(order.length*(to-from)/(1-from));
+  for(let i=0;i<count;i++){
+    part[order[i]]=1;
+    rest.mask[order[i]]=0;
+  }
+  return {part,stride,rest};
 }
 
 
@@ -2872,39 +2988,69 @@ function arrange(){placeLabels(targets.all,grid(),labels[li])}
 // Выбираем точку только после фактической разгрузки предшественника.
 // Бронь, опора, количество и ритм списаний остаются прежними. Вся
 // новая траектория, включая отъезд, проходит обычную проверку зазора.
-function targetFreeSand(a){
-  let changed=false;
+function targetFreeSand(a,resume){
   for(const [i,pass] of a.passes.entries()){
-    if(CURVED_POUR){
-      const ms=pass.pourTime??pass.end-pass.start;
-      pass.curve=pourCurve(targets.all[pass.id],pass.count,ms,i?a.passes[i-1].finish:a.origin);
-      if(pass.curve){
-        pass.pourTime=pass.curve.ms;
-        pass.entry=pass.curve.entry;pass.finish=pass.curve.finish;
-        changed=true;
-        continue;
-      }
+    if(i<(resume?.index??0))continue;
+    // Храним первоначальный вертикальный рейс независимо от того,
+    // сколько раз меняли режим, пока машина ждала дорогу.
+    pass.original??={entry:pass.entry,finish:pass.finish,heights:pass.heights,ms:pass.end-pass.start};
+    const {entry,finish,heights,ms}=pass.original;
+    Object.assign(pass,{entry,finish,heights,pourTime:ms});
+    const q=targets.all[pass.id],source=i?a.passes[i-1].finish:a.origin;
+    pass.curve=sandSettings.curved?pourCurve(q,pass.count,ms,source):null;
+    if(pass.curve){
+      pass.pourTime=pass.curve.ms;
+      pass.entry=pass.curve.entry;pass.finish=pass.curve.finish;
+    }else if(i||a.stops[i].offset){
+      const p=freeTarget(q,grid());
+      pass.entry={x:p.x,y:p.y-trail,a:Math.PI};
+      pass.finish={...pass.entry};
+      pass.heights=heights.map(()=>pass.entry.y);
     }
-    if(!i&&!a.stops[i].offset)continue;
-    const p=freeTarget(targets.all[pass.id],grid());
-    pass.pourTime=pass.end-pass.start;
-    pass.entry={x:p.x,y:p.y-trail,a:Math.PI};
-    pass.finish={...pass.entry};
-    pass.heights.fill(pass.entry.y);
-    changed=true;
   }
-  if(!changed)return;
-  approach(a);
+  approach(a,resume);
+}
+function updateReturn(a){
   const back=queue.find(b=>b.waitingFor===a);
   if(back)Object.assign(back,returnToBay(a,back.to));
 }
-function clearPath(a){
-  if(!a.path){targetFreeSand(a);a.plannedAt=clock}
-  a.path??=Array.from({length:Math.ceil(a.duration/quantum)+1},(_,i)=>routeBody(a,i*quantum));
-  for(const b of fleet)if(b.running){
-    for(let i=0,j=b.ms/quantum;i<a.path.length&&j<b.path.length;i++,j++)
+function reservationPath(a){
+  return Array.from({length:Math.ceil(a.duration/quantum)+1},(_,i)=>routeBody(a,i*quantum));
+}
+function available(a,ms=0,except=a){
+  for(const b of fleet)if(b.running&&b!==except){
+    for(let i=ms/quantum,j=b.ms/quantum;i<a.path.length&&j<b.path.length;i++,j++)
       if(gap(a.path[i],b.path[j])<3)return false;
   }
+  return true;
+}
+// При смене режима оставляем начатый манёвр и текущую разгрузку.
+// Новые участки бронируем целиком, включая выезд и стоянку.
+function changeDrive(){
+  for(const a of [...fleet,...queue]){
+    if(!a.passes.length)continue;
+    if(!a.running){a.path=null;continue}
+    const index=a.passes.findIndex(p=>a.arrive+p.start>a.ms);
+    if(index<0)continue;
+    const prefix=a.moves.filter(m=>m.start<=a.ms);
+    const last=prefix.at(-1);
+    if(!last)continue;
+    const time=Math.max(a.ms,last.end),pose=last.path.at(last.reverse?0:1);
+    const next={...a,steps:a.steps.map(s=>({...s})),passes:a.passes.map((p,i)=>i<index?p:{...p})};
+    for(let wait=0;wait<=4000;wait+=160){
+      targetFreeSand(next,{prefix,time,pose,index,wait});
+      next.path=reservationPath(next);
+      if(!available(next,a.ms,a))continue;
+      Object.assign(a,next);
+      updateReturn(a);
+      break;
+    }
+  }
+}
+function clearPath(a){
+  if(!a.path&&!a.waitingFor){targetFreeSand(a);updateReturn(a);a.plannedAt=clock}
+  a.path??=reservationPath(a);
+  if(!available(a))return false;
   // Пока машина уступала дорогу, кучка могла осесть. Перед выездом
   // уточняем точку и проверяем обновлённый путь целиком в том же кадре.
   if(a.plannedAt!==clock&&a.stops.some(s=>s.offset)){
@@ -2981,6 +3127,8 @@ function stepTraffic(dt=quantum){
   for(const a of fleet)if(a.running){
     a.ms+=quantum;
     for(const pass of a.passes){
+      const elapsed=a.ms-a.arrive-pass.start;
+      if(elapsed>=0&&elapsed<quantum)targets.all[pass.id].lastCurve=pass.curve;
       const past=a.ms-a.arrive-pass.end;
       if(past>=0&&past<quantum)heaps.push({pass,c:a.pack.c});
     }
@@ -3007,8 +3155,7 @@ function advance(dt){
     for(const a of fleet)if(a.running){
       if(!start.has(a))start.set(a,poseOf(a));
       const p=start.get(a),q=position(a,a.ms+quantum);
-      // На кривой проверяем ход задней оси.
-      const curved=CURVED_POUR&&a.passes.some(b=>b.curve&&
+      const curved=a.passes.some(b=>b.curve&&
         a.ms+quantum>=a.arrive+b.start&&a.ms<=a.arrive+b.end);
       const from=curved?rearAxle(p):p,to=curved?rearAxle(q):q;
       const x=to.x-from.x,y=to.y-from.y,d=Math.hypot(x,y);
