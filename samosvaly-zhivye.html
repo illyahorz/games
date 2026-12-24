@@ -960,7 +960,6 @@ function drawDigits(value,x,y,size,color,outline,border){
 }
 // В5. Знаки всегда смотрят на игрока, даже на повороте.
 const colorMarks=(()=>{
-  const bounds=[];
   const shapes={
     O:'M6 0A6 6 0 1 1 -6 0A6 6 0 1 1 6 0Z',D:'M0 -8L8 6H-8Z',
     K:'M-6 -6H6V6H-6Z',G:'M-7 -3.5H7M-7 3.5H7',R:'M-5 -5L5 5M5 -5L-5 5',
@@ -970,7 +969,6 @@ const colorMarks=(()=>{
   const paths=Object.fromEntries(Object.entries(shapes).map(([c,d])=>[c,new Path2D(d)]));
   function draw(c,x,y,r,plate){
     ctx.save();
-    bounds.push({x:x-11,y:y-11,w:22,h:22});
     if(plate)oval(x,y,9.5,9.5,'white');
     oval(x,y,r,r,'#102331');
     ctx.translate(x,y);ctx.scale(r*.082,r*.082);
@@ -1024,7 +1022,11 @@ const colorMarks=(()=>{
     ctx.restore();
   }
   return {
-    bounds,
+    get bounds(){
+      if(!sandSettings.marks)return [];
+      if(last!==groups||frame!==field)place();
+      return [...positions.values()].map(({x,y})=>({x:x-11,y:y-11,w:22,h:22}));
+    },
     field(q){
       if(last!==groups||frame!==field)place();
       const p=positions.get(q);
@@ -1209,13 +1211,16 @@ function parkingLink(R,game,left,pack){
 }
 
 // Резервируем место и для подскока, и для поднятой дужки.
+function lockBox({x,y,r}){
+  const d=r+2;
+  return {x:x-d,y:y-d,w:2*d,h:2*d};
+}
 function lockSpot(points,area,occupied){
   for(const r of [11,9]){
     const d=r+2;
     for(const {x,y} of points){
       if(x-d<area.x||y-d<area.y||x+d>area.x+area.w||y+d>area.y+area.h)continue;
       if(occupied.some(b=>x+d>b.x&&x-d<b.x+b.w&&y+d>b.y&&y-d<b.y+b.h))continue;
-      occupied.push({x:x-d,y:y-d,w:2*d,h:2*d});
       return {x,y,r};
     }
   }
@@ -1231,8 +1236,8 @@ function zoneLockPoints(q,g,width){
   const dist=b=>(b.x-p.x)**2+(b.y-p.y)**2;
   const points=[p,...cells.sort((a,b)=>dist(a)-dist(b))];
   // На маленькой зоне при открытии уже стоит собственное число.
-  for(const r of [30,38,46])for(let i=0;i<12;i++){
-    const a=i*Math.PI/6;
+  for(const r of [6,12,18,24,30,36,42,48,54,60])for(let i=0;i<16;i++){
+    const a=i*Math.PI/8;
     points.push({x:p.x+Math.sin(a)*r,y:p.y-Math.cos(a)*r});
   }
   return points;
@@ -1242,6 +1247,7 @@ if(typeof module!=='undefined')module.exports={parkingLink,lockSpot,bayLockPoint
 const parkingLocks=(()=>{
   let board,previous,parked=[],badges=new Map();
   const pulse=new Set();
+  let pending=false;
   function update(){
     if(board!==field){
       board=field;previous=null;badges.clear();
@@ -1251,7 +1257,11 @@ const parkingLocks=(()=>{
     const next=new Map();
     function add(key,points,zone){
       const old=badges.get(key);
-      next.set(key,old&&old.opened==null?old:{points:points(),zone,at:clock});
+      if(old&&old.opened==null)next.set(key,old);
+      else{
+        next.set(key,{points:points(),zone,at:clock});
+        pending=true;
+      }
     }
     for(const [i,pack] of parked.entries()){
       const link=parkingLink(R,game,targets.visible,pack);
@@ -1281,13 +1291,41 @@ const parkingLocks=(()=>{
     ctx.restore();
     return covered;
   }
+  // Сначала резервируем уже стоящие замки, даже если очередность
+  // машин изменилась. На месте будущей таблички замка быть не должно.
+  function place(flags){
+    const occupied=[...flags,...colorMarks.bounds];
+    for(const b of badges.values())if(b.spot)occupied.push(lockBox(b.spot));
+    // На стоянке обходим только собственный номер и знак под ним.
+    // Проезжающие машины рисуются выше, их проекция сюда не попадает.
+    for(const [i,pack] of parked.entries())if(pack){
+      const {x,y}=stall(i);
+      occupied.push({x:x-16,y:y-39,w:32,h:58});
+    }
+    for(const b of badges.values())if(b.points){
+      if(b.zone){
+        // Число над запертой зоной появится только после её полной
+        // засыпки. Остальные могут появиться, пока замок ещё виден.
+        const fixed=[],later=[];
+        for(const q of targets.all)if(q.n&&!q.windows.every(w=>w.below.includes(b.zone.id))){
+          const l=q.label;
+          const boxes=q===b.zone||groups.includes(q)?fixed:later;
+          boxes.push({x:l.x-l.w/2-1,y:l.y-15,w:l.w+2,h:30});
+        }
+        b.spot=lockSpot(b.points,picture,occupied.concat(fixed,later))??
+          lockSpot(b.points,picture,occupied.concat(fixed));
+      }else b.spot=lockSpot(b.points,{x:0,y:0,w:W,h:H},occupied);
+      if(b.spot)occupied.push(lockBox(b.spot));
+      delete b.points;
+    }
+  }
   function draw(flags,pick){
     if(!badges.size)return;
-    const occupied=[...flags,...colorMarks.bounds,...chips];
+    if(pending){place(flags);pending=false}
     for(const [key,b] of badges){
       const age=clock-b.opened;
       if(age>=500){badges.delete(key);continue}
-      const p=lockSpot(b.points,b.zone?picture:{x:0,y:0,w:W,h:H},occupied);
+      const p=b.spot;
       if(!p||pick&&b.zone&&coversChoice(p,pick))continue;
       const t=clamp((clock-b.at)/260),u=b.opened==null?0:smooth(clamp(age/300));
       const k=p.r/11*(smooth(t)+.24*Math.sin(t*Math.PI));
@@ -1303,7 +1341,12 @@ const parkingLocks=(()=>{
       ctx.restore();
     }
   }
-  return {update,draw};
+  function obstacles(){
+    const boxes=[];
+    for(const b of badges.values())if(b.zone&&b.spot)boxes.push(lockBox(b.spot));
+    return boxes;
+  }
+  return {update,draw,obstacles};
 })();
 // 1Б. Решение относится к передней машине и логическому остатку:
 // предыдущий рейс может ещё досыпать опору, пока игрок выбирает.
@@ -2698,7 +2741,7 @@ function flagTrips(fleet,queue){
   }
   return coming.sort((a,b)=>a.eta-b.eta);
 }
-function hints(g,calm=false,zoneRim=true,pulse,pick){
+function hints(g,calm=false,zoneRim=true,pulse,pick,locks){
   const hold=Array.from(holds.values()).at(-1),held=hold?.move;
   const focus=pick?null:focusZone(game,R,st,targets,held);
   const small=W<380,lip=small?2:2.5;
@@ -2756,12 +2799,16 @@ function hints(g,calm=false,zoneRim=true,pulse,pick){
     if(flags.length>=3)break;
     mark(targets.all[pass.id],passImpact(pass.entry),pass.flagAt??=clock,clamp(-eta/300));
   }
-  const occupied=flags.map(({q,p,at,fall})=>pourFlag(g,p,q.c,at,fall)).filter(Boolean);
+  const occupied=flags.map(({q,p,at,fall})=>pourFlag(g,p,q.c,at,fall,locks)).filter(Boolean);
   ctx.restore();
   return occupied;
 }
+// Весь путь появляющегося флажка, включая древко и полотнище.
+function flagBounds(x,y,dx,dy,scale,side,drop){
+  return {x:x+dx-(side>0?4:23)*scale,y:y-drop-dy-6*scale,w:27*scale,h:dy+drop+6*scale+4};
+}
 // В тесном месте сдвигаем флажок целиком, древко остаётся вертикальным.
-function flagFit(g,x,y,labels){
+function flagFit(g,x,y,labels,locks=[]){
   const room=y-g.y;
   let best,least=Infinity;
   for(const size of [1,.8,.65,.5,.4]){
@@ -2774,7 +2821,12 @@ function flagFit(g,x,y,labels){
         const dx=shift*side;
         const cx=x+dx+side*11*scale,cy=y-dy+5*scale;
         if(cx-12*scale<g.x||cx+12*scale>g.x+g.w)continue;
+        // Поздний флажок обходит закреплённый замок и при падении.
         let overlap=0;
+        if(locks.length){
+          const f=flagBounds(x,y,dx,dy,scale,side,Math.min(26,room-dy-5*scale));
+          for(const b of locks)if(f.x<b.x+b.w&&f.x+f.w>b.x&&f.y<b.y+b.h&&f.y+f.h>b.y)overlap+=10000;
+        }
         for(const {label:l} of labels){
           const w=l.w/2+12*scale+2-Math.abs(l.x-cx);
           const h=l.h/2+10*scale+2-Math.abs(l.y-cy);
@@ -2787,15 +2839,15 @@ function flagFit(g,x,y,labels){
   }
   return best||{dx:0,dy:Math.min(15,room*.8),scale:Math.min(.5,room/35),side:x<g.x+g.w/2?1:-1};
 }
-function pourFlag(g,{x,y},color,at,fall){
+function pourFlag(g,{x,y},color,at,fall,locks){
   const k=smooth(clamp((clock-at)/250));
   if(!k)return;
   // У верхней кромки до точки порой меньше пикселя. Сдвигаем
   // только рисунок флажка внутрь рамки, сохраняя его читаемый размер.
   x=clamp(x,g.x+2,g.x+g.w-2);
   y=clamp(y,g.y+17.5,g.y+g.h-2);
-  const {side,scale,dx,dy}=flagFit(g,x,y,groups);
-  const base=y-Math.min(26,y-g.y-dy-5*scale)*(1-k);
+  const {side,scale,dx,dy}=flagFit(g,x,y,groups,locks);
+  const drop=Math.min(26,y-g.y-dy-5*scale),base=y-drop*(1-k);
   ctx.save();ctx.translate(x+dx,base);
   ctx.globalAlpha=Math.min(1,k*3)*(1-fall*fall);
   oval(side*5*scale,1,8*k*scale,2.6*k*scale,'#3a211055');
@@ -2807,7 +2859,7 @@ function pourFlag(g,{x,y},color,at,fall){
   ctx.quadraticCurveTo(11,-21,1,-17);ctx.closePath();
   ctx.fillStyle=paint[color];ctx.fill();ctx.strokeStyle='KDG'.includes(color)?'#fff6d8':'#17445a';ctx.lineWidth=1.6;ctx.stroke();
   oval(0,-31,2.4,2.4,ivory);ctx.restore();
-  return {x:x+dx-(side>0?4:23)*scale,y:base-dy-6*scale,w:27*scale,h:dy+6*scale+4};
+  return flagBounds(x,y,dx,dy,scale,side,drop);
 }
 // Clip a leader at its first contact with a projected truck rectangle.
 // If the anchor is under the cab the line ends at the visible edge.
@@ -4812,16 +4864,16 @@ function frame(time){
   life.surface();
   zoneReveal.update();
   const pick=zoneChoice.preview();
-  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,parkingLocks.update(),pick);
+  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,parkingLocks.update(),pick,parkingLocks.obstacles());
   zoneChoice.draw(grid(),pick);
   askPicture.backdrop();
   scene.ground(guide);
   for(const a of fleet)sandFeel.ground(a);
   life.pop();
   life.wind();
-  colorMarks.bounds.length=0;
+  parkingLocks.draw(flags,pick);
   regionNumbers();askPicture.number();ctx=overlay;
-  drawAmounts();parkingLocks.draw(flags,pick);
+  drawAmounts();
   scene.finish();
   life.finish();
   sandFeel.treasure();
