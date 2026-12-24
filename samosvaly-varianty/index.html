@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Самосвалы: куда поедет и какой нажать</title><link rel="icon" href="data:,">
+<style>
+:root{--bg:#f7f1e5;--ink:#1f3546;--soft:#536674;--line:#dccfb6;--blue:#1b6685;--deep:#214861}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%;scroll-padding-top:60px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:900px;margin:auto;padding:0 16px}
+header{background:var(--deep);color:#fff8e6;padding:32px 0 24px}
+h1{font-size:clamp(28px,5vw,42px);line-height:1.14;margin:0 0 16px;text-wrap:balance}
+header p{margin:0 0 12px;max-width:64ch}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;justify-content:space-between;min-height:48px;font-weight:600}
+.bar a{display:flex;align-items:center;min-height:44px}a{color:var(--blue);text-underline-offset:3px}
+section{padding:36px 0 4px}h2{font-size:clamp(24px,4vw,32px);line-height:1.2;margin:0 0 8px;text-wrap:balance}
+.lead{color:var(--soft);margin:0 0 20px;max-width:64ch}
+.card{border-top:1px solid var(--line);padding:24px 0 32px}
+h3{font-size:21px;line-height:1.25;margin:0 0 6px}.num{color:#a3640c;margin-right:9px}
+.pick{display:inline-block;margin:2px 0 0;padding:2px 10px;border-radius:6px;background:#d5e8d3;color:#1e4a28;font-size:15px;font-weight:600}
+.demo{width:100%;max-width:393px;margin:12px 0 16px;border-radius:12px;overflow:hidden;background:var(--deep)}
+.demo iframe{display:block;width:100%;aspect-ratio:393/648;border:0;pointer-events:none}
+.card p{margin:0 0 8px;max-width:60ch}
+.btns{display:flex;gap:10px;margin-top:16px;max-width:393px}
+button{flex:1;min-height:52px;padding:0 14px;border:2px solid #9aa9ae;border-radius:10px;background:#fffaf0;color:var(--ink);font-family:inherit;font-size:17px;font-weight:600;line-height:1.2;cursor:pointer;touch-action:manipulation}
+button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #d99422;outline-offset:2px}
+.yes[aria-pressed=true]{background:#2f6f3b;border-color:#2f6f3b;color:#fff}.no[aria-pressed=true]{background:#9a3d20;border-color:#9a3d20;color:#fff}
+label{display:block;font-size:15px;color:var(--soft);margin-top:12px;max-width:530px}
+textarea{display:block;width:100%;margin-top:4px;padding:10px 12px;border:1px solid #9aa9ae;border-radius:10px;background:#fffaf0;color:var(--ink);font-family:inherit;font-size:16px;line-height:1.4;resize:vertical}
+li{margin-bottom:10px;max-width:64ch}ul{padding-left:22px}
+#copy{width:100%;max-width:393px;background:var(--blue);border-color:var(--blue);color:#fff}
+#msg{min-height:1.5em;margin:12px 0 0;font-weight:600}#send{padding-bottom:64px}
+@media(min-width:760px){.card{display:grid;grid-template-columns:340px 1fr;grid-template-rows:auto 1fr;column-gap:36px;align-items:start}.demo{margin:0;grid-column:1;grid-row:1/3}.name,.txt{grid-column:2}}
+</style></head><body>
+<header><div class="wrap"><h1>Самосвалы: куда поедет грузовик и какой нажать</h1>
+<p>Мы сыграли программой тысячи партий на двух уровнях. На «Первом снеге» почти в половине нажатий у машины есть хотя бы две открытые зоны её цвета, на «Лисёнке» в трети. На победу выбор зоны влияет редко, не чаще двух случаев из ста. Значит, игроку надо просто показать, куда она поедет.</p>
+<p>А вот какую машину нажать, важно. Только думать наперёд сейчас почти не нужно: 83% ошибок на первом уровне и 87% на втором сразу переполняют стоянку. Посмотрите ролики и отметьте, что делать.</p>
+</div></header>
+<div class="bar"><div class="wrap"><span id="count" role="status">отвечено 0 из 6</span><a href="#send">К ответам</a></div></div>
+<main class="wrap">
+<section><h2>Вопрос 1. Куда поедет грузовик</h2><p class="lead">Открыты две зоны одного цвета. Как игроку понять, куда поедет машина?</p>
+
+<article class="card" id="1А"><div class="name"><h3><span class="num">1А</span>Парные метки</h3><span class="pick">наш выбор</span></div>
+<div class="demo"><iframe src="d1a.html" loading="lazy" title="Ролик: парные метки" tabindex="-1"></iframe></div><div class="txt">
+<p><b>Хорошо.</b> Цель видна до касания, даже если рядом две машины одного цвета. Правила и уровни не меняются.</p>
+<p><b>Плохо.</b> На мелких зонах знакам может быть тесно. Если две машины едут в одну зону, знак у них будет общий.</p></div></article>
+
+<article class="card" id="1Б"><div class="name"><h3><span class="num">1Б</span>Игрок сам выбирает зону</h3></div>
+<div class="demo"><iframe src="d1b.html" loading="lazy" title="Ролик: игрок сам выбирает зону" tabindex="-1"></iframe></div><div class="txt">
+<p><b>Хорошо.</b> Игрок всё решает сам, гадать не надо.</p>
+<p><b>Плохо.</b> Второе касание нужно в 47% нажатий на первом уровне и в 34% на втором. А исход оно меняет не чаще чем в двух случаях из ста.</p></div></article>
+
+<article class="card" id="1В"><div class="name"><h3><span class="num">1В</span>Одна открытая зона каждого цвета</h3></div>
+<div class="demo"><iframe src="d1c.html" loading="lazy" title="Ролик: одна открытая зона каждого цвета" tabindex="-1"></iframe></div><div class="txt">
+<p><b>Хорошо.</b> Вопроса «куда поедет» просто нет. Новых знаков и касаний тоже нет.</p>
+<p><b>Плохо.</b> Сейчас несколько зон одного цвета открыты в 86% ходов на первом уровне и в 74% на втором. Обе картинки пришлось бы резать заново, и они могут стать проще.</p></div></article>
+</section>
+
+<section><h2>Вопрос 2. Какой грузовик нажать</h2><p class="lead">Как расставить машины во дворе, чтобы игрок думал, а не нажимал подряд? Мы предлагаем взять 2А и 2Б вместе: 2Б учит, 2А держит сложность.</p>
+
+<article class="card" id="2А"><div class="name"><h3><span class="num">2А</span>Подбор порядка: ловушка через два хода</h3><span class="pick">наш выбор, вместе с 2Б</span></div>
+<div class="demo"><iframe src="d2a.html" loading="lazy" title="Ролик: ловушка через два хода" tabindex="-1"></iframe></div><div class="txt">
+<p><b>Хорошо.</b> Приходится думать наперёд. Таких ходов за партию в пробе стало 1,5 вместо 0,7 на первом уровне и 2,6 вместо 1,3 на втором. Картинки остаются прежними.</p>
+<p><b>Плохо.</b> Часть ловушек пока нельзя увидеть заранее. Внимательный автомат стал выигрывать 97% партий на первом уровне и 90% на втором, так что второй заметно труднее.</p></div></article>
+
+<article class="card" id="2Б"><div class="name"><h3><span class="num">2Б</span>Два груза одного цвета</h3><span class="pick">наш выбор, вместе с 2А</span></div>
+<div class="demo"><iframe src="d2b.html" loading="lazy" title="Ролик: два груза одного цвета" tabindex="-1"></iframe></div><div class="txt">
+<p><b>Хорошо.</b> Выбор понятен сразу. На первом уровне такое место уже есть: белая 61 входит целиком, а у белой 74 остаётся 13, и места для неё нет.</p>
+<p><b>Плохо.</b> Если подержать палец на машине, игра сама предупредит миганием стоянки. Поэтому одному этому приёму сложность не удержать.</p></div></article>
+
+<article class="card" id="2В"><div class="name"><h3><span class="num">2В</span>Узел на картинке</h3></div>
+<div class="demo"><iframe src="d2c.html" loading="lazy" title="Ролик: узел на картинке" tabindex="-1"></iframe></div><div class="txt">
+<p><b>Хорошо.</b> Задачу задаёт сам рисунок: засыпал нижнюю зону, и машина со стоянки уехала в верхнюю. Подходящих мест уже 17 на первом уровне и 23 на втором.</p>
+<p><b>Плохо.</b> Уровни с такими узлами мы ещё не строили и не проверяли. По рисунку бывает трудно понять, какая зона кому мешает. Оставили бы для новых картинок.</p></div></article>
+</section>
+
+<section><h2>Что пока плохо</h2><ul>
+<li><b>Есть невидимые ловушки.</b> Игрок уже проиграл, а по экрану этого не понять. После подбора их 2,0 на 100 партий на первом уровне и 3,4 на втором. До подбора было 13,7 и 3,0, то есть на втором лучше не стало. Нужен ноль.</li>
+<li><b>Игра изредка сама выбирает плохую зону.</b> На 1000 партий она взяла проигрышную зону 19 раз на первом уровне и 14 на втором, хотя рядом была выигрышная. Парные метки это покажут, но не исправят.</li>
+<li><b>Всё посчитали программы.</b> Живые люди эти варианты ещё не пробовали. Ролики показывают идею, в игру пока ничего не добавлено.</li>
+</ul></section>
+
+<section id="send"><h2>Отправить ответы</h2><p class="lead">Ответы сохраняются на этом телефоне. Нажмите кнопку и вставьте текст в чат.</p>
+<button type="button" id="copy">Скопировать ответы</button><p id="msg" role="status"></p>
+<label id="outbox" hidden>Ваши ответы<textarea id="out" rows="9" readonly></textarea></label></section>
+</main>
+<script>
+const KEY='samosvaly-v30-vybor-1',$=q=>document.querySelector(q)
+let ans={};try{ans=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const cards=[...document.querySelectorAll('.card')].map(el=>({el,k:el.id,t:el.querySelector('h3').lastChild.textContent}))
+for(const {el,k,t} of cards){
+  const box=document.createElement('div')
+  box.innerHTML='<div class="btns" role="group"><button type="button" class="yes" data-v="да">да</button><button type="button" class="no" data-v="нет">нет</button></div><label>Комментарий<textarea rows="2"></textarea></label>'
+  box.firstChild.setAttribute('aria-label','Ваш ответ: '+t)
+  el.lastElementChild.append(box)
+  const a=ans[k]={v:'',c:'',...ans[k]},area=box.querySelector('textarea')
+  area.value=a.c
+  box.addEventListener('click',e=>{const b=e.target.closest('button');if(b){a.v=a.v===b.dataset.v?'':b.dataset.v;keep()}})
+  area.addEventListener('input',()=>{a.c=area.value;keep()})
+}
+function text(){
+  return 'Самосвалы, ответы по вариантам\n'+cards.map(({k,t})=>{
+    const a=ans[k],c=a.c.replace(/\s+/g,' ').trim()
+    return k+' '+t+': '+(a.v||'без ответа')+(c?'. Комментарий: '+c:'')
+  }).join('\n')
+}
+function draw(){
+  for(const {el,k} of cards)el.querySelectorAll('.btns button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===ans[k].v))
+  $('#count').textContent='отвечено '+cards.filter(c=>ans[c.k].v).length+' из '+cards.length
+  $('#out').value=text()
+}
+function keep(){try{localStorage.setItem(KEY,JSON.stringify(ans))}catch{$('#msg').textContent='Браузер не сохраняет ответы. Скопируйте их до закрытия страницы.'}draw()}
+$('#copy').onclick=async()=>{
+  const o=$('#out');$('#outbox').hidden=false;o.value=text();let ok=false
+  try{await navigator.clipboard.writeText(o.value);ok=true}catch{o.focus();o.select();try{ok=document.execCommand('copy')}catch{}}
+  $('#msg').textContent=ok?'Скопировано. Вставьте текст в чат.':'Не получилось скопировать. Выделите текст ниже и скопируйте вручную.'
+}
+draw()
+</script></body></html>
