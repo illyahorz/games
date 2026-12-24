@@ -1211,12 +1211,16 @@ const bottomOf=p=>p.y+p.h;
 const trucks=[],chips=[];
 function vehicle(pack,pose,n=pack.n,scale=truckScale,zone='field'){
   yardFeel?.wait(pack,pose);
+  const rear=yardFeel?.project(pose,scale);
+  if(rear){pose=rear;scale=rear.scale}
   const {number,lip,box2d}=scene.truck(pack,pose,n,scale);
   const owner=trucks.push({...box2d,zone})-1;
   if(n)truckLabels.push({point:number,value:n,owner,dim:pose.dim,color:pack.c});
   return lip;
 }
 function lamps(p,s,on){
+  const rear=yardFeel?.project(p,s);
+  if(rear){p=rear;s=rear.scale}
   ctx.save();ctx.globalAlpha*=yardFeel?.brightness(p)??1;
   for(const d of [-1,1]){
     const x=p.x+d*9*s,y=p.y+-31*s;
@@ -1310,7 +1314,7 @@ const life=(()=>{
   });
 
   function reset(){
-    earned=[];
+    earned=[];finishedSand=null;
     if(card&&winAt&&!skipped&&card.from!==li)card.leave=clock;
     else card=null;
     if(!winAt||dayTurn?.from===li)dayTurn=null;
@@ -1387,7 +1391,8 @@ const life=(()=>{
         [262,330,392,523].forEach((hz,i)=>audio?.note(hz,.45+i*.09));
     }
     if(endedAt&&!st.lost&&!winAt){winAt=endedAt;pulse([18,70,28])}
-    warnings();
+    if(windAt==null)startWind();
+    if(windAt==null||DEFAULT_CURVED||fullAt!=null)warnings();
   }
 
   // Б20. Рассвет, золото, кремовый, светлая бирюза и полдень.
@@ -1409,30 +1414,53 @@ const life=(()=>{
     [0xffe6b2,0xfbdca4,0xf0bf86,0xebb27a],
     [0xf0cb89,0xecbf80,0xdfa56c,0xd99a63]
   ];
+  // Д4. Справа от щита оставляем место для всего диска, слева — для настроек.
+  let skyLayer;
+  function buildSky(top){
+    const scale=Math.min(1,(W*.94-188)/184),right=W*.97-44;
+    const signX=Math.min(W/2+26,right-40-92*scale);
+    const sx=DEFAULT_CURVED?W*.62:(signX+92*scale+right)/2;
+    const dawn=DEFAULT_CURVED?top*.87:Math.min(top*.87,top-32+8*Math.sin(sx*.031));
+    const dunes=[0,1].map(k=>{
+      const path=new Path2D();path.moveTo(0,top);
+      for(let i=0;i<=W+3;i+=3)path.lineTo(i,top-14+8*k+Math.sin(i*.031+k*3)*8);
+      path.lineTo(W,top);return path;
+    });
+    // На экран растягиваем две соседние полоски с готовыми градиентами.
+    function strips(up,down){
+      return up.map((color,i)=>{
+        const c=document.createElement('canvas');c.width=2;c.height=Math.ceil(top*2);
+        const pen=c.getContext('2d'),g=pen.createLinearGradient(0,0,0,c.height);
+        g.addColorStop(0,'#'+color.toString(16));g.addColorStop(1,'#'+down[i].toString(16));
+        pen.fillStyle=g;pen.fillRect(0,0,2,c.height);return c;
+      });
+    }
+    const day=DEFAULT_CURVED?strips([zenith[0],zenith[4]],[horizon[0],horizon[4]]):strips(zenith,horizon);
+    return {W,top,sx,dawn,dunes,signX,scale,day,dusk:strips(evening[0],evening[1])};
+  }
   // Ж7, Ж8. Палитра меняется только над рамой.
   function sky(p){
     if(dayTurn&&clock>=dayTurn.end&&windAt==null)dayTurn=null;
     const changing=!!dayTurn;
     const t=changing?clamp((clock-dayTurn.at)/(dayTurn.end-dayTurn.at)):0;
-    const up=changing?ramp(evening[0],t):DEFAULT_CURVED?tint(zenith[0],zenith[4],p):ramp(zenith,p);
-    const down=changing?ramp(evening[1],t):DEFAULT_CURVED?tint(horizon[0],horizon[4],p):ramp(horizon,p);
     const hue=(i,a,b)=>changing?ramp(evening[i],t):tint(a,b,p);
-    const top=picture.y-5,sx=W*.62;
-    const sy=!changing?top*mix(.87,.35,p):t<.5?
-      mix(top*.35,top+16,ease(2*t)):mix(top+16,top*.87,ease(2*t-1));
+    const top=picture.y-5;
+    if(skyLayer?.W!==W||skyLayer.top!==top)skyLayer=buildSky(top);
+    const {sx,dawn,dunes,day,dusk}=skyLayer;
+    const sy=!changing?mix(dawn,top*.35,p):t<.5?
+      mix(top*.35,top+16,ease(2*t)):mix(top+16,dawn,ease(2*t-1));
     ctx.save();ctx.beginPath();ctx.rect(0,0,W,top);ctx.clip();
-    round(0,0,W,top,0,gradient(0,top,up,down));
-    const halo=22+6*(changing?1-t:p);
-    oval(sx,sy,halo,halo,'#fff7c040');
-    oval(sx,sy,14,14,hue(2,0xffcf6b,0xfff7c0));
+    const strips=changing?dusk:day,a=(changing?t:p)*(strips.length-1),i=Math.floor(a);
+    ctx.drawImage(strips[i],0,0,W,top);
+    if(a>i){ctx.globalAlpha=a-i;ctx.drawImage(strips[i+1],0,0,W,top);ctx.globalAlpha=1}
     const x=((clock-opened)*.011+W*.42+28)%(W+56)-28;
     for(const [a,b,r] of [[-15,2,8],[-4,-3,11],[9,0,9],[18,3,6]])
       oval(x+a,top*.31+b,r*1.25,r*.8,'#fffdf0aa');
-    for(const k of [0,1]){
-      ctx.beginPath();ctx.moveTo(0,top);
-      for(let i=0;i<=W+3;i+=3)ctx.lineTo(i,top-14+8*k+Math.sin(i*.031+k*3)*8);
-      ctx.lineTo(W,top);ctx.fillStyle=k?hue(4,0xd99a63,0xf0cb89):hue(3,0xebb27a,0xffe6b2);ctx.fill();
-    }
+    const halo=22+6*(changing?1-t:p);
+    oval(sx,sy,halo,halo,'#fff7c040');
+    oval(sx,sy,14,14,hue(2,0xffcf6b,0xfff7c0));
+    ctx.fillStyle=hue(3,0xebb27a,0xffe6b2);ctx.fill(dunes[0]);
+    ctx.fillStyle=hue(4,0xd99a63,0xf0cb89);ctx.fill(dunes[1]);
     ctx.restore();
     ctx.save();ctx.lineWidth=1.5;ctx.lineCap='round';
     const verge=bottomOf(road)+22;
@@ -1523,8 +1551,7 @@ const life=(()=>{
     return face;
   }
   function sign(){
-    const x=W/2+26,y=Math.max(20,Math.min(43,picture.y-56)),foot=picture.y-9;
-    const scale=Math.min(1,(W*.94-152)/184);
+    const {signX:x,scale}=skyLayer,y=Math.max(20,Math.min(43,picture.y-56)),foot=picture.y-9;
     const age=signAt==null?Infinity:Math.max(0,clock-signAt);
     const flip=winAt?Math.cos(clamp((clock-winAt-280)/400)*Math.PI/2):
       Math.sin(clamp(age/400)*Math.PI/2);
@@ -1567,14 +1594,16 @@ const life=(()=>{
     ctx.fill();ctx.restore();
   }
   function badges(){
-    const cx=W*.94-26,y=(bottomOf(yardBox)+H)/2;
-    round(cx-34,y-9,68,20,8,'#7a4a1f');
-    round(cx-34,y-10,68,19,8,'#b47b46');
+    // В правом углу за пределами габарита въезжающих машин.
+    const fit=Math.min(1,(W-lane(2).x-21*truckScale-2)/46);
+    const cx=W-24*fit,y=(bottomOf(yardBox)+H)/2;
+    round(cx-22*fit,y-7,44*fit,16,7,'#7a4a1f');
+    round(cx-22*fit,y-8,44*fit,15,7,'#b47b46');
     for(const [i,[kind,color,ids]] of objectsByLevel[li].entries()){
-      const x=cx+(i-1)*22;
+      const x=cx+(i-1)*14*fit;
       if(earned[i]==null&&ids.every(id=>!filled[id]))earned[i]=clock;
       const age=earned[i]==null?-1:clock-earned[i],done=age>=760;
-      const k=1+(done?.30*Math.sin(Math.PI*clamp((age-760)/650)):0);
+      const k=.8*fit*(1+(done?.30*Math.sin(Math.PI*clamp((age-760)/650)):0));
       oval(x,y,8*k,8*k,done?'#ffdb37':'#8a5426');
       if(done)oval(x,y,6.4*k,6.4*k,'#8a5426');
       emblem(kind,x,y,.45*k,done?paint[color]:'#63390f');
@@ -1678,8 +1707,32 @@ const life=(()=>{
     }
   }
 
-  // А2. Слой песка собран один раз в makeField, на нём нет машин и чисел.
-  let card;
+  function startWind(){
+    if(settledAt==null||st.lost||queue.length||fleet.some(a=>!a.running))return;
+    const remaining=Math.max(0,240-(clock-settledAt),...fleet.map(a=>a.duration-a.ms));
+    if(remaining>320)return;
+    windAt=clock+remaining-320;
+    if(!DEFAULT_CURVED)dayTurn={from:li,at:windAt,end:windAt+1800};
+  }
+  // А2. Снимаем готовый рельеф до теней машин, чисел и ветра.
+  // На время полёта этот же снимок остаётся под фронтом ветра.
+  let card,finishedSand;
+  function surface(){
+    if(DEFAULT_CURVED||windAt==null){sandFeel.surface();return}
+    if(finishedSand?.box===picture){
+      const {image,x,y}=finishedSand;
+      ctx.drawImage(image,x,y,image.width/2,image.height/2);
+      return;
+    }
+    sandFeel.surface();
+    const x=Math.floor(picture.x),y=Math.floor(picture.y);
+    const image=document.createElement('canvas');
+    image.width=Math.ceil(2*(picture.x+picture.w-x));
+    image.height=Math.ceil(2*(picture.y+picture.h-y));
+    image.getContext('2d').drawImage(guide.canvas,-2*x,-2*y);
+    finishedSand={image,x,y,box:picture,from:li,at:windAt,capturedAt:clock};
+    if(!skipped)card=finishedSand;
+  }
   function postcard(){
     const fade=card.leave==null?0:ease((clock-card.leave)/450);
     if(fade===1){card=null;return}
@@ -1689,11 +1742,14 @@ const life=(()=>{
     ctx.save();ctx.globalAlpha=1-fade;
     ctx.translate(W/2,mix(box.y+box.h/2,yardBox.y+yardBox.h/2,u));
     ctx.rotate(-.055*u);
-    ctx.save();ctx.shadowColor='#21486155';ctx.shadowBlur=8*u;ctx.shadowOffsetY=4*u;
-    round(-w/2-b,-h/2-b,w+2*b,h+2*b,9,'#fff9dc');
-    ctx.restore();
-    ctx.beginPath();ctx.roundRect(-w/2,-h/2,w,h,9-4*u);ctx.clip();
-    ctx.drawImage(image,2*box.x,2*box.y,2*box.w,2*box.h,-w/2,-h/2,w,h);
+    // Мягкая тень без размытия всего снимка на каждом кадре.
+    const left=-w/2-b,top=-h/2-b;
+    for(let i=0;i<5;i++){
+      const d=(i*1.5-1)*u;
+      round(left-d,top-d+3*u,w+2*b+2*d,h+2*b+2*d,9+d,'#21486112');
+    }
+    if(u>0)round(left,top,w+2*b,h+2*b,9,'#fff9dc');
+    ctx.drawImage(image,2*(box.x-card.x),2*(box.y-card.y),2*box.w,2*box.h,-w/2,-h/2,w,h);
     ctx.restore();
   }
 
@@ -1720,14 +1776,7 @@ const life=(()=>{
       if(clock-tailDust.at>=1850||tailDust.rect.w!==picture.w||tailDust.rect.h!==picture.h)tailDust=null;
       else fly(tailDust.grains,clock-tailDust.at);
     }
-    if(settledAt==null||st.lost||queue.length||fleet.some(a=>!a.running))return;
-    const remaining=Math.max(0,240-(clock-settledAt),...fleet.map(a=>a.duration-a.ms));
-    if(remaining>320)return;
-    if(windAt==null){
-      windAt=clock+remaining-320;
-      if(!DEFAULT_CURVED)dayTurn={from:li,at:windAt,end:windAt+1800};
-      if(!DEFAULT_CURVED)card={image:field.sand.canvas,box:picture,from:li,at:windAt};
-    }
+    if(windAt==null)return;
     if(paper?.rect!==picture)paper=nextPaper();
     const t=skipped?1:clamp((clock-windAt)/1000);
     const {x,y,w,h}=picture,front=mix(-30,W+40,t);
@@ -1741,7 +1790,8 @@ const life=(()=>{
     for(let v=y;v<y+h;v+=3)oval(edge(v)+1.5+Math.sin(v*7)*3.5,v,2.2,2.2,paper.color(front,v));
     ctx.restore();
     if(!skipped)fly(paper.grains,clock-windAt);
-    if(card)postcard();
+    // В кадре съёмки сам рельеф уже на экране, не фильтруем его второй раз.
+    if(card&&card.capturedAt!==clock)postcard();
   }
   function fly(grains,ms){
     ctx.save();
@@ -1768,7 +1818,7 @@ const life=(()=>{
     audio?.pour(!Sfx.muted&&fleet.some(a=>a.driving?.stream));
     puff();
   }
-  return {refreshPaper(){paper=nextPaper()},world,reset,sent,update,plate,pop,ground,platform,drawBackdrop,miss,park,headlights,wind,finish,skip,
+  return {refreshPaper(){paper=nextPaper()},world,reset,sent,update,plate,pop,ground,platform,surface,drawBackdrop,miss,park,headlights,wind,finish,skip,
     get winding(){return windAt!=null}};
 })();
 
@@ -1779,13 +1829,12 @@ const yardFeel=DEFAULT_CURVED?null:(()=>{
   function signal(a){
     if(!a.running||a.to<0||a.ms<a.leave)return;
     const leg=a.moves.at(-1),p=a.driving,{angle,scale}=p.shadow;
-    if(p.y<road.y-10)return;
     const start=leg.path.at(0),dir=Math.sign(Math.sin(start.a));
     // Обратная функция разгона position() до начала последней дуги.
     const straight=Math.max(0,Math.abs(stall(a.to).x-start.x)-turnRadius)/7.5;
     const u=straight/leg.path.length,t=u<1/18?Math.sqrt(.18*u):.05+.9*u;
     const end=leg.start+t*(leg.end-leg.start),left=end-a.ms;
-    if(left<0||left>280&&!(end-a.leave>=760&&left>=480&&left<760))return;
+    if(left<=0||left>410||left>150&&left<=260)return;
     ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.PI-angle);ctx.scale(scale,scale);
     ctx.shadowColor='#ffad05';ctx.shadowBlur=16;
     oval(dir*14,-33,6.75,6.75,'white');oval(dir*14,-33,5.25,5.25,'#ffbd23');
@@ -1813,11 +1862,32 @@ const yardFeel=DEFAULT_CURVED?null:(()=>{
   }
   // Б3. Показываем шлагбаум только при заметной остановке у выезда.
   const gates=[];
+  const depth=[0,0,0],waiting=[0,0,0];
+  let lastFrame;
   function reset(){
     gates.length=0;refusal=null;
+    depth.fill(0);lastFrame=clock;
     skipped=false;restart.classList.remove('road');
     started=null;incoming=st.yard.map(row=>row[0]);
     world.style.clipPath='inset(0 0 4.3% 0)';
+  }
+  // Когда за шлагбаумом уже две отправленные машины, показываем
+  // третью в той же полосе. Сжимаем перспективу только позади первой:
+  // интервал между центрами меняется вместе с размерами обеих машин.
+  function queueDepth(){
+    waiting.fill(0);
+    for(const list of [fleet,queue])for(const a of list)
+      if(a.from<0&&!a.running&&!a.launch)waiting[+a.m]++;
+    const dt=clamp(clock-lastFrame,0,50);lastFrame=clock;
+    for(let i=0;i<3;i++)depth[i]=clamp(depth[i]+(waiting[i]>=2?1:-1)*dt/310);
+  }
+  function project(p,s){
+    if(p.y<=lane(0).y)return;
+    const i=Math.round((p.x-W/2)/dx)+1;
+    if(!depth[i])return;
+    const d=(p.y-lane(i).y)/pitch(),first=Math.min(1,d);
+    const k=1-.46*depth[i],spacing=Math.max(k*pitch(),72*truckScale*k+3.1);
+    return {...p,y:p.y-(pitch()-spacing)*(d-first/2),scale:s*mix(1,k,first)};
   }
   function wait(pack,p){
     if(endedAt&&st.lost){
@@ -1897,6 +1967,7 @@ const yardFeel=DEFAULT_CURVED?null:(()=>{
   }
   function enter(){
     started??=clock;
+    queueDepth();
     preview();
     if(!world.style.clipPath)return;
     if(clock-started>=1750)world.style.clipPath='';
@@ -1962,7 +2033,7 @@ const yardFeel=DEFAULT_CURVED?null:(()=>{
     ctx.beginPath();ctx.moveTo(8,28);ctx.lineTo(8,42);ctx.moveTo(21,32);ctx.lineTo(21,44);
     ctx.stroke();ctx.restore();
   }
-  return {signal,blocked,shake,wait,barriers,reset,finish,brightness,skip,enter,entryDust,landing,clip,
+  return {signal,blocked,shake,wait,barriers,reset,finish,brightness,skip,enter,entryDust,landing,clip,project,
     get entering(){return !!world.style.clipPath}};
 })();
 
@@ -4037,7 +4108,8 @@ function reservationPath(a){
   return Array.from({length:Math.ceil(a.duration/quantum)+1},(_,i)=>routeBody(a,i*quantum));
 }
 function available(a,ms=0,except=a,delay=0){
-  for(const b of fleet)if((b.running||b.launch)&&b!==except){
+  const booked=queue[0]?.launch?[...fleet,queue[0]]:fleet;
+  for(const b of booked)if((b.running||b.launch)&&b!==except){
     for(let i=ms/quantum,j=(b.ms+delay-(b.launch||0))/quantum;i<a.path.length&&j<b.path.length;i++,j++)
       if(j>=0&&gap(a.path[i],b.path[j])<3)return false;
   }
@@ -4079,9 +4151,16 @@ function clearPath(a,delay=0){
   dirty=true;
   return true;
 }
-function supported(a){
-  // Только уже видимая опора или собственный предыдущий проход.
+function supported(a,delay=0){
+  // Для выезда со двора учитываем только те шаги других машин, которые
+  // точно завершатся до дороги. Для досыпки нужна уже видимая кучка.
   const left=filled.slice();
+  if(delay){
+    if(a.stops.some(s=>s.offset&&left[s.id]!==game.zones[s.id].n-s.offset))return false;
+    for(const b of fleet)if(b.running){
+      for(let j=b.settled;j<b.steps.length&&b.steps[j].end<=b.ms+delay;j++)left[b.steps[j].id]--;
+    }
+  }
   for(const {id,offset,amount,x} of a.stops){
     const z=game.zones[id],window=z.windows.find(w=>w.x===x);
     if(left[id]!==z.n-offset||window.below.some(i=>left[i]))return false;
@@ -4118,7 +4197,10 @@ function approachGate(a,lead,dt){
   const i=+a.m,head=lane(i).y;
   const first=lead===undefined||lead+pitch()<=head;
   if(gateAtPad&&a.y<=head&&first&&!a.launch){
-    if(supported(a)&&(a.to<0||!fleet.some(b=>b!==a&&b.to>=0&&fleet.indexOf(b)<fleet.indexOf(a)))&&clearPath(a,208-quantum)){
+    const delay=208-quantum;
+    const waiting=a.to>=0&&fleet.some(b=>b!==a&&b.to>=0&&
+      (a===queue[0]||fleet.indexOf(b)<fleet.indexOf(a)));
+    if(!waiting&&supported(a,delay)&&clearPath(a,delay)){
       a.launch=208;
     }else{
       // Выбранная машина чуть подаётся вперёд, оставаясь на площадке.
@@ -4138,7 +4220,7 @@ function lineUp(dt){
   const tails=[0,1,2].map(tail);
   for(const a of queue)if(a.from<0){
     const i=+a.m;
-    a.y=Math.max(roll(a.y,i,dt),tails[i]+pitch(),gateAtPad?lane(i).y:-Infinity);
+    if(!a.launch)a.y=Math.max(roll(a.y,i,dt),tails[i]+pitch(),gateAtPad?lane(i).y:-Infinity);
     tails[i]=a.y;
   }
   for(const [i,row] of st.yard.entries()){
@@ -4159,6 +4241,14 @@ function stepTraffic(dt=quantum){
   for(const a of fleet){
     if(!a.running)approachGate(a,front.get(a.m),dt);
     if(a.from<0)front.set(a.m,poseOf(a).y);
+  }
+  // Пока один рейс заканчивается, следующая машина может пройти
+  // свои 208 мс по двору. На дороге по-прежнему максимум три машины.
+  const next=queue[0];
+  if(gateAtPad&&next?.from<0&&fleet.length===3&&
+     (next.launch||fleet.some(b=>b.running&&b.duration-b.ms<=208-quantum))){
+    next.ms=0;
+    if(next.launch||next.y<=lane(+next.m).y)approachGate(next,front.get(next.m),dt);
   }
   for(const a of fleet)if(a.running){
     a.ms+=quantum;
@@ -4263,7 +4353,7 @@ function frame(time){
   ctx=guide;guide.clearRect(0,0,W,H);
   life.drawBackdrop();
   yardFeel?.entryDust();
-  sandFeel.surface();
+  life.surface();
   zoneReveal.update();
   hints(grid(),sandSettings.calm);
   const entering=yardFeel?.entering;
