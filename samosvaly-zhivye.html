@@ -49,6 +49,7 @@ button:active{transform:translateY(4px);box-shadow:none}
       <button data-drive="curve" aria-label="Езда по кривой">По кривой</button>
     </div>
     <header id="vibration-label">Вибрация</header><div class="sand-switch" role="group" aria-labelledby="vibration-label"><button data-vibration="off">Выкл</button><button data-vibration="on">Вкл</button></div>
+    <header id="contour-label">Контур</header><div class="sand-switch" role="group" aria-labelledby="contour-label"><button data-contour="ties">Шпалы</button><button data-contour="calm">Спокойный</button></div>
   </div>
 </dialog>
 </main>
@@ -384,11 +385,9 @@ function toyScene(canvas){
     const c=document.createElement('canvas');c.width=c.height=96;
     const p=c.getContext('2d');
     if(cloud){
-      for(const [x,y,r] of [[49,52,42],[33,50,29],[56,35,31],[70,54,25],[36,64,23]]){
-        const g=p.createRadialGradient(x,y,0,x,y,r);
-        g.addColorStop(0,'#fff4d9');g.addColorStop(.48,'#e6cfa2dc');g.addColorStop(1,'#e6cfa200');
-        p.fillStyle=g;p.fillRect(0,0,96,96);
-      }
+      const g=p.createRadialGradient(48,48,0,48,48,48);
+      g.addColorStop(0,'#f3dfb4');g.addColorStop(.35,'#ecd3a0aa');g.addColorStop(1,'#e6cfa200');
+      p.fillStyle=g;p.fillRect(0,0,96,96);
     }else{
       for(let i=0;i<8;i++){
         p.fillStyle='#142b3b0c';p.beginPath();p.roundRect(i,i,96-2*i,96-2*i,20);p.fill();
@@ -408,21 +407,27 @@ function toyScene(canvas){
     lastSound[type]=clock;
     if(!Sfx.truck(type,pack.n)&&type==='start')cold=pack;
   }
-  function burst(x,y,a,s,slam,spill){
-    const sin=Math.sin(a),cos=Math.cos(a);
-    for(const d of [-1,1]){
-      for(let i=0;i<3;i++){
-        const u=d*(14+i*1.6)*s,v=(slam?18-i*14:21+i*3)*s;
-        const across=d*s*(slam?12+i*3:(spill?8:6)+i*4.5),back=s*(slam?3:8+i*3);
-        const delay=i*20+(spill?30:0);
-        dust.push({x:x+u*cos-v*sin,y:y-u*sin-v*cos,at:clock+delay,life:(slam?560:600)-delay,
-          dx:across*cos-back*sin,dy:-across*sin-back*cos,r:8*s});
-      }
-      if(spill&&y>road.y+32)for(let i=0;i<2;i++){
-        bits.push({x:x+d*14*s,y:y+3+i*11,dx:d*(12+i*9),at:clock+i*28,c:spill});
-      }
+  // Б28. Один шлейф вдоль движения задней оси. При редких кадрах
+  // восстанавливаем место каждого клуба между двумя позами машины.
+  function plume(q,p,s,dt,da){
+    if(!dt||clock-q.kick>1900||!q.sent)return;
+    const length=Math.hypot(p.x-q.x,p.y-q.y);
+    if(length<.03)return;
+    // На быстрых прямых за 28 мс машина проходит до 30 точек.
+    // Делим ту же порцию пыли на клубы через каждые семь точек.
+    const weight=Math.min(1,7*dt/(28*length));
+    for(;q.nextDust<=length;q.nextDust+=7){
+      const f=q.nextDust/length,at=clock-(1-f)*dt,a=q.a+da*f,i=(at-q.kick)/28;
+      const u=Math.sin(a),v=Math.cos(a),side=4*Math.sin(i*2.1);
+      const x=mix(q.x,p.x,f)-30*s*u+side*v,y=mix(q.y,p.y,f)+5*s-30*s*v-side*u;
+      dust.push({at,x,y,a,u,v,size:.85+.15*Math.sin(i*5),density:weight*.8*(.84*Math.exp(-i*.0476)+.16)});
     }
-    if(dust.length>60)dust.splice(0,dust.length-60);
+    q.nextDust-=length;
+  }
+  function spillAtStart({x,y},s,c){
+    if(y>road.y+32)for(const d of [-1,1])for(let i=0;i<2;i++){
+      bits.push({x:x+d*14*s,y:y+3+i*11,dx:d*(12+i*9),at:clock+i*28,c});
+    }
   }
   // С4. Один переход с песка на асфальт. Даже если ось проскочила
   // несколько штрихов за кадр, каждый начинает таять в своё время.
@@ -452,8 +457,7 @@ function toyScene(canvas){
       p.globalAlpha=.72*(1-t);
       p.beginPath();p.moveTo(a.x-a.side,a.y);p.lineTo(a.x+a.side,a.y-1.2);p.stroke();
     }
-    // С7 имеет приоритет при одновременном старте нескольких машин.
-    const excess=dust.length+flecks.length-60;
+    const excess=flecks.length-60;
     if(excess>0)flecks.splice(0,excess);
     p.fillStyle='#ffe2ad';
     for(let i=flecks.length-1;i>=0;i--){
@@ -477,12 +481,12 @@ function toyScene(canvas){
       p.restore();
     }
     for(let i=dust.length-1;i>=0;i--){
-      const q=dust[i],t=(clock-q.at)/q.life;
+      const q=dust[i],t=(clock-q.at)/1250;
       if(t>=1){dust.splice(i,1);continue}
-      if(t<0)continue;
-      const u=1-(1-t)**2,r=q.r*(.55+u),x=q.x+u*q.dx,y=q.y+u*q.dy;
-      p.globalAlpha=(y<road.y?.425:.85)*(1-t)**2;
-      p.drawImage(cloud,x-r,y-r*.8,2*r,1.6*r);
+      const u=1-(1-t)**2,r=(7+17*u)*q.size;
+      p.save();p.translate(q.x-u*20*q.u,q.y-u*(20*q.v+9));p.rotate(-q.a);
+      p.globalAlpha=(q.y<road.y?.5:1)*q.density*(1-t)**1.6;
+      p.drawImage(cloud,-.85*r,-1.5*r,1.7*r,3*r);p.restore();
     }
     p.restore();
   }
@@ -559,9 +563,10 @@ function toyScene(canvas){
     q.held=held;
     q.press=clamp(q.press+dt*(held?1/80:trip?-1/40:-1/115));
     if(trip&&!q.sent&&!trip.waitingFor){
-      q.sent=true;q.kick=clock;
-      burst(p.x,p.y,p.a,s,false,paint[pack.c]);sound('start',pack);
+      q.sent=true;q.nextDust=0;q.kick=clock;
+      spillAtStart(p,s,paint[pack.c]);sound('start',pack);
     }
+    if(trip)plume(q,p,s,dt,da);
     if(!trip&&q.y>p.y&&p.y===lane(0).y)q.settle=clock;
     q.x=p.x;q.y=p.y;q.a=p.a;q.time=clock;
 
@@ -582,11 +587,10 @@ function toyScene(canvas){
         }
         if(t>=-176&&end<0&&q.stopped!==pass){
           q.stopped=pass;q.brake=clock;
-          burst(p.x,p.y,p.a,s,false,null);
         }
         if(end>=140&&(!q.slammed||q.slammed.end<pass.end)){
           q.slammed=pass;q.hit=clock;
-          burst(p.x,p.y,p.a,s,true,null);sound('thud',pack);
+          sound('thud',pack);
           if(!horn&&q.final){
             horn=pack;Sfx.truck('horn',pack.n);
           }
@@ -873,6 +877,7 @@ const sandSettings=(()=>{
     panel.querySelector('#vibration-label').insertAdjacentHTML('beforeend','<small>Здесь недоступна</small>');
     for(const b of panel.querySelectorAll('[data-vibration]'))b.disabled=true;
   }
+  const contour=choice('contour','ties');
   document.querySelector('#settings').onclick=()=>{
     holds.clear();
     for(const render of refresh)render();
@@ -883,6 +888,7 @@ const sandSettings=(()=>{
   panel.onclick=e=>{if(e.target===panel)panel.close()};
   return {
     get vibration(){return vibration()==='on'},
+    get calm(){return contour()==='calm'},
     get grains(){return sand()==='grains'},get curved(){return drive()==='curve'},get open(){return panel.open}};
 })();
 const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t));
@@ -1189,21 +1195,8 @@ const life=(()=>{
     return {w:w*k,h:q.label.h*k};
   }
   function pop(){
-    burst=burst.filter(q=>clock-q.hitAt<520);
-    for(const {label:{x,y,font},hitAt,c} of burst){
-      const t=(clock-hitAt)/520;
-      if(t<110/520){
-        ctx.save();ctx.translate(x,y);const k=1.17+t*520/500;ctx.scale(k,k);
-        round(-10,-10,20,20,9,'#102331');
-        round(-8.8,-8.8,17.6,17.6,8,'white');
-        round(-7.5,-7.5,15,15,6.5,paint[c]);ctx.restore();
-        text(0,x,y+.5,font,['K','D','G'].includes(c)?'white':'black');
-      }
-      for(let k=0;k<14;k++){
-        const a=k*tau/14,r=3*(1-t);
-        oval(x+Math.cos(a)*34*t,y+Math.sin(a)*26*t+16*t*t,r,r,['#102331','#ffbd23','#fff9dc'][k%3]);
-      }
-    }
+    burst=burst.filter(q=>clock-q.hitAt<850);
+    for(const q of burst)sandFeel.sink(q);
   }
 
   // С9. Земля, бортик, накатанный след и порог под каждой полосой.
@@ -1568,7 +1561,7 @@ function makeField(g,{game,targets,paint}){
   paper.fillStyle='#fff4d9';paper.fillRect(0,0,W,H);
   sand.fillStyle=textures[art[0]];sand.fillRect(0,0,W,H);
   for(const [c,p] of Object.entries(byColor)){
-    paper.fillStyle=paper.strokeStyle=c==='W'?'#f4faff':paint[c];
+    paper.fillStyle=paper.strokeStyle=c==='W'?'#a9c5db':paint[c];
     paper.lineWidth=1.6;paper.stroke(p);paper.fill(p);
     sand.strokeStyle=textures[c];sand.lineWidth=1.6;sand.stroke(p);
     lines.lineWidth=.95;lines.strokeStyle='#193c515e';lines.stroke(p);
@@ -1645,8 +1638,8 @@ function focusZone(game,R,st,targets,held){
   R.apply(game,st,held,trace);
   return targets.groups.find(q=>q.id===trace[0].stops[0]?.id);
 }
-function hints(g){
-  const held=Array.from(holds.values()).at(-1)?.move;
+function hints(g,calm=false){
+  const hold=Array.from(holds.values()).at(-1),held=hold?.move;
   const focus=focusZone(game,R,st,targets,held);
   const small=W<380,lip=small?2:2.5;
   ctx.save();ctx.beginPath();ctx.roundRect(g.x,g.y,g.w,g.h,9);ctx.clip();
@@ -1654,9 +1647,12 @@ function hints(g){
   function edge(path,width,color){
     ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke(path);
   }
-  function dot({x,y}){
-    const r=small?3:3.5;
-    oval(x,y,r+1,r+1,'#183247');oval(x,y,r,r,ivory);
+  // Б1. Якорь совпадает с точкой падения. Сторону и размер полотна
+  // выбираем по месту, чтобы не перекрывать таблички по соседству.
+  const flags=[];
+  function mark(q,p,at,fall=0){
+    if(flags.some(b=>b.q===q||Math.hypot(b.p.x-p.x,b.p.y-p.y)<18))return;
+    flags.push({q,p,at,fall});
   }
   for(const q of groups){
     const c=paint[q.c],path=q.path;
@@ -1665,24 +1661,62 @@ function hints(g){
       ctx.shadowColor='#fff19e';ctx.shadowBlur=8;
       edge(path,6,'#ffbf23');ctx.shadowBlur=0;
     }
-    edge(path,lip+1.6,'KDG'.includes(q.c)?'#fff6d8':'#1b3849');
-    ctx.setLineDash([small?5:6,3]);edge(path,3,c);
+    if(!calm){
+      edge(path,lip+1.6,'KDG'.includes(q.c)?'#fff6d8':'#1b3849');
+      ctx.setLineDash([small?5:6,3]);edge(path,3,c);
+    }
     ctx.restore();
     if(q===focus){
       const bottom=Math.max(...q.space.map(b=>b.y+b.h));
       const win=R.entrance(q,st.remaining);
       const aim=q.pourHint?.(Math.min(q.n,st.yard[held][0].n),stage(+held))??(q.n<q.cells.length?q.pile?.target():null);
-      dot(aim??{x:g.x+win.x*g.cw,y:g.y+Math.max(win.stop+.05,bottom)*g.ch});
+      mark(q,aim??{x:g.x+win.x*g.cw,y:g.y+Math.max(win.stop+.05,bottom)*g.ch},hold.at);
     }
   }
-  for(const a of [...fleet,...queue])if(a.passes.length&&(!a.running||a.ms<a.arrive+32)){
-    const pass=a.passes[0],q=targets.all[pass.id];
-    const aim=!a.path&&q.n===q.cells.length-a.stops[0].offset?
-      q.pourHint?.(pass.count,a.origin)??(a.stops[0].offset?q.pile?.target():null):null;
-    dot(aim??passImpact(pass.entry));
+  // Б16. Общее ребро соседних зон прочерчивается за один проход.
+  if(calm){
+    const rim=new Path2D();
+    for(const q of groups)rim.addPath(q.path);
+    edge(rim,4.2,'#17445acc');edge(rim,2.4,'#fffdf2');
   }
+  const coming=[];
+  for(const a of [...fleet,...queue]){
+    const i=a.passes.findIndex(p=>!a.running||a.ms<a.arrive+p.start+300);
+    if(i<0)continue;
+    const pass=a.passes[i],eta=a.arrive+pass.start-(a.ms||0);
+    coming.push({a,i,pass,eta,order:a.running?eta:Infinity});
+  }
+  coming.sort((a,b)=>a.order-b.order);
+  for(const {a,i,pass,eta} of coming){
+    if(flags.length>=3)break;
+    const q=targets.all[pass.id],offset=a.stops[i].offset;
+    const aim=!a.path&&q.n===q.cells.length-offset?
+      q.pourHint?.(pass.count,a.origin)??(offset?q.pile?.target():null):null;
+    mark(q,aim??passImpact(pass.entry),pass.flagAt??=clock,clamp(-eta/300));
+  }
+  for(const {q,p,at,fall} of flags)pourFlag(g,p,paint[q.c],at,fall);
   ctx.restore();
-
+}
+function pourFlag(g,{x,y},color,at,fall){
+  const k=smooth(clamp((clock-at)/250));
+  if(!k)return;
+  let side=x<g.x+g.w-24?1:-1,scale=.55;
+  fit:for(const s of [1,.8,.65,.55])for(const d of [1,-1]){
+    const cx=x+d*11*s,cy=y-25*s;
+    if(cx-12*s<g.x||cx+12*s>g.x+g.w||cy-10*s<g.y)continue;
+    if(groups.some(({label:l})=>Math.abs(l.x-cx)<l.w/2+12*s&&Math.abs(l.y-cy)<l.h/2+10*s))continue;
+    side=d;scale=s;break fit;
+  }
+  ctx.save();ctx.translate(x,y-26*(1-k));ctx.scale(side*scale,scale);
+  ctx.globalAlpha=Math.min(1,k*3)*(1-fall*fall);
+  oval(5,1,8*k,2.6*k,'#3a211055');
+  ctx.rotate(fall*1.4);ctx.lineCap='round';ctx.lineWidth=3.6;ctx.strokeStyle='#7a5a3a';
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-30);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(1,-31);
+  ctx.quadraticCurveTo(11,-33+Math.sin(clock*.006)*2,21,-26+Math.sin(clock*.006+1)*2);
+  ctx.quadraticCurveTo(11,-21,1,-17);ctx.closePath();
+  ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#17445a';ctx.lineWidth=1.6;ctx.stroke();
+  oval(0,-31,2.4,2.4,ivory);ctx.restore();
 }
 // Clip a leader at its first contact with a projected truck rectangle.
 // If the anchor is under the cab the line ends at the visible edge.
@@ -2581,8 +2615,13 @@ const sandFeel=(()=>{
     }
     ctx.clip(outside,'evenodd');
     ctx.globalAlpha=1;
-    ctx.lineWidth=4;ctx.strokeStyle=dark?'#fff6d8':'#1b3849';ctx.stroke(q.path);
-    ctx.setLineDash([6,3]);ctx.lineWidth=3;ctx.strokeStyle=paint[q.c];ctx.stroke(q.path);
+    if(calm){
+      ctx.lineWidth=4.2;ctx.strokeStyle='#17445acc';ctx.stroke(q.path);
+      ctx.lineWidth=2.4;ctx.strokeStyle='#fffdf2';ctx.stroke(q.path);
+    }else{
+      ctx.lineWidth=4;ctx.strokeStyle=dark?'#fff6d8':'#1b3849';ctx.stroke(q.path);
+      ctx.setLineDash([6,3]);ctx.lineWidth=3;ctx.strokeStyle=paint[q.c];ctx.stroke(q.path);
+    }
     ctx.restore();
   }
   // П11. Отпечаток последней пары колёс по ходу движения. На быстром
@@ -2645,6 +2684,7 @@ const sandFeel=(()=>{
       ctx.fill();
     }
   }
+  let calm;
   function surface(){
     ctx.save();ctx.beginPath();ctx.roundRect(g.x,g.y,g.w,g.h,9);ctx.clip();
     const streams=new Map();
@@ -2654,7 +2694,8 @@ const sandFeel=(()=>{
       if(a.running)wheels(a);
     }
     const open=targets.all.filter(q=>q.n);
-    if(closed!==open.length){
+    if(closed!==open.length||calm!==sandSettings.calm){
+      calm=sandSettings.calm;
       closed=open.length;
       finished=new Path2D();
       if(!closed)finished.rect(g.x,g.y,g.w,g.h);
@@ -2664,9 +2705,16 @@ const sandFeel=(()=>{
         const outside=new Path2D();
         outside.rect(0,0,W,H);outside.addPath(q.path);
         hollows.save();hollows.clip(q.path);
-        hollows.shadowColor='#3a2110cc';hollows.shadowBlur=10;
-        hollows.shadowOffsetX=2.8;hollows.shadowOffsetY=5.4;
-        hollows.fill(outside,'evenodd');hollows.restore();
+        if(calm){
+          hollows.shadowColor='#0c2431';hollows.shadowBlur=14;
+          hollows.shadowOffsetX=4;hollows.shadowOffsetY=7;
+          hollows.lineWidth=2;hollows.strokeStyle='#0c243177';hollows.stroke(q.path);
+        }else{
+          hollows.shadowColor='#3a2110cc';hollows.shadowBlur=10;
+          hollows.shadowOffsetX=2.8;hollows.shadowOffsetY=5.4;
+          hollows.fill(outside,'evenodd');
+        }
+        hollows.restore();
         // Редкие зёрна с готового края внутрь ямки. Берём цвет и
         // освещение в точке на соседнем песке, один раз при смене зон.
         const rand=random(173+q.id);
@@ -2704,6 +2752,7 @@ const sandFeel=(()=>{
     for(const w of waves)compact(w);
     heaps.length=0;
     ctx.restore();
+    if(shake)scatter();
   }
   function stream({lip,dest,pass,time},q,angle){
     // 80 мс полёта и 85 мс после последнего списания, как в approach.
@@ -2732,7 +2781,7 @@ const sandFeel=(()=>{
       if(f<1){
         const y=pass.curve?mix(lip.y,dest.y,f)+spread*mix(8,9.6,f)*acrossY:
           mix(lip.y,Math.max(lip.y+7,dest.y),f*(.4+.6*f));
-        falling.push({x,y,s,c:tones[i%8]});continue;
+        falling.push({x,y,s,f,c:tones[i%8]});continue;
       }
       if(i%3)continue;
       // П15. Сверху отскок виден по зазору между зерном и тенью.
@@ -2753,6 +2802,16 @@ const sandFeel=(()=>{
       oval(bx,by-z,size,size,tones[(i/3)%8]);
       oval(bx-.3,by-z-.5,size*.43,size*.36,'#fff9dbac');
     }
+    // А5. Только летящие белые зёрна. Общий силуэт не темнеет
+    // от наложения теней в самой густой части струи.
+    if(q.c==='W'&&falling.length){
+      ctx.beginPath();
+      for(const a of falling){
+        const x=a.x+10*(1-a.f),y=a.y+3*(1-a.f),r=a.s+.1;
+        ctx.moveTo(x+r,y);ctx.arc(x,y,r,0,tau);
+      }
+      ctx.fillStyle='#7156314d';ctx.fill();
+    }
     ctx.restore();
     // Когда борт выше поля, летящая струя проходит поверх верхней рамки.
     // Внутри поля по-прежнему видна только часть струи в своей зоне.
@@ -2770,7 +2829,129 @@ const sandFeel=(()=>{
     const s=a.driving.stream;
     if(s)stream(s,targets.all[s.pass.id],a.driving.shadow.angle);
   }
-  return {reset,surface,ground};
+  // Б27. Волну усадки рисуем под нулём, числа соседей поверх зёрен.
+  function sink(q){
+    const {label:{x,y,font,anchor},hitAt,c,path}=q;
+    const age=clock-hitAt,k=clamp(age/420);
+    if(k<1){
+      ctx.save();ctx.translate(x,y+7*k);
+      ctx.scale(1+.12*Math.sin(k*3)*(1-k)-.25*k,1-.75*smooth(k));
+      ctx.globalAlpha=1-k*k;
+      round(-11,-11,22,22,9,'#102331');
+      round(-9.8,-9.8,19.6,19.6,8,'white');
+      round(-8.5,-8.5,17,17,7,paint[c]);
+      text(0,0,.5,font,'KDG'.includes(c)?'white':'black');
+      ctx.restore();
+      ctx.save();ctx.clip(path);
+      oval(x,y+16,24*smooth(clamp(k*1.6)),15*k,texture[c]);
+      ctx.restore();
+    }
+    const t=(age-100)/750;
+    if(t<=0||t>=1)return;
+    const origin=anchor||q.label;
+    if(!q.scatterSize){
+      const xs=q.cells.map(p=>p%game.w),ys=q.cells.map(p=>Math.floor(p/game.w));
+      const span=a=>Math.max(...a)-Math.min(...a)+1;
+      q.scatterSize={x:Math.min(1,span(xs)*g.cw/108),y:Math.min(1,span(ys)*g.ch/78)};
+    }
+    ctx.save();ctx.clip(path);ctx.globalAlpha=clamp((850-age)/150);
+    const light={K:'#7f98a8',B:'#a6e4f3',W:'#e2c98c'}[c]||tint(paint[c],.45);
+    for(let i=0;i<30;i++){
+      const a=i*2.4,d=(12+i*7%34)*(1-(1-t)**2),hop=4*t*(1-t)*(9+i*5%15);
+      const gx=origin.x+Math.cos(a)*d*1.35*q.scatterSize.x;
+      const gy=origin.y+(8+Math.sin(a)*d*.8)*q.scatterSize.y,r=1.5+i%3*.7;
+      oval(gx+.8,gy+1.2,r,r*.6,c==='K'?'#00000066':'#5a300055');
+      oval(gx,gy-hop*q.scatterSize.y,r,r,i%4?paint[c]:light);
+    }
+    ctx.restore();
+  }
+  // А3. Снимаем только насыпанный слой. Старые числа, подсказки
+  // и машины не попадают в снимок, игра уже на чистом поле.
+  let shake;
+  function restartSand(sameLevel){
+    shake=null;
+    if(!sameLevel||!targets.all.some(q=>q.n<q.cells.length))return;
+    const pen=layer(field.sand.canvas.width,field.sand.canvas.height);
+    const prev=ctx,colors=[];
+    ctx=pen;pen.scale(2,2);
+    for(const q of targets.all)if(q.n<q.cells.length){
+      colors.push(paint[q.c]);
+      if(!q.n){pen.fillStyle=relief;pen.fill(q.path)}
+      else q.pile?.draw();
+    }
+    ctx=prev;
+    shake={sheet:pen.canvas,colors};
+  }
+  function cancelShake(){shake=null}
+  function scatter(){
+    const age=clock-(shake.at??=clock);
+    if(age>=1300||shake.sheet.width!==2*W)return cancelShake();
+    const {sheet,colors}=shake,{x,y,w,h}=g;
+    const angle=Math.sin(age*.025)*.035*(1-clamp(age/750));
+    const slide=clamp((age-120)/700)**2;
+    if(slide<1){
+      ctx.save();
+      ctx.beginPath();ctx.rect(0,y-12,W,road.y-y+12);ctx.clip();
+      ctx.fillStyle='#f0cb89';ctx.fillRect(x-5,y-5,w+10,h+10);
+      ctx.translate(x+w/2+angle*90,y+h/2);ctx.rotate(angle);ctx.translate(-x-w/2,-y-h/2);
+      const left=x-5,top=y-5;
+      ctx.drawImage(bg.canvas,left*2,top*2,(w+10)*2,(h+9)*2,left,top,w+10,h+9);
+      ctx.beginPath();ctx.roundRect(x,y,w,h,9);ctx.clip();
+      // Узкие полоски с общей фазой сохраняют рваную кромку частичных кучек.
+      for(let i=0;i<W;i+=4){
+        const dy=slide*(h+8)+5*Math.sin(.06*i+1)*clamp(slide*30);
+        ctx.drawImage(sheet,2*i,0,8,sheet.height,i,dy,4,sheet.height/2);
+      }
+      ctx.restore();
+    }
+    for(let i=0;i<150;i++){
+      const t=(age-120-i*620/150)/550;
+      if(t<0||t>=1)continue;
+      oval(x+8+(i*.618%1)*(w-16)+Math.sin(i)*8*t,y+h+4+t*t*70,1.8,1.8,colors[i%colors.length]);
+    }
+  }
+  // И13. На обеих картах находка в зоне 52. До последнего зерна
+  // нет ни ракушки, ни полки. Отсчёт идёт от видимого нуля.
+  function treasure(){
+    const q=targets.all[52];
+    if(!q||q.n||q.hitAt==null)return;
+    const age=clock-q.hitAt,k=smooth(clamp((age-450)/950)),arc=Math.sin(k*Math.PI);
+    const origin=q.label.anchor||q.label,x=W/2,y=g.y-21;
+    const coral='#ff9d84',ink='#102331';
+    round(x-69,g.y-9,138,9,4,'#8a5426');round(x-69,g.y-11,138,6,3,'#d99a5a');
+    function spray(at,cx,cy,n,colors){
+      const t=(age-at)/540;
+      if(t<0||t>=1)return;
+      for(let i=0;i<n;i++){
+        const a=2.4*i,r=(18+i*19%29)*t;
+        const gx=cx+Math.cos(a)*r,gy=cy+Math.sin(a)*r*.7+45*t*t-30*t;
+        oval(gx,gy,2*(1-t*t),2*(1-t*t),colors[i%colors.length]);
+      }
+    }
+    spray(0,origin.x,origin.y,16,[paint[q.c],paint[q.c],ivory]);
+    spray(1400,x,y,20,['#ffbd23','#fff9dc',coral]);
+    const rise=smooth(clamp(age/450)),scale=1.25-.4*k+.5*arc;
+    ctx.save();
+    ctx.translate(mix(origin.x,x,k),mix(origin.y+10-14*rise,y,k)-70*arc);
+    ctx.rotate(k*tau);ctx.scale(scale,scale);
+    if(age<450){
+      ctx.beginPath();ctx.rect(-22,-19,44,32*rise);ctx.clip();
+    }
+    ctx.beginPath();ctx.moveTo(-4,12);
+    const step=Math.PI*.94/5;
+    for(let i=0;i<5;i++){
+      const a=-.97*Math.PI+i*step,b=a+step/2;
+      ctx.quadraticCurveTo(20*Math.cos(b),2+20*Math.sin(b),15*Math.cos(a+step),2+15*Math.sin(a+step));
+    }
+    ctx.lineTo(4,12);ctx.closePath();
+    ctx.fillStyle=coral;ctx.fill();ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.lineJoin='round';ctx.stroke();
+    ctx.beginPath();
+    for(let i=-2;i<=2;i++){
+      ctx.moveTo(i*1.6,10);ctx.lineTo(i*5.6,-10+Math.abs(i)*3.2);
+    }
+    ctx.lineWidth=1.3;ctx.stroke();ctx.restore();
+  }
+  return {reset,surface,ground,sink,restartSand,cancelShake,treasure};
 })();
 
 // Вариант с выгрузкой на ходу. Координаты маски — центры экранных
@@ -3279,6 +3460,7 @@ function advance(dt){
 }
 
 function load(index){
+  sandFeel.restartSand(index===li);
   scene.reset();
   Object.assign(paint,levels[index].palette);
   li=index;game=levels[index];st=R.initial(game);
@@ -3331,7 +3513,7 @@ function frame(time){
   ctx=guide;guide.clearRect(0,0,W,H);
   life.drawBackdrop();
   sandFeel.surface();
-  hints(grid());
+  hints(grid(),sandSettings.calm);
   scene.ground(guide);
   for(const a of fleet)sandFeel.ground(a);
   life.pop();
@@ -3340,6 +3522,7 @@ function frame(time){
   drawAmounts();
   scene.finish();
   life.finish();
+  sandFeel.treasure();
   if(endedAt){
     const dt=time-endedAt;
     if(st.lost&&dt>510)restart.classList.add('again');
@@ -3358,6 +3541,7 @@ function zones(){
 const pos=e=>{const r=canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}};
 const hit=p=>zones().filter(z=>p.x>=z.x&&p.x<=z.x+z.w&&p.y>=z.y&&p.y<=z.y+z.h)
   .sort((a,b)=>Math.hypot(p.x-a.x-a.w/2,p.y-a.y-a.h/2)-Math.hypot(p.x-b.x-b.w/2,p.y-b.y-b.h/2))[0];
+window.addEventListener('pointerdown',sandFeel.cancelShake,true);
 canvas.addEventListener('pointerdown',e=>{
   e.preventDefault();
   const p=pos(e),z=hit(p);
