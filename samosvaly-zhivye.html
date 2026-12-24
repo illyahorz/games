@@ -2741,7 +2741,7 @@ function flagTrips(fleet,queue){
   }
   return coming.sort((a,b)=>a.eta-b.eta);
 }
-function hints(g,calm=false,zoneRim=true,pulse,pick,locks){
+function hints(g,calm=false,zoneRim=true,pulse,pick,locks,plates=groups){
   const hold=Array.from(holds.values()).at(-1),held=hold?.move;
   const focus=pick?null:focusZone(game,R,st,targets,held);
   const small=W<380,lip=small?2:2.5;
@@ -2799,7 +2799,7 @@ function hints(g,calm=false,zoneRim=true,pulse,pick,locks){
     if(flags.length>=3)break;
     mark(targets.all[pass.id],passImpact(pass.entry),pass.flagAt??=clock,clamp(-eta/300));
   }
-  const occupied=flags.map(({q,p,at,fall})=>pourFlag(g,p,q.c,at,fall,locks)).filter(Boolean);
+  const occupied=flags.map(({q,p,at,fall})=>pourFlag(g,p,q.c,at,fall,locks,plates)).filter(Boolean);
   ctx.restore();
   return occupied;
 }
@@ -2839,14 +2839,14 @@ function flagFit(g,x,y,labels,locks=[]){
   }
   return best||{dx:0,dy:Math.min(15,room*.8),scale:Math.min(.5,room/35),side:x<g.x+g.w/2?1:-1};
 }
-function pourFlag(g,{x,y},color,at,fall,locks){
+function pourFlag(g,{x,y},color,at,fall,locks,plates=groups){
   const k=smooth(clamp((clock-at)/250));
   if(!k)return;
   // У верхней кромки до точки порой меньше пикселя. Сдвигаем
   // только рисунок флажка внутрь рамки, сохраняя его читаемый размер.
   x=clamp(x,g.x+2,g.x+g.w-2);
   y=clamp(y,g.y+17.5,g.y+g.h-2);
-  const {side,scale,dx,dy}=flagFit(g,x,y,groups,locks);
+  const {side,scale,dx,dy}=flagFit(g,x,y,plates,locks);
   const drop=Math.min(26,y-g.y-dy-5*scale),base=y-drop*(1-k);
   ctx.save();ctx.translate(x+dx,base);
   ctx.globalAlpha=Math.min(1,k*3)*(1-fall*fall);
@@ -2883,9 +2883,22 @@ function drawPlate(n,c,x,y,w,h,font){
   round(x-w/2+2.5,y-h/2+2.5,w-5,h-5,4,paint[c]);
   text(n,x,y,font,'white',4,'#183247');
 }
-function regionNumbers(){
+function numberZones(pick){
+  if(!pick)return groups;
+  // На время выбора показываем остаток с учётом всех отправленных машин.
+  // Плашка сразу на месте, даже если ещё идёт росчерк или досыпка снизу.
+  const chosen=pick.ids.map(id=>{
+    const {c,label}=targets.all[id];
+    return {id,c,label,n:st.remaining[id],preview:true};
+  });
+  // Последовательные зоны могут делить одно место под число (55 и 44).
+  return groups.filter(({label:a})=>!chosen.some(({label:b})=>
+    Math.abs(a.x-b.x)<(a.w+b.w)/2+2&&Math.abs(a.y-b.y)<30)).concat(chosen);
+}
+function regionNumbers(plates=groups){
+  const gold=[];
   ctx.save();
-  for(const {label,reveal} of groups)if(label.anchor&&!reveal){
+  for(const {label,reveal} of plates)if(label.anchor&&!reveal){
     const end=leader(label,trucks);
     ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(end.x,end.y);
     ctx.lineWidth=3.5;ctx.strokeStyle='#fffce7d9';ctx.stroke();
@@ -2896,29 +2909,51 @@ function regionNumbers(){
       oval(end.x,end.y,r*.56,r*.56,ivory);
     }
   }
-  for(const q of groups){
+  for(const q of plates){
     const {n,c,label:{x,y,font}}=q,{w,h}=plateSize(q,clock);
     if(q.reveal){
       if(q.reveal.t<550)continue;
       oval(x,y+9,14,3.5,'#3a211044');
       ctx.save();ctx.translate(0,q.reveal.dy);
     }
-    drawPlate(n,c,x,y,w,h,font);
+    if(q.preview)gold.push({n,c,x,y,w,h,font});
+    else drawPlate(n,c,x,y,w,h,font);
     if(q.reveal)ctx.restore();
-    if(typeof sandSettings!=='undefined'&&sandSettings.marks)colorMarks.field(q);
+    if(typeof sandSettings!=='undefined'&&sandSettings.marks)colorMarks.field(targets.all[q.id]);
     chips.push(rect(x-w/2,y-h/2+(q.reveal?.dy??0),w,h));
   }
   ctx.restore();
+  return gold;
 }
-function drawAmounts(){
+// Участок может открыться прямо под кузовом предыдущей машины.
+// Число груза сдвигаем к ближайшему свободному краю плашки в пределах машины.
+function besidePlate(x,y,w,box,gold){
+  const dx=p=>p.w/2+w/2+2,dy=p=>p.h/2+13;
+  const clear=(u,v)=>gold.every(p=>Math.abs(u-p.x)+.01>=dx(p)||Math.abs(v-p.y)+.01>=dy(p));
+  if(clear(x,y))return [x,y];
+  let best=Infinity,spot;
+  for(const p of gold)for(const sign of [-1,1]){
+    for(const [u,v] of [[p.x+sign*dx(p),y],[x,p.y+sign*dy(p)]]){
+      if(u<14||u>W-14||!clear(u,v))continue;
+      const overX=Math.max(0,Math.abs(u-box.x-box.w/2)+(w-box.w)/2);
+      const overY=Math.max(0,Math.abs(v-box.y-box.h/2)+11-box.h/2);
+      const d=(u-x)**2+(v-y)**2+4*(overX**2+overY**2);
+      if(d<best){best=d;spot=[u,v]}
+    }
+  }
+  return spot;
+}
+function drawAmounts(gold=[]){
   for(const {point:{x,y,pop=0},value,owner,dim,color} of truckLabels){
-    const cx=clamp(x,14,W-14);
-    if(color&&sandSettings.marks)colorMarks.truck(color,cx,y+23);
-    text(value,cx,y+1,18+pop,dim?'#bdccd0':'white',4,dim?'#314e5c':'#183247');
     const w=(13+11*(String(value).length-1))*(18+pop)/18;
-    chips.push({...rect(cx-w/2,y-10,w,21),owner});
+    let cx=clamp(x,14,W-14),cy=y;
+    if(gold.length&&trucks[owner].zone==='field')[cx,cy]=besidePlate(cx,y,w,trucks[owner],gold);
+    if(color&&sandSettings.marks)colorMarks.truck(color,cx,cy+23);
+    text(value,cx,cy+1,18+pop,dim?'#bdccd0':'white',4,dim?'#314e5c':'#183247');
+    chips.push({...rect(cx-w/2,cy-10,w,21),owner});
   }
   truckLabels.length=0;
+  for(const {n,c,x,y,w,h,font} of gold)drawPlate(n,c,x,y,w,h,font);
 }
 // Б17. У двух зон на общем крае одна сетка контрольных точек.
 // Меняем её только в слоях рисунка. Маски куч и зёрен остаются исходными.
@@ -4863,8 +4898,8 @@ function frame(time){
   yardFeel?.entryDust();
   life.surface();
   zoneReveal.update();
-  const pick=zoneChoice.preview();
-  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,parkingLocks.update(),pick,parkingLocks.obstacles());
+  const pick=zoneChoice.preview(),plates=numberZones(pick);
+  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,parkingLocks.update(),pick,parkingLocks.obstacles(),plates);
   zoneChoice.draw(grid(),pick);
   askPicture.backdrop();
   scene.ground(guide);
@@ -4872,8 +4907,8 @@ function frame(time){
   life.pop();
   life.wind();
   parkingLocks.draw(flags,pick);
-  regionNumbers();askPicture.number();ctx=overlay;
-  drawAmounts();
+  const gold=regionNumbers(plates);askPicture.number();ctx=overlay;
+  drawAmounts(gold);
   scene.finish();
   life.finish();
   sandFeel.treasure();
