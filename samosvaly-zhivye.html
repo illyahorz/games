@@ -48,8 +48,12 @@ button:active{transform:translateY(4px);box-shadow:none}
       <button data-drive="straight" aria-label="Езда прямо">Прямо</button>
       <button data-drive="curve" aria-label="Езда по кривой">По кривой</button>
     </div>
+    <header id="flourish-label">Новая зона</header><div class="sand-switch" role="group" aria-labelledby="flourish-label"><button data-flourish="on">Росчерком</button><button data-flourish="off">Сразу</button></div>
     <header id="vibration-label">Вибрация</header><div class="sand-switch" role="group" aria-labelledby="vibration-label"><button data-vibration="off">Выкл</button><button data-vibration="on">Вкл</button></div>
     <header id="contour-label">Контур</header><div class="sand-switch" role="group" aria-labelledby="contour-label"><button data-contour="ties">Шпалы</button><button data-contour="calm">Спокойный</button></div>
+    <header id="marks-label">Знаки для дальтоников</header><div class="sand-switch" role="group" aria-labelledby="marks-label"><button data-marks="off">Выкл</button><button data-marks="on">Вкл</button></div>
+    <header id="yard-label">Двор</header><div class="sand-switch" role="group" aria-labelledby="yard-label"><button data-yard="classic">Как раньше</button><button data-yard="warm">Тёплый</button></div>
+    <header id="shapes-label">Рисунок</header><div class="sand-switch" role="group" aria-labelledby="shapes-label"><button data-shapes="classic">Как раньше</button><button data-shapes="soft">Мягкий</button></div>
   </div>
 </dialog>
 </main>
@@ -842,6 +846,204 @@ function showSamples(panel){
   draw(start);
   panel.addEventListener('close',()=>cancelAnimationFrame(frame),{once:true});
 }
+// Д1. Шаг 11, клетка 10×16. Контуры собираются один раз при загрузке.
+const digits=[
+  'M8 4Q8 1 5 1Q2 1 2 4V12Q2 15 5 15Q8 15 8 12Z',
+  'M2 4L6 1V15M2 15H9',
+  'M2 2Q9 -1 8 5Q8 7 2 13V15H9',
+  'M2 2Q9 -1 8 5Q8 8 4 8Q9 8 8 12Q7 17 2 14',
+  'M7 15V1L1 11H9',
+  'M8 1H2L2 7Q9 5 8 11Q8 16 2 14',
+  'M8 2Q1 -1 2 10Q2 15 5 15Q9 15 8 10Q8 6 2 9',
+  'M1 1H9L3 15',
+  'M5 8C0 8 1 1 5 1C9 1 10 8 5 8C0 8 0 15 5 15C10 15 10 8 5 8',
+  'M2 14Q9 17 8 6Q8 1 5 1Q1 1 2 6Q2 10 8 7'
+].map(d=>new Path2D(d));
+function drawDigits(value,x,y,size,color,outline,border){
+  const chars=String(value),scale=size/(outline?18:19);
+  ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+  ctx.translate(-5-(chars.length-1)*5.5,-8);
+  ctx.lineJoin=ctx.lineCap='round';
+  function stroke(width,ink){
+    ctx.save();ctx.lineWidth=width;ctx.strokeStyle=ink;
+    for(const d of chars){ctx.stroke(digits[d]);ctx.translate(11,0)}
+    ctx.restore();
+  }
+  if(outline)stroke(5.2,border);
+  stroke(2.5,color);ctx.restore();
+}
+// В5. Знаки всегда смотрят на игрока, даже на повороте.
+const colorMarks=(()=>{
+  const shapes={
+    O:'M6 0A6 6 0 1 1 -6 0A6 6 0 1 1 6 0Z',D:'M0 -8L8 6H-8Z',
+    K:'M-6 -6H6V6H-6Z',G:'M-7 -3.5H7M-7 3.5H7',R:'M-5 -5L5 5M5 -5L-5 5',
+    Y:'M0 -9L2.6 -3L9 -3L4 1L6 8L0 4L-6 8L-4 1L-9 -3L-2.6 -3Z',
+    B:'M-8 4A8 8 0 0 1 8 4Z',W:'M0 -6V6',A:'M0 -8L7 0L0 8L-7 0Z'
+  };
+  const paths=Object.fromEntries(Object.entries(shapes).map(([c,d])=>[c,new Path2D(d)]));
+  function draw(c,x,y,r,plate){
+    ctx.save();
+    if(plate)oval(x,y,9.5,9.5,'white');
+    oval(x,y,r,r,'#102331');
+    ctx.translate(x,y);ctx.scale(r*.082,r*.082);
+    ctx.fillStyle=ctx.strokeStyle='white';ctx.lineWidth=3.4;ctx.lineCap='round';
+    if('OGRW'.includes(c))ctx.stroke(paths[c]);else ctx.fill(paths[c]);
+    ctx.restore();
+  }
+  let last,frame,positions;
+  function place(){
+    last=groups;frame=picture;positions=new Map();
+    for(const q of groups){
+      const l=q.label,side=l.x>W*.76?-1:1;
+      const offsets=[[24*side,0],[-24*side,0],[0,-20],[0,20]];
+      for(const dy of [-20,20])for(const dx of [18,-18,30,-30])offsets.push([dx,dy]);
+      for(let r=28;r<=76;r+=6)for(let i=0;i<16;i++)
+        offsets.push([r*Math.cos(i*tau/16),r*Math.sin(i*tau/16)]);
+      const fits=(x,y)=>x>=picture.x+10&&x<=picture.x+picture.w-10&&
+        y>=picture.y+10&&y<=picture.y+picture.h-10&&
+        groups.every(({label:b})=>Math.hypot(Math.max(0,Math.abs(x-b.x)-b.w/2),
+          Math.max(0,Math.abs(y-b.y)-b.h/2))>=9.5)&&
+        [...positions.values()].every(p=>Math.hypot(x-p.x,y-p.y)>=19);
+      for(const [dx,dy] of offsets){
+        const x=l.x+dx,y=l.y+dy;
+        if(fits(x,y)){positions.set(q,{x,y});break}
+      }
+    }
+  }
+  return {
+    field(q){
+      if(last!==groups||frame!==picture)place();
+      const p=positions.get(q);
+      if(p)draw(q.c,p.x,p.y,8.3,true);
+    },
+    truck(c,x,y){draw(c,clamp(x,11,W-11),y,11,false)}
+  };
+})();
+// В1. Проверяем первую остановку на копии остатков. Для второго ряда
+// подразумеваем, что машина уже у выезда, без прогноза чужих ходов.
+function responder(game,st,q){
+  for(let row=0;row<2;row++)for(const [lane,line] of st.yard.entries()){
+    const pack=line[row];
+    if(pack?.c!==q.c)continue;
+    const stops=[];
+    R.pour(game,st.remaining.slice(),pack,lane,stops);
+    if(stops[0]?.id===q.id)return pack;
+  }
+}
+const askPicture=(()=>{
+  let answer;
+  function ask(p){
+    answer=null;
+    let best=Infinity,zone;
+    for(const q of groups){
+      if(q.reveal?.t<550)continue;
+      const x=p.x-q.label.x,y=p.y-q.label.y-(q.reveal?.dy??0),d=x*x+y*y;
+      if(Math.abs(x)<=22&&Math.abs(y)<=22&&d<best){zone=q;best=d}
+    }
+    if(!zone)return false;
+    delete zone.reveal;
+    answer={zone,pack:responder(game,st,zone),at:clock};
+    return true;
+  }
+  function update(){
+    if(!answer)return;
+    const t=clock-answer.at;
+    if(t>=2000||!groups.includes(answer.zone)){answer=null;return}
+    answer.alpha=clamp(t/150)*clamp((2000-t)/400);
+    answer.hop=Math.abs(Math.sin(Math.min(t,1800)*Math.PI/450))*answer.alpha;
+  }
+  function truck(pack,p){
+    if(!answer||answer.zone.c!==pack.c)return;
+    if(!answer.pack){p.y-=3*answer.hop;return}
+    if(answer.pack!==pack)return;
+    ctx.save();ctx.globalAlpha*=answer.alpha;
+    const h=Math.min(step-4,96);
+    round(p.x-31,p.y-h/2,62,h,14,'#ffe77a55','#ffe77a',4);
+    p.y-=9*answer.hop;
+    lamps(p,truckScale,true);ctx.restore();
+  }
+  function number(){
+    if(!answer)return;
+    const {x,y}=answer.zone.label,k=1+.12*Math.sin((clock-answer.at)*.007);
+    ctx.save();ctx.globalAlpha*=answer.alpha;
+    ctx.shadowColor='#ffd766';ctx.shadowBlur=14;
+    round(x-18*k,y-14*k,36*k,28*k,13,null,'#ffbf23',4);
+    ctx.restore();
+  }
+  return {ask,update,truck,number,clear(){answer=null}};
+})();
+// А1. Выборка точек нужна только на время росчерка. Проходим те же
+// кривые, что и у постоянной границы, от стыка с закрытой зоной.
+function revealRing(ring,closed,project){
+  const parts=ring.map(s=>{
+    if(Array.isArray(s))return s.map(project);
+    const points=game.curves[Math.abs(s)-1].path.map(project);
+    return s>0?points:points.reverse();
+  });
+  let prev=parts.at(-1).at(-1),start,nearest=Infinity;
+  const points=[];
+  for(const [i,part] of parts.entries()){
+    const segment=ring[i];
+    const shared=!Array.isArray(segment)&&game.curves[Math.abs(segment)-1].ids.some(id=>closed.has(id));
+    const degree=part.length===2?2:3;
+    for(let j=part.length===2?0:1;j<part.length;j+=degree){
+      const control=[prev,...part.slice(j,j+degree)];
+      const length=control.slice(1).reduce((s,[x,y],k)=>s+Math.hypot(x-control[k][0],y-control[k][1]),0);
+      const steps=Math.max(1,Math.ceil(length/3));
+      for(let n=0;n<steps;n++){
+        const t=n/steps;
+        let p=control;
+        while(p.length>1)p=p.slice(1).map(([x,y],k)=>[mix(p[k][0],x,t),mix(p[k][1],y,t)]);
+        const [x,y]=p[0];
+        for(const id of closed){
+          const b=targets.all[id].label,d=shared?-1:Math.hypot(x-b.x,y-b.y);
+          if(d<nearest){start=points.length;nearest=d}
+        }
+        points.push(p[0]);
+      }
+      prev=control.at(-1);
+    }
+  }
+  return points.slice(start).concat(points.slice(0,start));
+}
+const zoneReveal=(()=>{
+  let board,previous;
+  function update(){
+    if(board!==field){board=field;previous=groups;for(const q of groups)delete q.reveal}
+    if(groups!==previous){
+      const closed=new Set(previous.filter(q=>!q.n).map(q=>q.id));
+      let delay=0;
+      if(sandSettings.flourish&&closed.size)for(const q of groups)if(!previous.includes(q)){
+        q.reveal={at:clock+delay,rings:q.rings.map(r=>revealRing(r,closed,field.project))};
+        delay+=250;
+      }
+      previous=groups;
+    }
+    for(const q of groups)if(q.reveal){
+      const t=clock-q.reveal.at;
+      if(!sandSettings.flourish||t>=950||q.n<q.cells.length||
+         fleet.some(a=>a.driving?.stream?.pass.id===q.id)){delete q.reveal;continue}
+      q.reveal.t=t;
+      q.reveal.dy=t<730?-34*(1-clamp((t-550)/180)**2):-7*Math.sin(Math.PI*(t-730)/220);
+    }
+  }
+  function trace(q){
+    const {rings,t}=q.reveal;
+    if(t>=600)return q.path;
+    const path=new Path2D(),k=smooth(clamp(t/600));
+    for(const points of rings){
+      const n=points.length,end=k*n*.5;
+      for(const dir of [-1,1]){
+        path.moveTo(...points[0]);
+        for(let i=1;i<=end;i++)path.lineTo(...points[(n+dir*i)%n]);
+      }
+    }
+    ctx.save();ctx.clip(q.path);ctx.lineWidth=9;
+    ctx.strokeStyle='#472e2040';ctx.globalAlpha*=smooth(clamp(t/500));ctx.stroke(q.path);ctx.restore();
+    return path;
+  }
+  return {update,trace};
+})();
 
 const sandSettings=(()=>{
   const panel=document.querySelector('#sand-options');
@@ -868,8 +1070,13 @@ const sandSettings=(()=>{
     refresh.push(render);
     return selected;
   }
+  if(DEFAULT_CURVED)for(const e of panel.querySelectorAll('#yard-label,[aria-labelledby="yard-label"],#shapes-label,[aria-labelledby="shapes-label"]'))e.remove();
+  const yard=choice('yard','classic',()=>{dirty=true});
+  const shapes=choice('shapes','classic',changeDrawing);
   const sand=choice('sand','heap');
   const drive=choice('drive',DEFAULT_CURVED?'curve':'straight',changeDrive);
+  const flourish=choice('flourish','on');
+  const marks=choice('marks','off');
   const vibration=choice('vibration',()=>Sfx.muted?'off':'on',()=>{
     if(vibration()==='on')try{navigator.vibrate?.(10)}catch{}
   });
@@ -887,8 +1094,12 @@ const sandSettings=(()=>{
   document.querySelector('#close-settings').onclick=()=>panel.close();
   panel.onclick=e=>{if(e.target===panel)panel.close()};
   return {
+    get flourish(){return flourish()==='on'},
+    get marks(){return marks()==='on'},
     get vibration(){return vibration()==='on'},
     get calm(){return contour()==='calm'},
+    get warm(){return yard()==='warm'},
+    get soft(){return shapes()==='soft'},
     get grains(){return sand()==='grains'},get curved(){return drive()==='curve'},get open(){return panel.open}};
 })();
 const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t));
@@ -902,6 +1113,7 @@ function oval(x,y,w,h,color){
   ctx.beginPath();ctx.ellipse(x,y,w,h,0,0,tau);ctx.fillStyle=color;ctx.fill();
 }
 function text(t,x,y,s,c=ink,outline=0,border=ink){
+  if(typeof t==='number')return drawDigits(t,x,y,s,c,outline,border);
   ctx.font='900 '+s+'px "Arial Rounded MT Bold",Arial,sans-serif';
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
   if(outline){ctx.strokeStyle=border;ctx.lineWidth=outline;ctx.strokeText(t,x,y)}
@@ -935,26 +1147,37 @@ function layout(){
   field=makeField(grid(),life.world());dirty=true;
   sandFeel.reset(grid(),field);
 }
+// Д3. Тёплый двор. Краску меняем только на слоях земли и площадок.
+const yardColors={
+  classic:{sand:['#f0cb89','#ffe2ad'],road:['#2d414d','#536170'],stripe:'#ffe48e',bay:'#385568',letter:'#c1d6db',
+    shadow:'#7a5a3a',rim:'#c9a26a',dirt:'#5a5347',light:'#ffffff12',dark:'#00000022',track:'#48423a',tread:'#6d6557',
+    base:'#253f4d',pad:'#668592',pressed:'#76929d'},
+  warm:{sand:['#f6d59a','#fbe3b4'],road:['#6f6258','#7d6f63'],stripe:'#ffeec0',bay:'#7d6f63',letter:'#f3e2c4',
+    shadow:'#a8743f',rim:'#e0b273',dirt:'#b98f63',light:'#ffffff16',dark:'#00000020',track:'#a57c52',tread:'#c79d70',
+    base:'#8a6440',pad:'#d3a873',pressed:'#e2bd88'}
+};
+function yardPaint(){return sandSettings.warm?yardColors.warm:yardColors.classic}
 function landscape(){
+  const colors=yardPaint();
   ctx=bg;
   const {x,y,w,h}=picture,r=road.y,b=r+road.h,j=yardBox;
   round(0,0,W,H,0,gradient(0,H,'#6dcadd','#e8edcd'));
-  round(0,y-5,W,H-y+5,0,gradient(y,H-y,'#f0cb89','#ffe2ad'));
+  round(0,y-5,W,H-y+5,0,gradient(y,H-y,...colors.sand));
   life.ground(j);
-  round(0,r,W,road.h,0,gradient(r,road.h,'#2d414d','#536170'));
+  round(0,r,W,road.h,0,gradient(r,road.h,...colors.road));
   for(let i=0;i<W;i+=32){
-    round(i+3,r+road.h/2-1.5,18,3,1,'#ffe48e');
+    round(i+3,r+road.h/2-1.5,18,3,1,colors.stripe);
     round(i,r,31,5,1,i%64?'#f9eac9':'#e79054');
   }
   round(0,b-3,W,3,0,'#f5f3d6');
   for(const p of pockets){
     const py=p.y;
-    round(p.x,py,p.w,bottomOf(p)-py,[0,0,10,10],'#385568');
+    round(p.x,py,p.w,bottomOf(p)-py,[0,0,10,10],colors.bay);
     ctx.beginPath();ctx.moveTo(p.x,py);ctx.lineTo(p.x,bottomOf(p)-8);
     ctx.arcTo(p.x,bottomOf(p),p.x+8,bottomOf(p),8);
     ctx.lineTo(p.x+p.w-8,bottomOf(p));ctx.arcTo(p.x+p.w,bottomOf(p),p.x+p.w,py,8);
     ctx.lineTo(p.x+p.w,py);ctx.strokeStyle='#fffcdf';ctx.lineWidth=2.5;ctx.stroke();
-    text('P',p.x+p.w/2,p.y+p.h*.49,23,'#c1d6db');
+    text('P',p.x+p.w/2,p.y+p.h*.49,23,colors.letter);
     round(p.x+p.w*.3,bottomOf(p)-7,p.w*.4,4,2,'#ffcc65');
   }
   round(x-5,y-5,w+10,h+10,13,'#b97436');
@@ -968,7 +1191,7 @@ const trucks=[],chips=[];
 function vehicle(pack,pose,n=pack.n,scale=truckScale,zone='field'){
   const {number,lip,box2d}=scene.truck(pack,pose,n,scale);
   const owner=trucks.push({...box2d,zone})-1;
-  if(n)truckLabels.push({point:number,value:n,owner,dim:pose.dim});
+  if(n)truckLabels.push({point:number,value:n,owner,dim:pose.dim,color:pack.c});
   return lip;
 }
 function lamps(p,s,on){
@@ -995,7 +1218,9 @@ function gates(held){
   }
   const right=x+dx;
   round(right-30,y-11,60,22,8,'#234255');
-  text('ещё '+rest,right,y+1,16,ivory);
+  const half=String(rest).length*4.6;
+  text('ещё',right-half-2,y+1,16,ivory);
+  text(rest,right+16,y,16,ivory);
 }
 function pocketEdge(p,alarm){
   round(p.x+1,p.y+1,p.w-2,p.h-2,8,null,alarm?'#ff874a':'#ffdb37',3);
@@ -1018,6 +1243,7 @@ function yard(time){
     for(let j=line.length-1;j>=0;j--){
       const pack=line[j],pose={...p,y:rolling.get(pack)};
       if(pose.y-step*.5>H)continue;
+      askPicture.truck(pack,pose);
       if(!j){
         life.platform(pose,i,held===String(i));
       }
@@ -1201,17 +1427,18 @@ const life=(()=>{
 
   // С9. Земля, бортик, накатанный след и порог под каждой полосой.
   function ground({x,y,w,h}){
-    round(x-2,y,w+4,h+4,16,'#7a5a3a');
-    round(x,y,w,h,14,'#c9a26a');
-    round(x+5,y+6,w-10,h-10,10,'#5a5347');
+    const colors=yardPaint();
+    round(x-2,y,w+4,h+4,16,colors.shadow);
+    round(x,y,w,h,14,colors.rim);
+    round(x+5,y+6,w-10,h-10,10,colors.dirt);
     for(let k=0;k<170;k++)round(x+8+(k*.75488%1)*(w-18),y+8+(k*.56984%1)*(h-16),
-      2+k%3,1.6,1,k%3?'#ffffff12':'#00000022');
+      2+k%3,1.6,1,k%3?colors.light:colors.dark);
     for(let i=0;i<3;i++){
       const l=lane(i).x;
       for(const d of [-1,1]){
         const cx=l+d*15*truckScale;
-        round(cx-5,y+6,10,h-10,3,'#48423a');
-        for(let v=y+10;v<y+h-7;v+=9)round(cx-4,v,8,3,1,'#6d6557');
+        round(cx-5,y+6,10,h-10,3,colors.track);
+        for(let v=y+10;v<y+h-7;v+=9)round(cx-4,v,8,3,1,colors.tread);
       }
       round(l-dx*.37,y,dx*.74,10,4,'#ffe9b8');
     }
@@ -1238,9 +1465,15 @@ const life=(()=>{
     pads.length=0;
   }
   function drawPad({x,y,w,h,base,gap,held}){
-    round(x-w/2,base-h/2+3,w,h,12,'#253f4d');
-    round(x-w/2,y-h/2,w,h,12,held?'#76929d':'#668592',held?'#fffab8':'#b9f5ea',held?4:2);
+    const colors=yardPaint(),warm=sandSettings.warm;
+    round(x-w/2,base-h/2+3,w,h,12,colors.base);
+    round(x-w/2,y-h/2,w,h,12,held?colors.pressed:colors.pad,warm?null:held?'#fffab8':'#b9f5ea',held?4:2);
+    if(warm){
+      round(x-w/2+4,y-h/2+4,w-8,h-8,9,null,'#fff3d0cc',2);
+      if(!gap)return;
+    }
     ctx.save();ctx.lineCap=ctx.lineJoin='round';
+    if(warm)ctx.globalAlpha=gap;
     for(const s of [-1,1]){
       const bx=x+s*mix(w*.41,w*.28,gap),bh=h*.29;
       ctx.strokeStyle='#fff2b2';ctx.lineWidth=3.4;ctx.beginPath();
@@ -1379,7 +1612,7 @@ const life=(()=>{
     audio?.pour(!Sfx.muted&&fleet.some(a=>a.driving?.stream));
     puff();
   }
-  return {world,reset,sent,update,plate,pop,ground,platform,drawBackdrop,miss,park,headlights,wind,finish,skip,
+  return {refreshPaper(){paper=nextPaper()},world,reset,sent,update,plate,pop,ground,platform,drawBackdrop,miss,park,headlights,wind,finish,skip,
     get winding(){return windAt!=null}};
 })();
 
@@ -1458,7 +1691,7 @@ function center(p,g){
 // Coordinates doubled so a shared crossing has one integer key.
 const segments=[[],[3,0],[0,1],[3,1],[1,2],[3,0,1,2],[0,2],[3,2],
   [2,3],[2,0],[0,1,2,3],[2,1],[1,3],[1,0],[0,3],[]];
-function shoreline(cells,g){
+function shoreline(cells,g,soft){
   const w=game.w,stride=2*w+5,mask=new Set(cells),next=new Map();
   const path=new Path2D();
   let l=w,r=0,t=game.h,b=0;
@@ -1478,7 +1711,7 @@ function shoreline(cells,g){
     const points=[];
     for(let k=start;next.has(k);){
       const x=(k%stride-2)/2,y=(Math.floor(k/stride)-2)/2;
-      points.push([g.x+x*g.cw+.57*Math.sin(k*53),g.y+y*g.ch+.57*Math.cos(k*21)]);
+      points.push(soft?soft.project([x,y]):[g.x+x*g.cw+.57*Math.sin(k*53),g.y+y*g.ch+.57*Math.cos(k*21)]);
       const j=next.get(k);next.delete(k);k=j;
     }
     let [x,y]=points.at(-1);
@@ -1493,6 +1726,7 @@ function shoreline(cells,g){
 }
 function makeField(g,{game,targets,paint}){
   for(const q of targets.all){delete q.label;delete q.path}
+  const soft=sandSettings.soft?softDrawing(game,g):null;
   const byColor={},textures={};
   let seed=13651;
   function grain(){
@@ -1503,7 +1737,7 @@ function makeField(g,{game,targets,paint}){
   const art=game.art.join('');
   for(const c of new Set(art)){
     const all=Array.from(art,(_,i)=>i).filter(i=>art[i]===c);
-    byColor[c]=shoreline(all,g);
+    byColor[c]=shoreline(all,g,soft);
     const tile=document.createElement('canvas');
     tile.width=game.w*5;tile.height=game.h*5;
     const pen=tile.getContext('2d'),img=pen.createImageData(tile.width,tile.height);
@@ -1519,8 +1753,10 @@ function makeField(g,{game,targets,paint}){
     textures[c].setTransform(new DOMMatrix().translate(g.x,g.y).scale(g.cw/5,g.ch/5));
   }
   const cuts=new Path2D();
-  const project=([x,y,j=0,k=0])=>[g.x+x*g.cw+j,g.y+y*g.ch+k];
-  const curves=game.curves.map(({path})=>path.map(project));
+  const original=([x,y,j=0,k=0])=>[g.x+x*g.cw+j,g.y+y*g.ch+k];
+  const project=soft?.project??original;
+  const masks=game.curves.map(({path})=>path.map(original));
+  const curves=soft?game.curves.map(({path})=>path.map(project)):masks;
   function arc(p,points){
     for(let i=1;i<points.length;i+=3)p.bezierCurveTo(...points[i],...points[i+1],...points[i+2]);
   }
@@ -1528,8 +1764,8 @@ function makeField(g,{game,targets,paint}){
     cuts.moveTo(...line[0]);arc(cuts,line);
   }
   // Оба соседа используют одну дугу с противоположным обходом.
-  for(const q of targets.all){
-    const p=q.path=new Path2D();
+  function outline(q,project,curves){
+    const p=new Path2D();
     for(const ring of q.rings){
       const last=ring.at(-1);
       p.moveTo(...(Array.isArray(last)?project(last[1]):curves[Math.abs(last)-1].at(last>0?-1:0)));
@@ -1542,6 +1778,11 @@ function makeField(g,{game,targets,paint}){
       }
       p.closePath();
     }
+    return p;
+  }
+  for(const q of targets.all){
+    q.maskPath=outline(q,original,masks);
+    q.path=soft?outline(q,project,curves):q.maskPath;
   }
   function layer(){
     const c=document.createElement('canvas');
@@ -1568,6 +1809,10 @@ function makeField(g,{game,targets,paint}){
   }
   for(const [c,p] of Object.entries(byColor)){
     sand.fillStyle=textures[c];sand.fill(p);
+  }
+  if(soft){
+    paper.fillStyle=sand.fillStyle='#fff9dc';
+    paper.fill(soft.lights);sand.fill(soft.lights);
   }
   paper.fillStyle='#fff9e77a';paper.fillRect(0,0,W,H);
   lines.strokeStyle='#193c517d';lines.stroke(cuts);
@@ -1629,7 +1874,7 @@ function makeField(g,{game,targets,paint}){
     draw(ctx,blend);
     return true;
   }
-  return {surface,byColor,sand,paper,lines};
+  return {surface,byColor,sand,paper,lines,project};
 }
 // Обводка и число используют один и тот же видимый остаток.
 function focusZone(game,R,st,targets,held){
@@ -1649,19 +1894,21 @@ function hints(g,calm=false){
   }
   // Б1. Якорь совпадает с точкой падения. Сторону и размер полотна
   // выбираем по месту, чтобы не перекрывать таблички по соседству.
-  const flags=[];
+  const flags=[],rim=calm?new Path2D():null;
   function mark(q,p,at,fall=0){
     if(flags.some(b=>b.q===q||Math.hypot(b.p.x-p.x,b.p.y-p.y)<18))return;
     flags.push({q,p,at,fall});
   }
   for(const q of groups){
-    const c=paint[q.c],path=q.path;
+    if(q===focus&&q.reveal)delete q.reveal;
+    const c=paint[q.c],path=q.reveal?zoneReveal.trace(q):q.path;
     ctx.save();
     if(q===focus){
       ctx.shadowColor='#fff19e';ctx.shadowBlur=8;
       edge(path,6,'#ffbf23');ctx.shadowBlur=0;
     }
-    if(!calm){
+    if(calm)rim.addPath(path);
+    else{
       edge(path,lip+1.6,'KDG'.includes(q.c)?'#fff6d8':'#1b3849');
       ctx.setLineDash([small?5:6,3]);edge(path,3,c);
     }
@@ -1675,8 +1922,6 @@ function hints(g,calm=false){
   }
   // Б16. Общее ребро соседних зон прочерчивается за один проход.
   if(calm){
-    const rim=new Path2D();
-    for(const q of groups)rim.addPath(q.path);
     edge(rim,4.2,'#17445acc');edge(rim,2.4,'#fffdf2');
   }
   const coming=[];
@@ -1736,7 +1981,7 @@ function leader(label,boxes){
 }
 function regionNumbers(){
   ctx.save();
-  for(const {label} of groups)if(label.anchor){
+  for(const {label,reveal} of groups)if(label.anchor&&!reveal){
     const end=leader(label,trucks);
     ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(end.x,end.y);
     ctx.lineWidth=3.5;ctx.strokeStyle='#fffce7d9';ctx.stroke();
@@ -1749,22 +1994,111 @@ function regionNumbers(){
   }
   for(const q of groups){
     const {n,c,label:{x,y,font}}=q,{w,h}=life.plate(q);
+    if(q.reveal){
+      if(q.reveal.t<550)continue;
+      oval(x,y+9,14,3.5,'#3a211044');
+      ctx.save();ctx.translate(0,q.reveal.dy);
+    }
     round(x-w/2,y-h/2,w,h,9,'#102331');
     round(x-w/2+1.25,y-h/2+1.25,w-2.5,h-2.5,7.75,'white');
     round(x-w/2+2.5,y-h/2+2.5,w-5,h-5,6.5,paint[c]);
     text(n,x,y+0.5,font,['K','D','G'].includes(c)?'white':'black');
-    chips.push(rect(x-w/2,y-h/2,w,h));
+    if(q.reveal)ctx.restore();
+    if(typeof sandSettings!=='undefined'&&sandSettings.marks)colorMarks.field(q);
+    chips.push(rect(x-w/2,y-h/2+(q.reveal?.dy??0),w,h));
   }
   ctx.restore();
 }
 function drawAmounts(){
-  for(const {point:{x,y,pop=0},value,owner,dim} of truckLabels){
+  for(const {point:{x,y,pop=0},value,owner,dim,color} of truckLabels){
     const cx=clamp(x,14,W-14);
-    text(value,cx,y+1,18+pop,dim?'#bdccd0':'white',4,dim?'#314e5c':'#102737');
-    const w=ctx.measureText(value).width+4;
+    if(color&&sandSettings.marks)colorMarks.truck(color,cx,y+23);
+    text(value,cx,y+1,18+pop,dim?'#bdccd0':'white',4,dim?'#314e5c':'#183247');
+    const w=(13+11*(String(value).length-1))*(18+pop)/18;
     chips.push({...rect(cx-w/2,y-10,w,21),owner});
   }
   truckLabels.length=0;
+}
+// Б17. У двух зон на общем крае одна сетка контрольных точек.
+// Меняем её только в слоях рисунка. Маски куч и зёрен остаются исходными.
+function softDrawing(game,g){
+  const key=(x,y)=>4*x+4*y*(4*game.w+1);
+  const nodes=new Map(),ends=new Map();
+  function node(x,y){
+    const k=key(x,y);
+    if(!nodes.has(k))nodes.set(k,{x,y,links:new Set()});
+    return nodes.get(k);
+  }
+  for(const q of game.zones)for(const ring of q.rings)for(const s of ring){
+    if(!Array.isArray(s))continue;
+    const [[x,y],[u,v]]=s,a=node(x,y),b=node(2*u-x,2*v-y);
+    if(q.c==='K'||q.c==='W')a.foreground=true;
+    if(ring.length<14)a.small=b.small=true;
+    a.links.add(b);b.links.add(a);
+    ends.set(key(u,v),[a,b]);
+  }
+  // Фиксируем рамку и развилки, чтобы не срезать маленькие островки.
+  for(let i=0;i<5;i++){
+    for(const p of nodes.values()){
+      if((p.small&&i>=2)||p.links.size!==2||!p.x||!p.y||p.x===game.w||p.y===game.h)continue;
+      const [a,b]=p.links;
+      p.u=(2*p.x+a.x+b.x)/4;p.v=(2*p.y+a.y+b.y)/4;
+    }
+    for(const p of nodes.values())if(p.u!=null){p.x=p.u;p.y=p.v}
+  }
+  const scale=g.cw/7.7,lights=new Path2D();
+  // Верх маленькой соседней зоны держим над округлённым глазом.
+  const penguin=game.index===0;
+  for(const id of penguin?[25]:[29,30]){
+    for(const [[x,y]] of game.zones[id].rings[0]){
+      const p=node(x,y);
+      if(y<game.zones[id].bottom)p.y-=penguin?.65:.5;
+    }
+  }
+  // Равномерный обход даёт одинаковые глаза даже у вытянутых исходных зон.
+  function ellipse(id,cx,cy,rx,ry){
+    const ring=game.zones[id].rings[0];
+    const [x,y]=ring[0][0],angle=Math.atan2(y-cy,x-cx);
+    ring.forEach(([[x,y]],i)=>{
+      const a=angle+i*tau/ring.length,p=node(x,y);
+      p.x=cx+rx*Math.cos(a)/g.cw;p.y=cy+ry*Math.sin(a)/g.ch;
+    });
+  }
+  for(const [id,cx] of penguin?[[24,16.5],[26,29.8]]:[[31,15],[32,30]]){
+    const cy=penguin?21.3:25.5,ry=penguin?13.5*g.ch/6.68:13*scale;
+    ellipse(id,cx,cy,13*scale,ry);
+    const lx=g.x+cx*g.cw-4*scale,ly=g.y+cy*g.ch-ry*.4;
+    lights.moveTo(lx+4*scale,ly);lights.arc(lx,ly,4*scale,0,tau);
+  }
+  if(penguin){
+    const sun=new Set();
+    for(const id of [8,9])for(const ring of game.zones[id].rings)
+      for(const s of ring)if(Array.isArray(s))sun.add(node(...s[0]));
+    for(const p of sun){
+      if(p.foreground)continue;
+      const a=Math.atan2(p.y-9.36,p.x-36.7),r=6.24;
+      p.x=36.7+r*Math.cos(a);p.y=9.36+r*Math.sin(a);
+    }
+  }else{
+    ellipse(63,16.5,48,3.45*g.cw,2*g.ch);
+    ellipse(64,27.2,47.1,2.95*g.cw,1.25*g.ch);
+  }
+  function project([x,y]){
+    const k=key(x,y),p=nodes.get(k),pair=ends.get(k);
+    if(p)({x,y}=p);
+    else if(pair){
+      const [a,b]=pair;x=(a.x+b.x)/2;y=(a.y+b.y)/2;
+    }
+    return [g.x+x*g.cw,g.y+y*g.ch];
+  }
+  return {project,lights};
+}
+
+function changeDrawing(){
+  field=makeField(grid(),life.world());
+  sandFeel.reset(grid(),field,{repaint:true});
+  life.refreshPaper();
+  dirty=true;
 }
 
 // Angles are measured from +Y towards +X, the model's forward axis is +Z.
@@ -2298,8 +2632,10 @@ const sandFeel=(()=>{
     pattern.setTransform(new DOMMatrix().scale(.5));
     return pattern;
   }
-  function reset(grid,field){
-    g=grid;relief=bake(field);texture={};
+  function reset(grid,field,{repaint=false}={}){
+    g=grid;relief=bake(field);
+    if(repaint){closed=-1;return}
+    texture={};
     hollows=layer(field.sand.canvas.width,field.sand.canvas.height);
     hollows.scale(2,2);
     start=clock;tracks=[];waves=[];closed=-1;
@@ -2346,7 +2682,7 @@ const sandFeel=(()=>{
     const w=Math.ceil(Math.max(...pts.map(p=>p.x))+2*g.cw-l);
     const h=Math.ceil(Math.max(...pts.map(p=>p.y))+2*g.ch-t);
     const mask=layer(w,h);
-    mask.translate(-l,-t);mask.fill(q.path);
+    mask.translate(-l,-t);mask.fill(q.maskPath);
     const pixels=mask.getImageData(0,0,w,h).data;
     const columns=Array.from({length:w},(_,i)=>{
       const col=[];
@@ -2413,7 +2749,7 @@ const sandFeel=(()=>{
     const runs=columns.flat();
     const model=grainBed(width,height,(x,y)=>
       available(Math.floor((x+.5)*size),Math.floor((y+.5)*size))&&
-      mask.isPointInPath(q.path,(x+.5)*size,(y+.5)*size),random(29+q.id));
+      mask.isPointInPath(q.maskPath,(x+.5)*size,(y+.5)*size),random(29+q.id));
     const {bed,stride,sites}=model;
     const image=layer(width*3,height*3),painted=new Uint8Array(bed.length);
     const base=paint[q.c],other=q.c==='W'?'#d3bd91':tint(base,q.c==='K'?.25:-.25);
@@ -3504,7 +3840,7 @@ function frame(time){
   tick(time);
   overlay.clearRect(0,0,W,H);scene.begin();ctx=overlay;
   if(dirty)landscape();
-  life.update();
+  life.update();askPicture.update();
   trucks.length=chips.length=0;yard(time);for(const a of fleet){
     drive(a);
     if(a.from>=0&&!a.waitingFor&&a.ms<=a.moves[0].end)life.headlights(a);
@@ -3513,12 +3849,13 @@ function frame(time){
   ctx=guide;guide.clearRect(0,0,W,H);
   life.drawBackdrop();
   sandFeel.surface();
+  zoneReveal.update();
   hints(grid(),sandSettings.calm);
   scene.ground(guide);
   for(const a of fleet)sandFeel.ground(a);
   life.pop();
   life.wind();
-  regionNumbers();ctx=overlay;
+  regionNumbers();askPicture.number();ctx=overlay;
   drawAmounts();
   scene.finish();
   life.finish();
@@ -3546,8 +3883,10 @@ canvas.addEventListener('pointerdown',e=>{
   e.preventDefault();
   const p=pos(e),z=hit(p);
   canvas.setPointerCapture(e.pointerId);
+  askPicture.clear();
   if(z){Sfx.play('pick');holds.set(e.pointerId,{...p,move:z.move,at:clock});return}
   const ending=endedAt||life.winding;
+  if(!ending&&askPicture.ask(p))return;
   if(!ending){Sfx.play('error');life.miss(p)}
   log.push({move:null,result:ending?'ended':'miss'});
 });
