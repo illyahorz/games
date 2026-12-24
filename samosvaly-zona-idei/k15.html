@@ -1,0 +1,48 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Очередь одного цвета</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script><script src="D-extra.js"></script>
+<script>{
+// Синие ворота 54, потом 55. Белые 46, потом 47.
+const lines=[[54,55],[46,47]];let opened;
+const live=line=>line.find(id=>targets.all[id].n);
+demo({
+  yard:[['B24','B47'],['W74','Y39'],['K64','W75']],
+  start(){opened=new Map();demoHidden.clear();demoHidden.add(55).add(47)},
+  update(){
+    for(const line of lines){
+      const id=live(line);
+      if(id===line[1]&&demoHidden.has(id)){demoHidden.delete(id);opened.set(id,clock)}
+    }
+  },
+  under(){
+    onPicture(()=>{for(const id of [55,47])if(demoHidden.has(id)){
+      strokeZone(id,'#6d7f88',2);fillZone(id,'#50626b',.28);
+    }else if(targets.all[id].n){
+      const t=clock-opened.get(id);
+      if(t<1300)strokeZone(id,'#ffbf23',6*(1-t/1300)+1,10);
+    }});
+    for(const id of [55,47])if(demoHidden.has(id)){
+      const l=zoneLabel(id);ctx.globalAlpha=.62;plate(targets.all[id].n,'#8b979c',l.x,l.y);ctx.globalAlpha=1;
+    }
+    for(const line of lines)line.forEach((id,i)=>{
+      if(!targets.all[id].n)return;
+      const l=zoneLabel(id),on=!demoHidden.has(id),t=on&&i?smooth(clamp((clock-opened.get(id))/450)):+on;
+      const side=id===55?-1:1,x=l.x+side*32,y=l.y-7;
+      queueSign(x,y,i+1,on,1+(on?.07*pulse():0));
+      if(i)gateBar(l.x+(id===55?-60:-24),road.y-3,t,46,1);
+    });
+  },
+  *script(){
+    say('У ворот стоят номера очереди');
+    yield 2600;
+    say('Синяя едет только в первую зону');
+    yield* tapTruck(0,54);
+    yield ()=>poured(54);
+    say('Первая готова, вторые ворота открылись');
+    yield 1500;
+    say('Теперь синяя едет во вторую');
+    yield* tapTruck(0,55);
+    yield ()=>poured(55);
+    yield 800;
+  }
+});
+}</script></body></html>

@@ -1,0 +1,30 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Спросить только при риске</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script><script src="E-extra.js"></script>
+<script>{
+let risk,pick;
+demo({
+  start(){risk=pick=false},
+  under(){if(pick)eLight([42,52]);else if(!risk&&filled[54]===24)eLight([54])},
+  over(){
+    if(!pick)return;
+    const p=truckPose(1);
+    round(p.x-33,p.y-43,66,10,4,'#153347');
+    for(let i=0;i<6;i++)round(p.x-30+i*10,p.y-41,10,6,1,i%2?'#fff7dd':'#ee4928');
+  },
+  *script(){
+    say('Обычный ход. Сразу едем на 24');
+    yield 550;yield* tapTruck(1);
+    yield ()=>!filled[54];yield 450;
+    risk=true;eCut('1:55 0:54 2:44 2:46 0:51 0:43');
+    say('Позже от выбора зависит победа');
+    yield 850;yield* eTap(()=>truckPoint(1));pick=true;
+    say('Шлагбаум закрыт. Куда повезём 73?');
+    yield 1150;yield* eTap(()=>ePoint(52));pick=false;send(1,52);
+    say('Выбрали левый участок. Путь открыт');
+    yield ()=>!filled[52];
+    yield* eEnd(10600);
+  }
+});
+}</script></body></html>

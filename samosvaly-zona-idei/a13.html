@@ -1,0 +1,33 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Дорожный указатель на кабине</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="C-extra.js"></script>
+<script>{
+let down,flag;
+demo({
+  start(){down=Infinity;flag=false},
+  over(){
+    if(age()<650)return;
+    for(let i=0;i<3;i++)cHint('arrow',i,[55,54,46][i],1-clamp((clock-down)/230));
+    if(flag&&filled[55]&&!fleet.some(a=>a.ms>=a.arrive)){
+      const p=zoneDoor(55);
+      ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x,p.y-39);
+      ctx.lineWidth=4;ctx.strokeStyle='#183647';ctx.stroke();
+      ctx.beginPath();ctx.moveTo(p.x,p.y-39);ctx.lineTo(p.x-24,p.y-31);
+      ctx.lineTo(p.x,p.y-23);ctx.closePath();ctx.lineWidth=2;ctx.stroke();
+      ctx.fillStyle='#ffd338';ctx.fill();
+    }
+  },
+  *script(){
+    say('Стрелки на кабинах указывают путь');
+    yield 2250;
+    say('Средняя машина смотрит влево');
+    yield 1650;
+    say('А левая поедет вправо');
+    yield* glideTo(()=>truckPoint(0));down=clock;flag=true;
+    yield* press(620);send(0);yield* lift();hideFinger();
+    yield ()=>poured(55);
+    say('Песок высыпан справа');
+    yield 1750;
+  }
+});
+}</script></body></html>

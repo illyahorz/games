@@ -1,0 +1,53 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Груз делится поровну</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script><script src="D-extra.js"></script>
+<script>{
+const L=54,M=55,base=Rules.apply;let sent,shown;
+// Только в ролике: синий груз режем пополам, остальное по правилам игры.
+Rules.apply=(g,s,m,trace,id)=>{
+  const pack=s.yard[m]?.[0];
+  if(pack?.n!==48)return base(g,s,m,trace,id);
+  const yard=s.yard.map(r=>r.slice()),remaining=s.remaining.slice();
+  yard[m].shift();yard[m].push(g.pool[s.cursor]);
+  trace?.push({pack,from:-1,to:-1,left:0,stops:[L,M].map((id,i)=>{
+    const z=g.zones[id];return {id,x:R.entrance(z,remaining).x,amount:24,offset:0,load:48-24*i};
+  })});
+  remaining[L]-=24;remaining[M]-=24;
+  return {...s,yard,remaining,cursor:s.cursor+1};
+};
+function share(id,k){
+  const l=zoneLabel(id),x=clamp(l.x,30,W-30),y=l.y-30-3*pulse();
+  ctx.save();ctx.translate(x,y);ctx.scale(k,k);
+  ctx.beginPath();ctx.moveTo(-5,11);ctx.lineTo(0,18);ctx.lineTo(5,11);ctx.fillStyle='#17445a';ctx.fill();
+  round(-25,-12,50,24,9,'#17445a');text('+24',0,1,17,'#9fe6ff');ctx.restore();
+}
+demo({
+  yard:[['Y39','B60'],['B48','W65'],['W74','W75']],
+  start(){sent=false;shown=null},
+  over(){
+    if(shown==null)return;
+    const k=smooth(clamp((clock-shown)/250));
+    if(targets.all[L].n===24)share(L,k);
+    if(targets.all[M].n===47)share(M,k);
+    if(sent)return;
+    // Перегородка в кузове: слева доля левой зоны, справа доля правой.
+    const p=truckPose(1),s=p.scale??truckScale;
+    ctx.translate(p.x,p.y+12*s);ctx.scale(k,k);
+    for(const d of [-1,1]){round(d<0?-31:3,-12,28,24,7,'#17445a');text(24,d*17,0,15,'#9fe6ff')}
+    round(-1.6,-20,3.2,40,1.5,'#fffbee','#17445a',1);
+  },
+  *script(){
+    say('Синяя 48 и две синие зоны');
+    yield 2300;
+    shown=clock;
+    say('Каждая зона получит по 24');
+    yield 2300;
+    yield* glideTo(()=>truckPoint(1));
+    hold(1);yield* press();unhold();sent=true;send(1);yield* lift();hideFinger();
+    say('Первая половина в левую зону');
+    yield ()=>targets.all[L].n===0;
+    say('Вторая половина в правую зону');
+    yield ()=>targets.all[M].n===23&&!fleet.some(a=>a.ms<a.leave);
+    yield 1000;
+  }
+});
+}</script></body></html>

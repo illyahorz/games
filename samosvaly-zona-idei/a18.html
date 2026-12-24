@@ -1,0 +1,48 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Один цвет, один въезд</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script><script src="D-extra.js"></script>
+<script>{
+// Картинка нарезана так, что верхняя синяя закрыта нижней.
+const low=5,high=7;let openAt;
+function door(id,on){
+  const p=zoneDoor(id),y=p.y+4+3*pulse();
+  ctx.lineJoin='round';ctx.beginPath();
+  ctx.moveTo(p.x,y-9);ctx.lineTo(p.x+10,y+3);ctx.lineTo(p.x+4,y+3);ctx.lineTo(p.x+4,y+14);
+  ctx.lineTo(p.x-4,y+14);ctx.lineTo(p.x-4,y+3);ctx.lineTo(p.x-10,y+3);ctx.closePath();
+  ctx.lineWidth=5;ctx.strokeStyle='#17445a';ctx.stroke();ctx.fillStyle='#ffdb37';ctx.fill();
+}
+demo({
+  done:[28,33,37,38,39,41,45,46,47,50,51,52,53,54,55],
+  yard:[['B67','B74'],['K53','Y39'],['W65','R42']],
+  start(){openAt=null},
+  under(){
+    onPicture(()=>{
+      if(targets.all[low].n===67||targets.all[low].n){
+        fillZone(high,'#50626b',.34);
+        ctx.setLineDash([5,4]);strokeZone(high,'#fffbee',2);ctx.setLineDash([]);
+        strokeZone(low,'#ffbf23',3+1.5*pulse(),6);
+      }else{
+        openAt??=clock;
+        if(targets.all[high].n)strokeZone(high,'#ffbf23',3+1.5*pulse(),6);
+      }
+    });
+    if(targets.all[low].n===67)door(low);
+    else if(!targets.all[low].n&&targets.all[high].n===74)door(high);
+    if(targets.all[low].n){
+      const c=zoneCenter(high);round(c.x-24,c.y-12,56,24,8,'#17445a');text('потом',c.x+4,c.y+1,15,'#fffbee');
+    }
+  },
+  *script(){
+    say('Открыта одна синяя зона, нижняя');
+    yield 2500;
+    yield* tapTruck(0,low);
+    say('Синей машине ехать только сюда');
+    yield ()=>poured(low);
+    say('Нижняя готова, открылась верхняя');
+    yield 1500;
+    yield* tapTruck(0,high);
+    say('И снова один въезд');
+    yield ()=>poured(high);
+    yield 800;
+  }
+});
+}</script></body></html>

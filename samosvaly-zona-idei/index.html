@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Самосвалы: в какую зону ехать</title><link rel="icon" href="data:,">
+<style>
+:root{--bg:#f7f1e5;--ink:#1f3546;--soft:#536674;--line:#dccfb6;--blue:#1b6685;--deep:#214861}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%;scroll-padding-top:60px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:900px;margin:auto;padding:0 16px}
+header{background:var(--deep);color:#fff8e6;padding:32px 0 24px}
+h1{font-size:clamp(28px,5vw,42px);line-height:1.14;margin:0 0 16px;text-wrap:balance}
+header p{margin:0 0 12px;max-width:64ch}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;justify-content:space-between;min-height:48px;font-weight:600}
+.bar a{display:flex;align-items:center;min-height:44px}a{color:var(--blue);text-underline-offset:3px}
+section{padding:36px 0 4px}h2{font-size:clamp(24px,4vw,32px);line-height:1.2;margin:0 0 8px;text-wrap:balance}
+.lead{color:var(--soft);margin:0 0 20px;max-width:64ch}
+.card{border-top:1px solid var(--line);padding:24px 0 32px}
+h3{font-size:21px;line-height:1.25;margin:0 0 6px}.num{color:#a3640c;margin-right:9px}
+.pick{margin-right:8px!important;display:inline-block;margin:2px 0 0;padding:2px 10px;border-radius:6px;background:#d5e8d3;color:#1e4a28;font-size:15px;font-weight:600}
+.demo{width:100%;max-width:393px;margin:12px 0 16px;border-radius:12px;overflow:hidden;background:var(--deep)}
+.demo{aspect-ratio:393/648;display:grid;place-items:center;color:#cfdde4;font-size:15px}.demo iframe{display:block;width:100%;height:100%;border:0;pointer-events:none}
+.card p{margin:0 0 8px;max-width:60ch}
+.btns{display:flex;gap:10px;margin-top:16px;max-width:393px}
+button{flex:1;min-height:52px;padding:0 14px;border:2px solid #9aa9ae;border-radius:10px;background:#fffaf0;color:var(--ink);font-family:inherit;font-size:17px;font-weight:600;line-height:1.2;cursor:pointer;touch-action:manipulation}
+button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #d99422;outline-offset:2px}
+.yes[aria-pressed=true]{background:#2f6f3b;border-color:#2f6f3b;color:#fff}.no[aria-pressed=true]{background:#9a3d20;border-color:#9a3d20;color:#fff}
+label{display:block;font-size:15px;color:var(--soft);margin-top:12px;max-width:530px}
+textarea{display:block;width:100%;margin-top:4px;padding:10px 12px;border:1px solid #9aa9ae;border-radius:10px;background:#fffaf0;color:var(--ink);font-family:inherit;font-size:16px;line-height:1.4;resize:vertical}
+li{margin-bottom:10px;max-width:64ch}ul{padding-left:22px}
+#copy{width:100%;max-width:393px;background:var(--blue);border-color:var(--blue);color:#fff}
+#msg{min-height:1.5em;margin:12px 0 0;font-weight:600}#send{padding-bottom:64px}
+@media(min-width:760px){.card{display:grid;grid-template-columns:340px 1fr;grid-template-rows:auto 1fr;column-gap:36px;align-items:start}.demo{margin:0;grid-column:1;grid-row:1/3}.name,.txt{grid-column:2}}
+.facts{list-style:none;padding:0;margin:0}.facts li{margin:0 0 12px}
+nav{display:flex;flex-wrap:wrap;gap:4px 18px;padding:14px 0 0}nav a{display:flex;align-items:center;min-height:44px}
+.meta{display:flex;flex-wrap:wrap;gap:0 22px;color:var(--soft);margin:4px 0 8px}
+.meta b{color:var(--ink)}.wait{color:var(--soft)}
+</style></head><body>
+<header><div class="wrap"><h1>Самосвалы: в какую зону ехать</h1><ul class="facts">
+<li><b>Проблема.</b> Открыты две зоны одного цвета, а машина сама решает, куда ехать. Игроку это непонятно.</li>
+<li><b>Парные метки.</b> Предлагали одинаковый знак на машине и на её зоне. Вы их не выбрали.</li>
+<li><b>Выбор вторым касанием.</b> Сделали, вы поиграли и оставили по умолчанию «Сама». Ручной выбор остался в настройках.</li>
+</ul></div></header>
+<div class="bar"><div class="wrap"><span id="count" role="status">загружаем идеи</span><a href="#send">К ответам</a></div></div>
+<main class="wrap">
+<nav id="nav" aria-label="Группы идей"></nav>
+<div id="groups"></div>
+<section id="send"><h2>Отправить ответы</h2><p class="lead">Ответы сохраняются на этом устройстве. Нажмите кнопку и вставьте текст в чат. Идеи без ответа тоже попадут в список.</p>
+<button type="button" id="copy">Скопировать ответы</button><p id="msg" role="status"></p>
+<label id="outbox" hidden>Ваши ответы<textarea id="out" rows="12" readonly></textarea></label></section>
+</main>
+<script>
+const GROUPS={
+  A:['Нажать на зону','Игрок выбирает вторым касанием, а мы помогаем увидеть и попасть.'],
+  B:['Другой жест','Игрок выбирает зону движением пальца, а не вторым касанием.'],
+  C:['Машина решает, но видно заранее','Касание одно. До него понятно, куда машина поедет.'],
+  D:['Убрать сам вопрос','Меняем правило или картинку так, чтобы выбирать было не из чего.'],
+  E:['Машина решает, игрок может вмешаться','Обычно хватает одного касания, но цель можно поменять.']
+}
+const PICKS={'К18':'Claude','К15':'Claude','К4':'Claude','А23':'Astra','А15':'Astra','А24':'Astra'}
+const KEY='samosvaly-zony-idei-1',$=q=>document.querySelector(q)
+let ans={},cards=[];try{ans=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+const para=(b,t)=>{const p=el('p');p.append(el('b','',b+' '),t);return p}
+// Ролик живёт, только пока карточка рядом с экраном.
+const seen=new IntersectionObserver(list=>{for(const {target:d,isIntersecting:on} of list){
+  const f=d.querySelector('iframe')
+  if(on&&!f){const n=el('iframe');n.src=d.dataset.src;n.title='Ролик: '+d.dataset.t;n.tabIndex=-1;d.replaceChildren(n)}
+  else if(!on&&f)d.replaceChildren('Ролик')
+}},{rootMargin:'80px 0px'})
+function card(i,n){
+  const a=el('article','card');a.id=i.id
+  const name=el('div','name'),h=el('h3');h.append(el('span','num',n),i.title);name.append(h)
+  for(const who of new Set((i.src||[]).map(s=>PICKS[s]).filter(Boolean)))name.append(el('span','pick','выбор '+who))
+  const demo=el('div','demo','Ролик');demo.dataset.src=i.id+'.html';demo.dataset.t=i.title;seen.observe(demo)
+  const txt=el('div','txt'),meta=el('div','meta')
+  for(const [k,v] of [['Касаний: ',i.taps],['Цена: ',i.cost]]){const s=el('span','',k);s.append(el('b','',v));meta.append(s)}
+  txt.append(meta,para('Хорошо.',i.plus),para('Плохо.',i.minus))
+  const btns=el('div','btns');btns.setAttribute('role','group');btns.setAttribute('aria-label','Ваш ответ: '+i.title)
+  const v=ans[i.id]={v:'',c:'',...ans[i.id]}
+  for(const [cls,t] of [['yes','да'],['no','нет']]){const b=el('button',cls,t);b.type='button';b.dataset.v=t;b.onclick=()=>{v.v=v.v===t?'':t;keep()};btns.append(b)}
+  const lab=el('label','','Комментарий'),area=el('textarea');area.rows=2;area.value=v.c;area.oninput=()=>{v.c=area.value;keep()};lab.append(area)
+  txt.append(btns,lab);a.append(name,demo,txt)
+  cards.push({a,k:i.id,t:i.title,n});return a
+}
+function text(){
+  return 'Самосвалы, ответы по идеям про зоны\n'+cards.map(({k,t,n})=>{
+    const a=ans[k],c=a.c.replace(/\s+/g,' ').trim()
+    return n+' '+t+' ('+k+'): '+(a.v||'без ответа')+(c?'. Комментарий: '+c:'')
+  }).join('\n')
+}
+function draw(){
+  for(const {a,k} of cards)a.querySelectorAll('.btns button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===ans[k].v))
+  $('#count').textContent='отвечено '+cards.filter(c=>ans[c.k].v).length+' из '+cards.length
+  $('#out').value=text()
+}
+function keep(){try{localStorage.setItem(KEY,JSON.stringify(ans))}catch{$('#msg').textContent='Браузер не сохраняет ответы. Скопируйте их до закрытия страницы.'}draw()}
+$('#copy').onclick=async()=>{
+  const o=$('#out');$('#outbox').hidden=false;o.value=text();let ok=false
+  try{await navigator.clipboard.writeText(o.value);ok=true}catch{o.focus();o.select();try{ok=document.execCommand('copy')}catch{}}
+  $('#msg').textContent=ok?'Скопировано. Вставьте текст в чат.':'Не получилось скопировать. Выделите текст ниже и скопируйте вручную.'
+}
+;(async()=>{
+  const all=await Promise.all(Object.keys(GROUPS).map(async g=>{try{const r=await fetch(g+'.json',{cache:'no-cache'});return r.ok?await r.json():[]}catch{return []}}))
+  let n=0
+  Object.entries(GROUPS).forEach(([g,[title,lead]],j)=>{
+    const s=el('section');s.id='g'+g;s.append(el('h2','',title),el('p','lead',lead))
+    if(all[j].length)s.append(...all[j].map(i=>card(i,String(++n))))
+    else s.append(el('p','wait','Ролики этой группы ещё не готовы.'))
+    $('#groups').append(s)
+    const l=el('a','',title);l.href='#g'+g;$('#nav').append(l)
+  })
+  draw()
+  if(location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView()
+})()
+</script></body></html>

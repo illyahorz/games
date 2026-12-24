@@ -1,0 +1,24 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Сначала нижняя зона</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="C-extra.js"></script>
+<script>{
+demo({
+  over(){
+    if(age()>650)cHint('rim',0,filled[54]?54:55,1);
+  },
+  *script(){
+    say('Сначала заполняем нижнюю зону');
+    yield 2000;
+    say('Если края наравне, начинаем слева');
+    yield 1950;
+    say('Из 47 слева поместится 24');
+    yield* glideTo(()=>truckPoint(0));yield* press();
+    send(0,54);yield* lift();hideFinger();
+    yield ()=>!filled[54];
+    say('Остальные 23 едут вправо');
+    yield idle;
+    say('Справа осталось досыпать 24');
+    yield 1350;
+  }
+});
+}</script></body></html>

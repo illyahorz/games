@@ -1,0 +1,32 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Повернуть руль</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="B-extra.js"></script>
+<script>{
+bPlay({
+path:'0',
+*run(b){
+ say('Три белые зоны. Держим машину');yield 1380;
+ yield* bDown(2);const p=truckPoint(2),ids=[47,46,44];
+ let v=1;
+ bAim(b,ids,ids[v]);
+ b.show=()=>bWheel(p,v,ids);
+ function* turn(to,ms){
+  const from=v,t=clock;
+  b.tick=()=>{
+   v=mix(from,to,bTime(t,ms));
+   b.to=ids[Math.round(v)];
+   Object.assign(finger,bOffset(bDialPoint(p,v),0,32))
+  };
+  yield ms;v=to;b.to=ids[to];b.tick=null
+ }
+ say('Ведём по дуге к левой зоне 75');
+ yield* glideTo(bOffset(bDialPoint(p,1),0,32),460);
+ yield* turn(0,610);yield 370;
+ say('Можно дойти до правой зоны 65');
+ yield* turn(2,1020);yield 270;
+ say('Вернёмся к средней зоне 74');
+ yield* turn(1,610);yield 480;
+ yield* bGo(b,2,46);say('Отпустили. Машина едет в середину')
+}
+});
+}</script></body></html>

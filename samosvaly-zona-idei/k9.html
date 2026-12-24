@@ -1,0 +1,26 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Фары светят на цель</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="C-extra.js"></script>
+<script>{
+let lit,chosen;
+demo({
+  start(){lit=0;chosen=false},
+  over(){
+    for(let i=0;i<lit;i++)if(!chosen||i===0)cHint('light',i,[55,54,46][i],1);
+  },
+  *script(){
+    say('У двух синих машин разные цели');
+    yield 1200;
+    say('Фары освещают место разгрузки');
+    for(lit=1;lit<=2;lit++)yield 550;
+    yield 1600;
+    yield* glideTo(()=>truckPoint(0));
+    chosen=true;hold(0);say('У левой машины свет падает вправо');
+    yield* press(700);unhold();lit=0;send(0);
+    yield* lift();hideFinger();
+    yield ()=>poured(55);
+    say('Весь груз попал в правую зону');
+    yield 1550;
+  }
+});
+}</script></body></html>

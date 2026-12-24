@@ -1,0 +1,24 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Прицел под большим пальцем</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="B-extra.js"></script>
+<script>{
+bPlay({
+*run(b){
+ say('Держим 47. Стрелка смотрит вправо');yield 1500;
+ yield* bDown(0);const a=truckPoint(0);
+ bAim(b,[54,55],55);
+ b.show=()=>{
+  bPointer(bOffset(a,0,-48),b.to);
+  const rail=bOffset(a,-18,36);
+  bLine(bOffset(rail,-26,0),bOffset(rail,26,0),bInk,9);
+  bDisc(finger.x,rail.y,7,bGold,bInk)
+ };
+ yield 1280;say('Чуть сдвигаем палец влево');
+ b.tick=()=>{b.to=finger.x<a.x-17?54:55};
+ yield* glideTo(bOffset(a,-36,0),650);
+ say('Теперь стрелка слева. Отпускаем');yield 970;
+ yield* bGo(b,0,54);say('Сначала 24 в левую зону');
+ yield ()=>!targets.all[54].n;say('Остаток 23 машина везёт вправо')
+}
+});
+}</script></body></html>

@@ -1,0 +1,47 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Стрелки у въездов</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="a-extra.js"></script>
+<script>{
+let here=false;
+// Широкая стрелка из песка, остриём внутрь зоны.
+function arrow(id,k,on){
+  if(k<=0)return;
+  const d=zoneDoor(id),bob=on?0:3*Math.sin(clock*.007),s=on?1.12:1;
+  ctx.save();ctx.translate(d.x,d.y+45-bob);ctx.scale(s,s*k);
+  const a=new Path2D();
+  a.moveTo(0,-46);a.lineTo(27,-19);a.lineTo(12,-19);a.lineTo(12,2);a.lineTo(-12,2);a.lineTo(-12,-19);a.lineTo(-27,-19);a.closePath();
+  ctx.lineJoin='round';ctx.shadowColor='#0d243088';ctx.shadowBlur=7;ctx.shadowOffsetY=4;
+  ctx.lineWidth=9;ctx.strokeStyle=A.ink;ctx.stroke(a);ctx.shadowColor='transparent';
+  ctx.lineWidth=4.5;ctx.strokeStyle=on?'#fff':A.gold;ctx.stroke(a);
+  ctx.fillStyle=on?A.gold:paint[targets.all[id].c];ctx.fill(a);
+  ctx.restore();
+}
+demo({
+  start(){A.reset();here=false},
+  over(){
+    const show=age()>900?smooth(clamp((age()-900)/300)):0,p=A.pick;
+    if(show&&(!p||p.id==null))onPicture(()=>{ctx.globalAlpha=show;for(const id of choicesOf(2))strokeZone(id,'#17344a',5),strokeZone(id,'#fff',2.4);
+      for(const id of [54,...choicesOf(2)]){const l=zoneLabel(id);plate(targets.all[id].n,targets.all[id].c,l.x,l.y)}});
+    if(!p)return;
+    A.ring(A.ramp(p.at)*(p.id==null?1:0));
+    p.ids.forEach((id,j)=>{
+      const on=p.id===id;
+      const d=zoneDoor(id);
+      if(on&&(here||=fleet.some(a=>a.running&&Math.hypot(poseOf(a).x-d.x,poseOf(a).y-d.y)<62)))return;
+      arrow(id,on?1:A.spring(p.at+100*j)*(p.id==null?1:A.out(180)),on);
+    });
+  },
+  *script(){
+    say('Две белые зоны стоят вплотную');
+    yield 1900;
+    yield* A.choose(2);
+    say('У каждого въезда выросла стрелка');
+    yield 1500;
+    say('Касаемся левой стрелки');
+    yield* A.take(47,()=>{const d=zoneDoor(47);return {x:d.x+5,y:d.y+28}});
+    say('Стрелка ждёт машину у въезда');
+    yield ()=>targets.all[47].n<=1&&!fleet.some(a=>a.running&&a.ms<a.leave);
+    yield 500;
+  }
+});
+}</script></body></html>

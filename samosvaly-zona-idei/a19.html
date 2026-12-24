@@ -1,0 +1,70 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Общий бункер цвета</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script><script src="D-extra.js"></script>
+<script>{
+// Синие 24 и 47 получают песок из одного приёмника.
+const L=54,M=55,basePlan=plan;
+sandSettings.curved=false;
+const hopper=()=>{const g=grid();return {x:g.x+g.w*.71,y:g.y+g.h-24}};
+const doorOf=id=>{const l=zoneLabel(id);return {x:l.x+(id===L?20:-22),y:grid().y+grid().h-6}};
+const isBlue=a=>a.stops.length===2&&a.stops[0].id+a.stops[1].id===L+M;
+// Машина разгружается один раз у приёмника, порции идут в обе зоны сразу.
+plan=a=>{
+  basePlan(a);
+  if(!isBlue(a))return;
+  const n=a.steps.length,by=[L,M].map(id=>a.steps.map((s,i)=>i).filter(i=>a.steps[i].id===id)),order=[],at=[0,0];
+  while(order.length<n){
+    const k=at[0]/by[0].length<=at[1]/by[1].length&&at[0]<by[0].length?0:1;
+    order.push(by[k][at[k]++]);
+  }
+  a.pixels=order.map(i=>a.pixels[i]);a.steps=order.map(i=>a.steps[i]);
+  const p=hopper(),entry={x:p.x,y:p.y-trail,a:Math.PI};
+  a.passes=[{...a.passes[0],entry,finish:{...entry},first:0,count:n,heights:Array(n+1).fill(entry.y)}];
+};
+const rest=()=>targets.all[L].n+targets.all[M].n;
+function chute(id,draw){
+  const h=hopper(),d=doorOf(id),y=h.y+17;
+  ctx.beginPath();ctx.moveTo(h.x+(id===L?-14:14),y-4);ctx.quadraticCurveTo(mix(h.x,d.x,.2),y+1,mix(h.x,d.x,.35),d.y);ctx.lineTo(d.x,d.y);draw();
+}
+function at(id,u){
+  const h=hopper(),d=doorOf(id),x=mix(h.x+(id===L?-14:14),d.x,u);
+  return {x,y:mix(h.y+13,d.y,smooth(clamp(u/.35)))};
+}
+demo({
+  yard:[['W74','B60'],['B71','Y39'],['W75','W65']],
+  under(){
+    const h=hopper(),flow=fleet.some(a=>a.pack.c==='B'&&a.settled>0&&a.settled<a.steps.length+0)||rest()>0&&rest()<71;
+    onPicture(()=>{
+      for(const id of [L,M]){
+        const z=game.zones[id].n,n=targets.all[id].n;
+        if(n&&n<z)sandPart(id,1-n/z);
+        if(n)strokeZone(id,'#ffbf23',2+pulse(),4);
+      }
+      ctx.lineCap='round';
+      for(const id of [L,M])for(const [w,c] of [[13,'#6b431f'],[9.5,'#d99a55'],[5.5,'#8a5a2c']])
+        chute(id,()=>{ctx.lineWidth=w;ctx.strokeStyle=c;ctx.stroke()});
+      if(flow)for(const id of [L,M])for(let i=0;i<46;i++){
+        const u=(clock/700+i/46)%1,p=at(id,u);
+        oval(p.x,p.y+Math.sin(i*9)*1.8,1.7,1.7,i%5?paint.B:'#8fe0f5');
+      }
+    });
+    // Приёмник: деревянная воронка с общим остатком.
+    ctx.beginPath();ctx.moveTo(h.x-31,h.y-13);ctx.lineTo(h.x+31,h.y-13);ctx.lineTo(h.x+17,h.y+17);ctx.lineTo(h.x-17,h.y+17);ctx.closePath();
+    ctx.fillStyle='#d99a55';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#6b431f';ctx.stroke();
+    round(h.x-34,h.y-17,68,8,4,'#36b7dc','#17445a',2);
+    if(rest())plate(rest(),'B',h.x,h.y+4);
+  },
+  *script(){
+    say('Две синие зоны и один приёмник');
+    yield 2700;
+    say('Вместе им нужно 71');
+    yield 1500;
+    say('Машина сыплет только в приёмник');
+    yield 900;
+    yield* tapTruck(1);
+    yield ()=>rest()<71;
+    say('Песок сам бежит в обе зоны');
+    yield ()=>!rest();
+    yield 1700;
+  }
+});
+}</script></body></html>

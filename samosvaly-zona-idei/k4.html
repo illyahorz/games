@@ -1,0 +1,19 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Перетащить машину в зону</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="B-extra.js"></script>
+<script>{
+bPlay({
+*run(b){
+ say('Синяя 47 может ехать в две зоны');yield 1700;
+ yield* bDown(0);
+ bAim(b,[54,55]);
+ const a=truckPoint(0);
+ b.show=()=>{bTrace(a,finger,true,1);bGhost(finger.x,finger.y)};
+ say('Тянем кузов к правой зоне');yield 430;
+ yield* glideTo(()=>bOffset(zoneCenter(55),-30,0),1660);
+ b.to=55;say('Зона светится. Отпускаем');yield 1070;
+ yield* bGo(b,0,55);
+ say('Машина едет туда, куда потянули')
+}
+});
+}</script></body></html>

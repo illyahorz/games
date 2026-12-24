@@ -1,0 +1,72 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Соседние зоны сливаются</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script><script src="D-extra.js"></script>
+<script>{
+const A=51,B=52;let mergedAt,seam,rim,bits;
+const baseLand=landscape;
+// Старую границу закрываем кусочками соседнего рисунка, пока песка нет.
+landscape=()=>{
+  baseLand();
+  if(mergedAt==null)return;
+  bg.save(); 
+  for(const s of seam){
+    bg.save();bg.beginPath();bg.arc(s.x,s.y,5.5,0,tau);bg.clip();
+    const [dx,dy]=s.vertical?[11,0]:[0,11];
+    bg.drawImage(bg.canvas,(s.x-5.5+dx)*2,(s.y-5.5+dy)*2,22,22,s.x-5.5,s.y-5.5,11,11);bg.restore();
+  }
+  bg.restore();
+};
+function outline(){
+  const c=document.createElement('canvas');c.width=W*2;c.height=H*2;
+  const p=c.getContext('2d');p.scale(2,2);p.lineJoin='round';
+  for(const [w,color] of [[7,'#17445acc'],[4.6,paint.O]]){
+    p.lineWidth=w;p.strokeStyle=color;
+    for(const id of [A,B])p.stroke(targets.all[id].path);
+  }
+  p.globalCompositeOperation='destination-out';p.lineWidth=1.4;p.strokeStyle='#000';
+  for(const id of [A,B]){p.fill(targets.all[id].path);p.stroke(targets.all[id].path)}
+  for(const s of seam){p.beginPath();p.arc(s.x,s.y,2.6,0,tau);p.fill()}
+  return c;
+}
+const total=()=>targets.all[A].n+targets.all[B].n;
+demo({
+  level:1,done:[45,49,61,62,65,66,67],
+  yard:[['O74','O64'],['G75','D72'],['O75','W54']],
+  start(){
+    mergedAt=null;rim=null;demoHidden.clear();seam=[];
+    const own=[],g=grid();
+    for(const id of [A,B])for(const p of game.zones[id].cells)own[p]=id;
+    for(const p of game.zones[A].cells)for(const [q,vertical] of [[p+1,true],[p-1,true],[p+48,false],[p-48,false]])
+      if(own[q]===B)seam.push({vertical,x:g.x+(p%48+.5+(q-p===1?.5:q-p===-1?-.5:0))*g.cw,
+        y:g.y+(Math.floor(p/48)+.5+(q-p===48?.5:q-p===-48?-.5:0))*g.ch});
+    bits=seam.flatMap((s,i)=>[0,1,2,3].map(j=>({...s,vx:Math.sin(i*7+j*2.4)*14,vy:-8-((i*5+j*11)%13),d:(i*37+j*53)%260})));
+  },
+  under(){
+    if(mergedAt==null){
+      onPicture(()=>{for(const id of [A,B])strokeZone(id,'#ffbf23',3+1.5*pulse(),6)});return;
+    }
+    const t=clock-mergedAt;
+    if(total()>0){onPicture(()=>{rim??=outline();ctx.drawImage(rim,0,0,W,H)})}
+    onPicture(()=>{for(const b of bits){
+      const u=clamp((t-b.d)/620);if(u>=1)continue;
+      ctx.globalAlpha=1-u*u;oval(b.x+b.vx*u,b.y+b.vy*u+42*u*u,2.1,2.1,b.d%2?'#17445a':paint.O);
+    }});
+    const a=zoneLabel(A),b=zoneLabel(B),u=smooth(clamp((t-250)/600)),x=(a.x+b.x)/2,y=(a.y+b.y)/2;
+    if(u<1){plate(74,'O',mix(a.x,x,u),mix(a.y,y,u));plate(75,'O',mix(b.x,x,u),mix(b.y,y,u))}
+    else if(total())plate(total(),'O',x,y,1.12+.2*Math.max(0,1-(t-850)/260));
+  },
+  *script(){
+    say('Рядом открылись две оранжевые зоны');
+    yield 2600;
+    mergedAt=clock;demoHidden.add(A).add(B);dirty=true;
+    say('Граница осыпалась, зона теперь одна');
+    yield 2200;
+    say('Любая оранжевая машина едет сюда');
+    yield* tapTruck(0,A);
+    yield 500;
+    yield* tapTruck(2,B);
+    say('Обе сыплют в общую зону');
+    yield ()=>poured(A)&&poured(B);
+    yield 900;
+  }
+});
+}</script></body></html>

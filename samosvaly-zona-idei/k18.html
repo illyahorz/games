@@ -1,0 +1,28 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Флажок можно переставить</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script><script src="E-extra.js"></script>
+<script>{
+let moved;
+demo({
+  start(){moved=Infinity},
+  under(){if(filled[47]===75)eLight([clock<moved?46:47])},
+  over(){
+    eFlag(55,47);eFlag(54,24);
+    if(filled[47]===75)eFlag(47,74,46,smooth(clamp((clock-moved)/640)),'W');
+  },
+  *script(){
+    say('На флажках тот же груз, что в кузовах');
+    yield 2300;
+    say('Белая везёт 74. Переставим её флаг');
+    yield* eTap(()=>ePoint(47));moved=clock;
+    yield 1450;
+    say('Теперь нажимаем белую машину');
+    yield* tapTruck(2,47);
+    say('Машина едет к новому флажку');
+    yield ()=>filled[47]===1;
+    say('На участке осталась одна клетка');
+    yield* eEnd(10500);
+  }
+});
+}</script></body></html>

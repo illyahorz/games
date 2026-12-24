@@ -1,0 +1,56 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Песок на пробу</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="a-extra.js"></script>
+<script>{
+// Маленькая машина над целью. Число на ней: сколько груза останется.
+function mini(x,y,c,n,k){
+  ctx.save();ctx.translate(x,y);ctx.scale(k,k);
+  oval(0,15,31,6,'#0d243055');
+  for(const [u,v] of [[-19,-15],[6,-15],[-19,10],[6,10]])round(u,v,11,6,2.5,'#142c40');
+  round(18,-11,14,22,5,'#f3f6f4','#17344a',2.4);round(23,-7,5,14,2,'#79b9d6');
+  round(-30,-13,48,26,5,paint[c],'#17344a',2.6);
+  text(n,-6,1,18,'white',4.5,'#183247');
+  ctx.restore();
+}
+demo({
+  start:A.reset,
+  over(){
+    const p=A.pick;if(!p)return;
+    A.ring(A.ramp(p.at)*(p.id==null?1:0));
+    const load=47,t=smooth(clamp((A.since(p.at)-250)/1000)),g=grid();
+    for(const id of p.ids){
+      const q=targets.all[id],b=A.box(id),full=q.cells.length,put=Math.min(load,full);
+      if(p.id===id&&q.n<full)continue;
+      const k=p.id==null?A.ramp(p.at):A.out(p.id===id?380:200);
+      if(k<=0)continue;
+      onPicture(()=>{
+        ctx.save();ctx.globalAlpha=k;ctx.clip(q.path);
+        const h=b.h*t*put/full,top=b.y+b.h-h;
+        ctx.globalAlpha=.78*k;ctx.fillStyle=A.sand();ctx.fillRect(b.x,top,b.w,h);
+        ctx.globalAlpha=.8*k;ctx.fillStyle='#fff';ctx.fillRect(b.x,top-1,b.w,2.5);
+        ctx.restore();
+        ctx.globalAlpha=k;ctx.setLineDash([6,5]);ctx.lineDashOffset=-clock*.02;
+        ctx.lineWidth=5;ctx.strokeStyle=A.ink;ctx.stroke(q.path);ctx.lineWidth=2.6;ctx.strokeStyle='#fff';ctx.stroke(q.path);
+      });
+      const l=zoneLabel(id);
+      ctx.save();ctx.globalAlpha=k;
+      plate(Math.round(full-put*t),q.c,l.x,l.y,1.1);
+      mini(clamp(l.x,g.x+38,g.x+g.w-38),b.y-26,q.c,Math.round(load-put*t),A.spring(p.at)*1.08);
+      ctx.restore();
+    }
+  },
+  *script(){
+    say('У машины 47, открыты зоны 24 и 47');
+    yield 1300;
+    yield* A.choose(0);
+    say('Песок примеряется к каждой зоне');
+    yield 1500;
+    say('Слева в кузове останется 23, справа 0');
+    yield 1700;
+    yield* A.take(55,()=>{const b=A.box(55);return {x:b.cx+16,y:b.cy+8}});
+    say('Выбрали правую, теперь едет настоящий');
+    yield ()=>poured(55);
+    yield 500;
+  }
+});
+}</script></body></html>

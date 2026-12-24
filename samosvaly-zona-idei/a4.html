@@ -1,0 +1,63 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Лупа для тесных мест</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="a-extra.js"></script>
+<script>{
+const zoom=3.2,small=53,big=54;
+const src=()=>{const a=A.box(small),b=A.box(big),l=Math.min(a.x,b.x)-9,r=Math.max(a.x+a.w,b.x+b.w)+9,t=Math.min(a.y,b.y)-9,d=Math.max(a.y+a.h,b.y+b.h)+9;
+  return {x:l,y:t,w:r-l,h:d-t}};
+const place=()=>{const s=src(),w=s.w*zoom,h=s.h*zoom;return {x:Math.min(picture.x+picture.w-w-8,Math.max(picture.x+8,s.x+20)),y:s.y-h-34<picture.y+8?picture.y+8:s.y-h-34,w,h}};
+const inLens=id=>{const s=src(),p=place(),b=A.box(id);return {x:p.x+(b.cx-s.x)*zoom,y:p.y+(b.cy-s.y)*zoom}};
+function lens(k){
+  if(k<=0)return;
+  const s=src(),p=place(),c={x:p.x+p.w/2,y:p.y+p.h/2},b=A.box(small);
+  const closing=A.pick.id!=null,to=closing?{x:b.cx,y:b.cy}:{x:s.x+s.w/2,y:s.y+s.h/2};
+  const cx=mix(to.x,c.x,k),cy=mix(to.y,c.y,k),kk=mix(1/zoom,1,k);
+  ctx.save();
+  ctx.globalAlpha=clamp(k*3);
+  ctx.beginPath();ctx.roundRect(s.x,s.y,s.w,s.h,9);ctx.lineWidth=5;ctx.strokeStyle=A.ink;ctx.stroke();ctx.lineWidth=2.6;ctx.strokeStyle=A.gold;ctx.stroke();
+  ctx.translate(cx,cy);ctx.scale(kk,kk);ctx.translate(-c.x,-c.y);
+  ctx.save();ctx.shadowColor='#0d2430aa';ctx.shadowBlur=20;ctx.shadowOffsetY=8;
+  round(p.x-6,p.y-6,p.w+12,p.h+12,22,A.ink);ctx.restore();
+  ctx.save();ctx.beginPath();ctx.roundRect(p.x,p.y,p.w,p.h,17);ctx.clip();
+  ctx.save();ctx.translate(p.x,p.y);ctx.scale(zoom,zoom);ctx.translate(-s.x,-s.y);
+  const draw=l=>ctx.drawImage(l.canvas,0,0,l.canvas.width/2,l.canvas.height/2);
+  draw(field.paper);
+  const full=new Path2D();for(const q of targets.all)if(!q.n)full.addPath(q.path);
+  ctx.fillStyle=A.sand();ctx.fill(full);
+  draw(field.lines);
+  for(const id of [big,small]){
+    const on=A.pick.id===id;
+    strokeZone(id,A.ink,2.6);strokeZone(id,on?'#fff':A.gold,1.5);
+    if(on)fillZone(id,paint[game.zones[id].c],.85);
+  }
+  ctx.restore();ctx.restore();
+  ctx.beginPath();ctx.roundRect(p.x-2,p.y-2,p.w+4,p.h+4,19);ctx.lineWidth=4;ctx.strokeStyle='#fffbee';ctx.stroke();
+  for(const id of [small,big]){const v=inLens(id);plate(targets.all[id].n,targets.all[id].c,v.x+(id===small?52:0),v.y,1.25)}
+  ctx.restore();
+}
+demo({
+  level:1,path:'111010201200021100011212',
+  start:A.reset,
+  under(){
+    const p=A.pick;
+    if(p?.id!=null&&targets.all[small].n&&A.since(p.chosenAt)>600)onPicture(()=>strokeZone(small,A.gold,4.5,10));
+  },
+  over(){
+    const p=A.pick;if(!p)return;
+    A.ring(A.ramp(p.at)*(p.id==null?1:0));
+    lens(p.id==null?A.ramp(p.at,340):1-smooth(clamp((A.since(p.chosenAt)-260)/420)));
+  },
+  *script(){
+    say('Две красные зоны меньше пальца');
+    yield 1900;
+    yield* A.choose(2);
+    say('Над ними раскрылась лупа');
+    yield 1500;
+    say('В лупе легко попасть в маленькую');
+    yield* A.take(small,()=>{const v=inLens(small);return {x:v.x+6,y:v.y+8}});
+    say('Лупа сжалась к зоне, машина едет');
+    yield ()=>targets.all[small].n===0;
+    yield 1100;
+  }
+});
+}</script></body></html>

@@ -1,0 +1,36 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Свет только на песке</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="a-extra.js"></script>
+<script>{
+demo({
+  start:A.reset,
+  over(){
+    const p=A.pick;if(!p)return;
+    const k=A.ramp(p.at,320)*A.out(420);
+    if(k<=0)return;
+    const shade=new Path2D(),t=truckPose(p.i);
+    shade.rect(0,0,W,H);
+    for(const id of p.ids)shade.addPath(targets.all[id].path);
+    if(p.id==null)shade.roundRect(t.x-31,t.y-42,62,84,16);
+    ctx.fillStyle='rgba(10,28,44,'+.62*k+')';ctx.fill(shade,'evenodd');
+    onPicture(()=>{for(const id of p.ids){
+      const on=p.id==null||p.id===id?1:A.out(160);
+      ctx.save();ctx.globalAlpha=k*on;
+      strokeZone(id,'#fff6cf',3,16+5*Math.sin(A.since(p.at)*.006));ctx.restore();
+    }});
+    for(const id of p.ids){const l=zoneLabel(id);plate(targets.all[id].n,targets.all[id].c,l.x,l.y,1.17+.06*k)}
+  },
+  *script(){
+    say('Синяя машина и две синие зоны');
+    yield 1700;
+    yield* A.choose(0);
+    say('Всё темнеет, светлы только её зоны');
+    yield 1500;
+    say('Касаемся светлого пятна');
+    yield* A.take(55,()=>{const b=A.box(55);return {x:b.cx+16,y:b.cy+8}});
+    say('Свет вернулся, машина едет направо');
+    yield ()=>poured(55);
+    yield 500;
+  }
+});
+}</script></body></html>

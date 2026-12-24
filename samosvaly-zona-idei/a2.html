@@ -1,0 +1,40 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Число становится кнопкой</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="a-extra.js"></script>
+<script>{
+demo({
+  start:A.reset,
+  over(){
+    const p=A.pick;if(!p)return;
+    A.ring(A.ramp(p.at)*(p.id==null?1:0));
+    p.ids.forEach((id,j)=>{
+      const q=targets.all[id],l=zoneLabel(id);
+      if(!q.n)return;
+      let k=A.spring(p.at+80*j,520),size=1.95,down=0;
+      if(p.id===id){down=A.ramp(p.chosenAt,110);size=mix(1.95,1.45,down)}
+      else if(p.id!=null)k*=A.out(200);
+      if(k<=.02)return;
+      const s=mix(1,size,k),w=(14+String(q.n).length*10)*s/2,h=12*s,y=Math.min(l.y,picture.y+picture.h-22);
+      const x=clamp(l.x,picture.x+w+3,picture.x+picture.w-w-3),up=mix(9,1,down)*k;
+      // Толщина кнопки и тень под ней.
+      oval(x,y+h+4,w*.95,6,'rgba(13,36,48,'+.38*k+')');
+      round(x-w-1,y-h-1,2*w+2,2*h+2,7*s,'#0b2230');
+      plate(q.n,q.c,x,y-up,s);
+      ctx.beginPath();ctx.roundRect(x-w,y-up-h,2*w,2*h,6.5*s);
+      ctx.lineWidth=2.6;ctx.strokeStyle=down?'#ffffff':A.gold;ctx.stroke();
+    });
+  },
+  *script(){
+    say('У машины 47, открыты зоны 24 и 47');
+    yield 1700;
+    yield* A.choose(0);
+    say('Числа её зон стали кнопками');
+    yield 1500;
+    say('Нажимаем 47');
+    yield* A.take(55,()=>{const l=zoneLabel(55);return {x:l.x+10,y:l.y+6}});
+    say('Кнопка осталась у цели, машина едет');
+    yield ()=>poured(55);
+    yield 500;
+  }
+});
+}</script></body></html>

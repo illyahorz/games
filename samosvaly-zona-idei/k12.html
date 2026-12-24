@@ -1,0 +1,27 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Одинаковые числа</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="C-extra.js"></script>
+<script>{
+let pair;
+demo({
+  start(){pair=-1},
+  over(){if(pair>=0)cHint('match',pair,pair===0?55:54,1)},
+  *script(){
+    say('У каждой машины свой номер на песке');
+    yield 1100;
+    for(let n=0;n<2;n++){
+      pair=n;
+      const i=pair,id=i===0?55:54;
+      say(i===0?'Ищем пару для 47':'Теперь совпали две 24');
+      yield i===0?1500:1150;
+      yield* glideTo(()=>truckPoint(i));hold(i);yield* press();unhold();
+      pair=-1;send(i);yield* lift();hideFinger();
+      yield ()=>poured(id);
+
+    }
+    pair=-1;
+    say('Обе машины разгрузились без остатка');
+    yield 1150;
+  }
+});
+}</script></body></html>

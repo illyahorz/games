@@ -1,0 +1,28 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Заказать следующую разгрузку</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script><script src="E-extra.js"></script>
+<script>{
+let order,go;
+demo({
+  start(){order=go=false},
+  under(){if(!go)eLight(order?[54]:[54,55])},
+  over(){
+    if(order&&!go){eRing(truckPose(0));eRing(truckPose(1))}
+    if(order&&filled[54]===24)eFlag(54);
+  },
+  *script(){
+    say('Сначала выбираем участок на 24');
+    yield 950;yield* eTap(()=>ePoint(54));order=true;
+    say('Заказ ждёт любую из двух синих');
+    yield 1500;
+    say('Отправим ту, что везёт 47');
+    yield* eTap(()=>truckPoint(0));go=true;send(0,54);
+    yield ()=>!filled[54];
+    say('Выгрузили 24. В кузове осталось 23');
+    yield 1550;
+    say('Остаток едет на второй участок');
+    yield* eEnd(10500);
+  }
+});
+}</script></body></html>

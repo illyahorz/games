@@ -1,0 +1,19 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Удержание с перебором</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="B-extra.js"></script>
+<script>{
+bPlay({
+*run(b){
+ say('Держим белую машину');yield 1570;
+ yield* bDown(2);bAim(b,[46,47],46);b.mark=46;
+ say('Флажок сам переходит между зонами');
+ yield 1340;b.mark=b.to=47;yield 580;
+ say('Сдвигаем вверх, чтобы закрепить');
+ const a=truckPoint(2);
+ b.show=()=>bArrow(bOffset(a,33,-4),bOffset(a,33,-35),bLight,4);
+ yield* glideTo(bOffset(a,0,-36),450);b.locked=true;b.show=null;
+ say('Цель закреплена. Можно отпустить');yield 1480;
+ yield* bGo(b,2,47);say('Белая 74 едет к флажку слева')
+}
+});
+}</script></body></html>

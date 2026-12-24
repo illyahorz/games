@@ -1,0 +1,28 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Развернуть уже в пути</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script><script src="E-extra.js"></script>
+<script>{
+let sent,turn;
+demo({
+  start(){sent=false;turn=Infinity},
+  under(){if(filled[55]===47)eLight([clock<turn?54:55])},
+  over(){if(sent&&filled[55]===47)eFlag(55,24,54,smooth(clamp((clock-turn)/500)))},
+  *script(){
+    say('У синей машины два места для выгрузки');
+    yield 1550;
+    say('Нажимаем. Цель слева');
+    yield 600;yield* eTap(()=>truckPoint(1));
+    // Сценарий заранее прокладывает конечный путь. Цель меняется на выезде со двора.
+    send(1,55);sent=true;
+    say('Пока едет, касаемся правой зоны');
+    yield* glideTo(()=>ePoint(55),320);yield* press(140);
+    finger.press=0;hideFinger();turn=clock;
+    yield 1150;
+    say('Флажок справа. Машина свернула к нему');
+    yield 1900;yield ()=>filled[55]===23;
+    say('В правой зоне осталось заполнить 23');
+    yield* eEnd(8700);
+  }
+});
+}</script></body></html>

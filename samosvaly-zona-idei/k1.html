@@ -1,0 +1,32 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Зоны поднимаются плитками</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="a-extra.js"></script>
+<script>{
+demo({
+  start:A.reset,
+  over(){
+    const p=A.pick;if(!p)return;
+    const k=A.ramp(p.at)*A.out(420);
+    if(k>0)onPicture(g=>{ctx.fillStyle='rgba(255,250,240,'+.66*k+')';ctx.fillRect(g.x,g.y,g.w,g.h)});
+    A.ring(A.ramp(p.at)*(p.id==null?1:0));
+    p.ids.forEach((id,j)=>{
+      const b=A.box(id),up=A.spring(p.at+90*j);
+      const o={sx:b.w<46?46/b.w:.96,sy:b.h<46?46/b.h:1,dy:-6};
+      if(p.id==null)A.tile(id,up,o);
+      else A.tile(id,A.out(id===p.id?420:220),{...o,lift:id===p.id?1:9});
+    });
+  },
+  *script(){
+    say('Белая машина и две белые зоны');
+    yield 1500;
+    yield* A.choose(2);
+    say('Рисунок бледнеет, зоны поднимаются');
+    yield 1500;
+    say('Касаемся нужной плитки');
+    yield* A.take(46,()=>{const b=A.box(46);return {x:b.cx+34,y:b.cy-2}});
+    say('Машина едет туда, куда показали');
+    yield ()=>poured(46);
+    yield 500;
+  }
+});
+}</script></body></html>

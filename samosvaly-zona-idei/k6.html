@@ -1,0 +1,21 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Сначала зона, потом машина</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="B-extra.js"></script>
+<script>{
+bPlay({
+*run(b){
+ say('Сначала нажимаем на синюю зону');yield 1300;
+ yield* glideTo(()=>zoneLabel(54),550);yield* press();
+ bAim(b,[54],54);b.mark=54;
+ b.show=()=>{bLift(0,clock);bLift(1,clock)};
+ yield* lift(180);hideFinger();
+ say('Синих две. Выбираем машину 24');yield 680;
+ yield* bDown(1);yield* bGo(b,1,54);
+ say('Она едет к выбранной зоне');yield 1020;
+ say('Теперь нажимаем на белую зону');yield 340;
+ yield* glideTo(()=>zoneLabel(46),520);bAim(b,[46],46);b.show=()=>bLift(2,clock);
+ yield* press(340);yield* bGo(b,2,46);
+ say('Белая одна. Она едет сразу')
+}
+});
+}</script></body></html>

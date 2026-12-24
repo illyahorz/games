@@ -1,0 +1,24 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Касание листает цели</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="B-extra.js"></script>
+<script>{
+bPlay({
+*run(b){
+ say('Нажимаем на кузов синей 24');yield 1520;
+ yield* bDown(1);bAim(b,[54,55],54);b.mark=54;
+ yield* lift();hideFinger();say('Первый флажок слева');yield 1040;
+ say('Ещё раз на кузов. Флажок справа');
+ yield* glideTo(()=>truckPoint(1),260);yield* press();
+ b.to=b.mark=55;yield* lift();hideFinger();yield 910;
+ say('Для отправки нажимаем на дорогу');
+ const p={x:W*.5,y:road.y+road.h*.5};
+ b.show=()=>{
+  const r=new Path2D();r.roundRect(p.x-44,p.y-19,88,38,17);
+  bStroke(r,bInk,6);bStroke(r,bGold,3);
+  bArrow(bOffset(p,0,10),bOffset(p,0,-10),bLight,3)
+ };
+ yield* glideTo(p,710);yield* press();yield* bGo(b,1,55);
+ say('Выбрали правую зону, не трогая её')
+}
+});
+}</script></body></html>

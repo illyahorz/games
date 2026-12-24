@@ -1,0 +1,28 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Колея из песчинок</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="C-extra.js"></script>
+<script>{
+let chosen,sent;
+demo({
+  start(){chosen=sent=false},
+  over(){
+    if(age()<800)return;
+    if(!chosen)for(const i of [0,2])cHint('tracks',i,i===0?55:46,.94);
+    const a=fleet.find(a=>a.pack.n===24);
+    if(!sent||a&&a.ms<a.arrive)cHint('tracks',1,54,1,chosen,a);
+  },
+  *script(){
+    say('Песчинки бегут к месту разгрузки');
+    yield 2600;
+    say('Синие колеи пересекаются');
+    yield 1400;
+    yield* glideTo(()=>truckPoint(1));
+    chosen=true;hold(1);say('Остался след средней машины');
+    yield* press(750);unhold();sent=true;send(1);
+    yield* lift();hideFinger();
+    yield ()=>poured(54);
+    say('Машина привезла 24 в левую зону');
+    yield 1800;
+  }
+});
+}</script></body></html>

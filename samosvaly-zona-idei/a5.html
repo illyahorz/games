@@ -1,0 +1,45 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Сначала цель автомата</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script src="a-extra.js"></script>
+<script>{
+demo({
+  start:A.reset,
+  under(){
+    const p=A.pick;
+    if(p?.id!=null&&targets.all[p.id].n)onPicture(()=>{strokeZone(p.id,A.ink,6);strokeZone(p.id,A.gold,3.4,8)});
+  },
+  over(){
+    const p=A.pick;if(!p)return;
+    const auto=p.auto??=autoTarget(p.i);
+    A.ring(A.ramp(p.at)*(p.id==null?1:0));
+    const order=[auto,...p.ids.filter(id=>id!==auto)];
+    order.forEach((id,j)=>{
+      const q=targets.all[id],t0=p.at+(j?1500:60),b=A.box(id);
+      const all=p.id==null?1:p.id===id?1:A.out(200);
+      if(all<=0)return;
+      // Обе зоны доступны с первого кадра, поэтому контур есть сразу.
+      if(p.id!==id)onPicture(()=>{ctx.globalAlpha=A.ramp(p.at,90)*all;strokeZone(id,A.ink,6);strokeZone(id,A.gold,3.4,8);const l=zoneLabel(id);plate(q.n,q.c,l.x,l.y,1.17)});
+      if(p.id!=null&&p.id===id){A.tile(id,A.out(420),{lift:1,rim:A.gold});return}
+      // Волна от отклика.
+      const u=clamp((clock-t0)/650);
+      if(u>0&&u<1)onPicture(()=>{ctx.globalAlpha=(1-u)*.9;ctx.beginPath();ctx.ellipse(b.cx,b.cy,b.w*(.4+.6*u),b.h*(.4+1.3*u),0,0,tau);ctx.lineWidth=5;ctx.strokeStyle='#fff';ctx.stroke()});
+      const k=clock<t0?0:A.spring(t0,560);
+      A.tile(id,k*all,{lift:j?7:12,rim:j?'#fff':A.gold,number:j?1.15:1.35,sx:.97,sy:Math.max(1,42/b.h)});
+    });
+  },
+  *script(){
+    say('Синяя машина и две синие зоны');
+    yield 1300;
+    yield* A.choose(0);
+    say('Первой поднялась цель автомата');
+    yield 1000;
+    say('За ней поднялась вторая');
+    yield 1300;
+    say('Нам нужна левая, касаемся её');
+    yield* A.take(54,()=>{const b=A.box(54);return {x:b.cx+8,y:b.cy+4}});
+    say('Машина послушалась и едет налево');
+    yield ()=>targets.all[54].n===0;
+    yield 900;
+  }
+});
+}</script></body></html>

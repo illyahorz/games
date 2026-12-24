@@ -1,0 +1,44 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Выбирать только при остатке</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script><script src="E-extra.js"></script>
+<script>{
+let pick,sent;
+function sign(id){
+  const p=ePoint(id);return {x:p.x,y:p.y-42};
+}
+demo({
+  start(){eCut('0:54 0 2:44');pick=sent=false},
+  under(){if(pick)eLight([46,47])},
+  over(){
+    const b=pockets[0];
+    if(!sent||bays[0])eRing({x:b.x+b.w/2,y:b.y+b.h/2},29);
+    if(!sent){
+      const p=truckPose(2);
+      ctx.strokeStyle='#173448';ctx.lineWidth=7;
+      ctx.beginPath();ctx.moveTo(p.x+32,p.y-24);ctx.lineTo(p.x+32,p.y+4);ctx.lineTo(p.x+55,p.y+4);ctx.lineTo(p.x+55,p.y-24);
+      ctx.stroke();ctx.lineWidth=3;ctx.strokeStyle='#ffe37e';ctx.stroke();
+    }
+    if(pick)for(const id of [46,47]){
+      const p=sign(id);
+      round(p.x-2,p.y,4,28,2,'#183247');
+      plate(st.remaining[id],'W',p.x,p.y,1.2);
+    }
+  },
+  *script(){
+    say('Синяя ждёт с остатком 36');
+    yield 1550;
+    say('От пути белой зависит место на стоянке');
+    yield* eTap(()=>truckPoint(2));pick=true;
+    say('Слева синяя останется ждать');
+    yield 1450;
+    say('Выберем справа, чтобы выпустить её');
+    yield* eTap(()=>sign(46));pick=false;sent=true;send(2,46);
+    yield ()=>!filled[46];
+    say('Проезд открыт. Синяя может выехать');
+    yield ()=>!bays[0];
+    say('На стоянке освободилось место');
+    yield* eEnd(10800);
+  }
+});
+}</script></body></html>
