@@ -943,6 +943,7 @@ function drawDigits(value,x,y,size,color,outline,border){
 }
 // В5. Знаки всегда смотрят на игрока, даже на повороте.
 const colorMarks=(()=>{
+  const bounds=[];
   const shapes={
     O:'M6 0A6 6 0 1 1 -6 0A6 6 0 1 1 6 0Z',D:'M0 -8L8 6H-8Z',
     K:'M-6 -6H6V6H-6Z',G:'M-7 -3.5H7M-7 3.5H7',R:'M-5 -5L5 5M5 -5L-5 5',
@@ -952,6 +953,7 @@ const colorMarks=(()=>{
   const paths=Object.fromEntries(Object.entries(shapes).map(([c,d])=>[c,new Path2D(d)]));
   function draw(c,x,y,r,plate){
     ctx.save();
+    bounds.push({x:x-11,y:y-11,w:22,h:22});
     if(plate)oval(x,y,9.5,9.5,'white');
     oval(x,y,r,r,'#102331');
     ctx.translate(x,y);ctx.scale(r*.082,r*.082);
@@ -1005,6 +1007,7 @@ const colorMarks=(()=>{
     ctx.restore();
   }
   return {
+    bounds,
     field(q){
       if(last!==groups||frame!==field)place();
       const p=positions.get(q);
@@ -1146,6 +1149,133 @@ const zoneReveal=(()=>{
     return path;
   }
   return {update,trace};
+})();
+// 2В. Для проезда нужно освободить один коридор целиком. Внутри него
+// могут быть зоны со своим боковым въездом. Добавляем их препятствия
+// в то же множество, чтобы общую засыпку не посчитать дважды.
+function parkingLink(R,game,left,pack){
+  if(!pack)return;
+  const ids=game.byColor[pack.c].filter(id=>left[id]);
+  if(ids.some(id=>R.open(game,left,id)))return;
+  let best;
+  const seen=new Set();
+  function check(need){
+    if(best&&need.size>best.count)return;
+    const key=[...need].sort((a,b)=>a-b).join(',');
+    if(seen.has(key))return;
+    seen.add(key);
+    const after=left.slice();
+    for(const id of need)after[id]=0;
+    // Как в neighbours, зависимости направлены вниз и не имеют циклов.
+    for(const id of need)if(!R.entrance(game.zones[id],after)){
+      if(!best||need.size<best.count)expand(id,need);
+      return;
+    }
+    const first=[...need].filter(id=>R.open(game,left,id))
+      .sort((a,b)=>left[a]-left[b]||a-b)[0];
+    if(best&&need.size===best.count&&(left[first]>left[best.first]||
+      left[first]===left[best.first]&&first>=best.first))return;
+    // Один проезд может открыть сразу несколько зон того же цвета.
+    const stops=[];
+    R.pour(game,after,pack,-1,stops);
+    best={first,target:stops[0].id,count:need.size};
+  }
+  function expand(id,need){
+    for(const {below} of game.zones[id].windows){
+      const next=new Set(need);
+      for(const i of below)if(left[i])next.add(i);
+      check(next);
+    }
+  }
+  for(const id of ids)expand(id,[]);
+  return best;
+}
+
+// Резервируем место и для подскока, и для поднятой дужки.
+function lockSpot(points,area,occupied){
+  for(const r of [11,9]){
+    const d=r+2;
+    for(const {x,y} of points){
+      if(x-d<area.x||y-d<area.y||x+d>area.x+area.w||y+d>area.y+area.h)continue;
+      if(occupied.some(b=>x+d>b.x&&x-d<b.x+b.w&&y+d>b.y&&y-d<b.y+b.h))continue;
+      occupied.push({x:x-d,y:y-d,w:2*d,h:2*d});
+      return {x,y,r};
+    }
+  }
+}
+function bayLockPoints({x,y},i){
+  const side=i===2?-1:1;
+  return [[22,-25],[24,-19],[30,-20],[30,-9],[-23,-24],[-30,-14],[32,0],[-32,0],[32,13],[-32,13]]
+    .map(([dx,dy])=>({x:x+side*dx,y:y+dy}));
+}
+function zoneLockPoints(q,g,width){
+  const p=q.label.anchor||q.label;
+  const cells=q.cells.map(i=>({x:g.x+(i%width+.5)*g.cw,y:g.y+(Math.floor(i/width)+.5)*g.ch}));
+  const dist=b=>(b.x-p.x)**2+(b.y-p.y)**2;
+  const points=[p,...cells.sort((a,b)=>dist(a)-dist(b))];
+  // На маленькой зоне при открытии уже стоит собственное число.
+  for(const r of [30,38,46])for(let i=0;i<12;i++){
+    const a=i*Math.PI/6;
+    points.push({x:p.x+Math.sin(a)*r,y:p.y-Math.cos(a)*r});
+  }
+  return points;
+}
+if(typeof module!=='undefined')module.exports={parkingLink,lockSpot,bayLockPoints,zoneLockPoints};
+
+const parkingLocks=(()=>{
+  let board,previous,parked=[],badges=new Map();
+  const pulse=new Set();
+  function update(){
+    if(board!==field){
+      board=field;previous=null;badges.clear();
+    }
+    if(previous===groups&&bays.every((p,i)=>p===parked[i]))return pulse;
+    previous=groups;parked=bays.slice();pulse.clear();
+    const next=new Map();
+    function add(key,points,zone){
+      const old=badges.get(key);
+      next.set(key,old&&old.opened==null?old:{points:points(),zone,at:clock});
+    }
+    for(const [i,pack] of parked.entries()){
+      const link=parkingLink(R,game,targets.visible,pack);
+      if(!link)continue;
+      const q=targets.all[link.target];
+      pulse.add(link.first);
+      add(pack,()=>bayLockPoints(stall(i),i));
+      if(!next.has(q))add(q,()=>zoneLockPoints(q,grid(),game.w),q);
+    }
+    for(const [key,b] of badges)if(!next.has(key)){
+      // Смена кратчайшего пути ещё не означает, что проезд открыт.
+      if(b.opened==null&&!groups.some(q=>q.c===key.c))continue;
+      b.opened??=clock;
+      next.set(key,b);
+    }
+    badges=next;
+    return pulse;
+  }
+  function draw(flags){
+    if(!badges.size)return;
+    const occupied=[...flags,...colorMarks.bounds,...chips];
+    for(const [key,b] of badges){
+      const age=clock-b.opened;
+      if(age>=500){badges.delete(key);continue}
+      const p=lockSpot(b.points,b.zone?picture:{x:0,y:0,w:W,h:H},occupied);
+      if(!p)continue;
+      const t=clamp((clock-b.at)/260),u=b.opened==null?0:smooth(clamp(age/300));
+      const k=p.r/11*(smooth(t)+.24*Math.sin(t*Math.PI));
+      ctx.save();ctx.translate(p.x,p.y);ctx.scale(k,k);
+      if(u)ctx.globalAlpha*=1-clamp((age-300)/200);
+      oval(0,0,11,11,'#fffbee');oval(0,0,9,9,'#17344a');
+      ctx.save();ctx.translate(-3,-1-4*u);ctx.rotate(-.48*u);
+      ctx.strokeStyle='#ffdb37';ctx.lineCap='round';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(0,1+4*u);ctx.lineTo(0,-2);
+      ctx.arc(3,-2,3,Math.PI,2*Math.PI);ctx.lineTo(6,1);ctx.stroke();ctx.restore();
+      round(-5,-1,10,7,1.5,'#ffdb37');
+      oval(0,2,1.2,1.2,'#17344a');round(-.6,2,1.2,2.5,.5,'#17344a');
+      ctx.restore();
+    }
+  }
+  return {update,draw};
 })();
 
 const sandSettings=(()=>{
@@ -2473,7 +2603,7 @@ function flagTrips(fleet,queue){
   }
   return coming.sort((a,b)=>a.eta-b.eta);
 }
-function hints(g,calm=false,zoneRim=true){
+function hints(g,calm=false,zoneRim=true,pulse){
   const hold=Array.from(holds.values()).at(-1),held=hold?.move;
   const focus=focusZone(game,R,st,targets,held);
   const small=W<380,lip=small?2:2.5;
@@ -2518,12 +2648,22 @@ function hints(g,calm=false,zoneRim=true){
     for(const rim of rims.values())edge(rim,4.2,'#17445acc');
     for(const [color,rim] of rims)edge(rim,2.4,color);
   }
+  if(pulse?.size){
+    const width=4.25-1.25*Math.cos(clock*Math.PI/800);
+    for(const id of pulse){
+      const q=targets.all[id];
+      if(q===focus||q.reveal)continue;
+      edge(q.path,width+1.8,'KDG'.includes(q.c)?'#fff6d8':'#1b3849');
+      edge(q.path,width,paint[q.c]);
+    }
+  }
   for(const {pass,eta} of flagTrips(fleet,queue)){
     if(flags.length>=3)break;
     mark(targets.all[pass.id],passImpact(pass.entry),pass.flagAt??=clock,clamp(-eta/300));
   }
-  for(const {q,p,at,fall} of flags)pourFlag(g,p,q.c,at,fall);
+  const occupied=flags.map(({q,p,at,fall})=>pourFlag(g,p,q.c,at,fall)).filter(Boolean);
   ctx.restore();
+  return occupied;
 }
 // В тесном месте сдвигаем флажок целиком, древко остаётся вертикальным.
 function flagFit(g,x,y,labels){
@@ -2560,7 +2700,8 @@ function pourFlag(g,{x,y},color,at,fall){
   x=clamp(x,g.x+2,g.x+g.w-2);
   y=clamp(y,g.y+17.5,g.y+g.h-2);
   const {side,scale,dx,dy}=flagFit(g,x,y,groups);
-  ctx.save();ctx.translate(x+dx,y-Math.min(26,y-g.y-dy-5*scale)*(1-k));
+  const base=y-Math.min(26,y-g.y-dy-5*scale)*(1-k);
+  ctx.save();ctx.translate(x+dx,base);
   ctx.globalAlpha=Math.min(1,k*3)*(1-fall*fall);
   oval(side*5*scale,1,8*k*scale,2.6*k*scale,'#3a211055');
   ctx.lineCap='round';ctx.lineWidth=3.6*scale;ctx.strokeStyle='#7a5a3a';
@@ -2571,6 +2712,7 @@ function pourFlag(g,{x,y},color,at,fall){
   ctx.quadraticCurveTo(11,-21,1,-17);ctx.closePath();
   ctx.fillStyle=paint[color];ctx.fill();ctx.strokeStyle='KDG'.includes(color)?'#fff6d8':'#17445a';ctx.lineWidth=1.6;ctx.stroke();
   oval(0,-31,2.4,2.4,ivory);ctx.restore();
+  return {x:x+dx-(side>0?4:23)*scale,y:base-dy-6*scale,w:27*scale,h:dy+6*scale+4};
 }
 // Clip a leader at its first contact with a projected truck rectangle.
 // If the anchor is under the cab the line ends at the visible edge.
@@ -4570,14 +4712,15 @@ function frame(time){
   yardFeel?.entryDust();
   life.surface();
   zoneReveal.update();
-  hints(grid(),sandSettings.calm,sandSettings.zoneRim);
+  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,parkingLocks.update());
   askPicture.backdrop();
   scene.ground(guide);
   for(const a of fleet)sandFeel.ground(a);
   life.pop();
   life.wind();
+  colorMarks.bounds.length=0;
   regionNumbers();askPicture.number();ctx=overlay;
-  drawAmounts();
+  drawAmounts();parkingLocks.draw(flags);
   scene.finish();
   life.finish();
   sandFeel.treasure();
