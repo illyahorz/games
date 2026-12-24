@@ -56,6 +56,7 @@ button:active{transform:translateY(4px);box-shadow:none}
     <header id="flourish-label">Новая зона</header><div class="sand-switch" role="group" aria-labelledby="flourish-label"><button data-flourish="on">Росчерком</button><button data-flourish="off">Сразу</button></div>
     <header id="vibration-label">Вибрация</header><div class="sand-switch" role="group" aria-labelledby="vibration-label"><button data-vibration="off">Выкл</button><button data-vibration="on">Вкл</button></div>
     <header id="contour-label">Контур</header><div class="sand-switch" role="group" aria-labelledby="contour-label"><button data-contour="ties">Шпалы</button><button data-contour="calm">Спокойный</button></div>
+    <header id="rim-label">Цвет контура</header><div class="sand-switch" role="group" aria-labelledby="rim-label"><button data-rim="zone">Цвет зоны</button><button data-rim="light">Светлый</button></div>
     <header id="marks-label">Знаки для дальтоников</header><div class="sand-switch" role="group" aria-labelledby="marks-label"><button data-marks="off">Выкл</button><button data-marks="on">Вкл</button></div>
     <header id="yard-label">Двор</header><div class="sand-switch" role="group" aria-labelledby="yard-label"><button data-yard="classic">Как раньше</button><button data-yard="warm">Тёплый</button></div>
     <header id="shapes-label">Рисунок</header><div class="sand-switch" role="group" aria-labelledby="shapes-label"><button data-shapes="classic">Как раньше</button><button data-shapes="soft">Мягкий</button></div>
@@ -1194,7 +1195,12 @@ const sandSettings=(()=>{
     panel.querySelector('#vibration-label').insertAdjacentHTML('beforeend','<small>Здесь недоступна</small>');
     for(const b of panel.querySelectorAll('[data-vibration]'))b.disabled=true;
   }
-  const contour=choice('contour',defaults.contour);
+  const rim=choice('rim','zone');
+  const contour=choice('contour',defaults.contour,updateRim);
+  function updateRim(){
+    for(const b of panel.querySelectorAll('[data-rim]'))b.disabled=contour()!=='calm';
+  }
+  updateRim();
   document.querySelector('#settings').onclick=()=>{
     holds.clear();
     panel.showModal();panel.scrollTop=0;showSamples(panel);
@@ -1207,6 +1213,7 @@ const sandSettings=(()=>{
     get marks(){return marks()==='on'},
     get vibration(){return vibration()==='on'},
     get calm(){return contour()==='calm'},
+    get zoneRim(){return rim()==='zone'},
     get warm(){return yard()==='warm'},
     get soft(){return shapes()==='soft'},
     get grains(){return sand()==='grains'},get curved(){return drive()==='curve'},get open(){return panel.open}};
@@ -2472,7 +2479,7 @@ function flagPass(a){
   const i=a.passes.findIndex(p=>t<p.end);
   return i>=0&&t<a.passes[i].start+300?i:-1;
 }
-function hints(g,calm=false){
+function hints(g,calm=false,zoneRim=true){
   const hold=Array.from(holds.values()).at(-1),held=hold?.move;
   const focus=focusZone(game,R,st,targets,held);
   const small=W<380,lip=small?2:2.5;
@@ -2482,7 +2489,7 @@ function hints(g,calm=false){
     ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke(path);
   }
   // Б1. Привязываем флажок к месту падения и обходим таблички.
-  const flags=[],rim=calm?new Path2D():null;
+  const flags=[],rims=calm?new Map():null;
   function mark(q,p,at,fall=0){
     if(flags.some(b=>b.q===q||Math.hypot(b.p.x-p.x,b.p.y-p.y)<18))return;
     flags.push({q,p,at,fall});
@@ -2495,8 +2502,11 @@ function hints(g,calm=false){
       ctx.shadowColor='#fff19e';ctx.shadowBlur=8;
       edge(path,6,'#ffbf23');ctx.shadowBlur=0;
     }
-    if(calm)rim.addPath(path);
-    else{
+    if(calm){
+      const color=zoneRim?c:'#fffdf2';
+      if(!rims.has(color))rims.set(color,new Path2D());
+      rims.get(color).addPath(path);
+    }else{
       edge(path,lip+1.6,'KDG'.includes(q.c)?'#fff6d8':'#1b3849');
       ctx.setLineDash([small?5:6,3]);edge(path,3,c);
     }
@@ -2508,9 +2518,11 @@ function hints(g,calm=false){
       mark(q,aim??{x:g.x+win.x*g.cw,y:g.y+Math.max(win.stop+.05,bottom)*g.ch},hold.at);
     }
   }
-  // Б16. Общее ребро соседних зон прочерчивается за один проход.
+  // Б16. У смежных зон одного цвета общее ребро рисуем один раз.
+  // Под светлым песком оставляем по 0,9 точки тёмной подводки.
   if(calm){
-    edge(rim,4.2,'#17445acc');edge(rim,2.4,'#fffdf2');
+    for(const rim of rims.values())edge(rim,4.2,'#17445acc');
+    for(const [color,rim] of rims)edge(rim,2.4,color);
   }
   const coming=[];
   for(const a of [...fleet,...queue]){
@@ -4548,7 +4560,7 @@ function frame(time){
   yardFeel?.entryDust();
   life.surface();
   zoneReveal.update();
-  hints(grid(),sandSettings.calm);
+  hints(grid(),sandSettings.calm,sandSettings.zoneRim);
   const entering=yardFeel?.entering;
   if(entering)yardFeel.clip(guide);
   askPicture.backdrop();
