@@ -1414,15 +1414,17 @@ const zoneChoice=(()=>{
 
 const sandSettings=(()=>{
   const panel=document.querySelector('#sand-options');
-  const prefix='gamemaker.samosvaly.',version=2;
+  const prefix='gamemaker.samosvaly.',version=3;
   const defaults={yard:'warm',shapes:'soft',sand:'grains',drive:'curve',flourish:'off',contour:'calm'};
-  // Сначала все шесть значений, затем номер версии. Даже при запрете
-  // записи для этой партии используем новые настройки, а не старые ключи.
-  let migrated=false;
+  // В версии 3 сбрасываем только зону. При запрете записи используем
+  // новые значения в этой партии, а номер версии меняем после записи.
+  const reset={};
   try{
-    if(!(Number(localStorage.getItem(prefix+'settingsVersion'))>=version)){
-      migrated=true;
-      for(const [name,value] of Object.entries(defaults))localStorage.setItem(prefix+name,value);
+    const saved=Number(localStorage.getItem(prefix+'settingsVersion'))||0;
+    if(saved<2)Object.assign(reset,defaults);
+    if(saved<3)reset.zone='auto';
+    if(saved<version){
+      for(const [name,value] of Object.entries(reset))localStorage.setItem(prefix+name,value);
       localStorage.setItem(prefix+'settingsVersion',String(version));
     }
   }catch{}
@@ -1430,7 +1432,7 @@ const sandSettings=(()=>{
     const key=prefix+name,buttons=panel.querySelectorAll('[data-'+name+']');
     let value=initial;
     try{
-      const saved=migrated&&Object.hasOwn(defaults,name)?initial:localStorage.getItem(key);
+      const saved=reset[name]??localStorage.getItem(key);
       if([...buttons].some(b=>b.dataset[name]===saved))value=saved;
     }catch{}
     function render(){
@@ -1452,7 +1454,7 @@ const sandSettings=(()=>{
   const drive=choice('drive',defaults.drive,changeDrive);
   const flourish=choice('flourish',defaults.flourish);
   const marks=choice('marks','off');
-  const zone=choice('zone','manual',()=>zoneChoice.clear());
+  const zone=choice('zone','auto',()=>zoneChoice.clear());
   const vibration=choice('vibration','off',()=>{
     if(vibration()==='on')try{navigator.vibrate?.(10)}catch{}
   });
