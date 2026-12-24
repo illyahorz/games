@@ -1513,9 +1513,13 @@ const life=(()=>{
   // Д4. Справа от щита оставляем место для всего диска, слева — для настроек.
   let skyLayer;
   function buildSky(top){
-    const scale=Math.min(1,(W*.94-188)/184),right=W*.97-44;
-    const signX=Math.min(W/2+26,right-40-92*scale);
-    const sx=(signX+92*scale+right)/2;
+    const button=document.querySelector('#settings'),style=getComputedStyle(button);
+    const left=button.offsetLeft+button.offsetWidth,right=W*.97-44;
+    const signY=parseFloat(style.top)+button.offsetHeight/2;
+    // 10 точек до настроек, справа 40 для солнца. Верх И13 на 34 точки выше поля.
+    const signW=Math.min(184,right-left-50),signX=(left+right-30)/2;
+    const signH=Math.max(13,Math.min(38,Math.floor(2*(picture.y-35-signY))));
+    const sx=(signX+signW/2+right)/2;
     const dawn=Math.min(top*.87,top-32+8*Math.sin(sx*.031));
     const dunes=[0,1].map(k=>{
       const path=new Path2D();path.moveTo(0,top);
@@ -1532,7 +1536,7 @@ const life=(()=>{
       });
     }
     const day=strips(zenith,horizon);
-    return {W,top,sx,dawn,dunes,signX,scale,day,dusk:strips(evening[0],evening[1])};
+    return {W,top,sx,dawn,dunes,signX,signY,signW,signH,signs:new Map(),day,dusk:strips(evening[0],evening[1])};
   }
   // Ж7, Ж8. Палитра меняется только над рамой.
   function sky(p){
@@ -1611,9 +1615,9 @@ const life=(()=>{
     lamps(p,truckScale,true);
   }
   // Д4. Обе надписи заранее центрируем по фактическим границам глифов.
-  const signs=new Map();
   let signAt;
   function signFace(){
+    const {signW:w,signH:h,signs}=skyLayer;
     if(signs.has(li))return signs.get(li);
     const face=document.createElement('canvas'),pen=face.getContext('2d');
     face.width=408;face.height=120;
@@ -1621,38 +1625,34 @@ const life=(()=>{
     function board(w,h,y,r,c){
       pen.fillStyle=c;pen.beginPath();pen.roundRect(-w/2,y,w,h,r);pen.fill();
     }
-    pen.save();pen.shadowColor='#5b3a1a66';pen.shadowBlur=6;pen.shadowOffsetY=3;
-    board(184,38,-19,9,'#9c6231');pen.restore();
-    board(180,33,-18,8,'#d99a55');
-    for(const y of [-8,3,10])board(168,1,y,1,'#b9793c77');
+    const rim=h<18?1:1.5;
+    board(w,h,-h/2,h/4,'#9c6231');
+    board(w-2*rim,h-2*rim,rim-h/2,h/4-rim,'#d99a55');
+    for(const t of [-.25,.1,.29])board(w-16,.7,h*t,1,'#b9793c77');
     const name=game.name,style='px "Arial Rounded MT Bold",Arial,sans-serif';
-    pen.font='900 17'+style;pen.lineJoin='round';
-    const m=pen.measureText(name),width=m.actualBoundingBoxLeft+m.actualBoundingBoxRight+3.5;
-    const left=-(28+8+width)/2,cy=-1.5;
-    const x=left+36+1.75+m.actualBoundingBoxLeft,y=cy+(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2;
-    pen.strokeStyle='#7a4a20';pen.lineWidth=3.5;pen.strokeText(name,x,y);
+    const radius=Math.min(14,h/2-rim),stroke=Math.min(3.5,h*.14),gap=6;
+    pen.font='900 '+Math.min(17,h-1)+style;pen.lineJoin='round';
+    const m=pen.measureText(name),width=m.actualBoundingBoxLeft+m.actualBoundingBoxRight+stroke;
+    const left=-(2*radius+gap+width)/2;
+    const x=left+2*radius+gap+stroke/2+m.actualBoundingBoxLeft,y=(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2;
+    pen.strokeStyle='#7a4a20';pen.lineWidth=stroke;pen.strokeText(name,x,y);
     pen.fillStyle='#fffbee';pen.fillText(name,x,y);
-    pen.fillStyle='#fff8df';pen.beginPath();pen.arc(left+14,cy,14,0,tau);pen.fill();
-    pen.font='900 19'+style;pen.fillStyle='#20516a';
+    pen.fillStyle='#fff8df';pen.beginPath();pen.arc(left+radius,0,radius,0,tau);pen.fill();
+    pen.font='900 '+Math.min(19,radius*1.55)+style;pen.fillStyle='#20516a';
     const number=String(li+1),n=pen.measureText(number);
-    pen.fillText(number,left+14+(n.actualBoundingBoxLeft-n.actualBoundingBoxRight)/2,
-      cy+(n.actualBoundingBoxAscent-n.actualBoundingBoxDescent)/2);
+    pen.fillText(number,left+radius+(n.actualBoundingBoxLeft-n.actualBoundingBoxRight)/2,
+      (n.actualBoundingBoxAscent-n.actualBoundingBoxDescent)/2);
     signs.set(li,face);
     return face;
   }
   function sign(){
-    const {signX:x,scale}=skyLayer,y=Math.max(20,Math.min(43,picture.y-56)),foot=picture.y-9;
+    const {signX,signY}=skyLayer;
     const age=signAt==null?Infinity:Math.max(0,clock-signAt);
     const flip=winAt?Math.cos(clamp((clock-winAt-280)/400)*Math.PI/2):
       Math.sin(clamp(age/400)*Math.PI/2);
-    for(const d of [-1,1]){
-      const sx=x+d*46*scale;
-      oval(sx,foot,8,2.5,'#c08a4c66');
-      round(sx-2.5,y-3,5,foot-y+3,2,'#7a5a3a');
-    }
-    ctx.save();ctx.translate(x,y);
+    ctx.save();ctx.translate(signX,signY);
     if(age<2400)ctx.rotate(.012*Math.sin(age/600)*clamp(1-(age-400)/2000));
-    ctx.scale(scale,scale*Math.max(.03,flip));
+    ctx.scale(1,Math.max(.03,flip));
     ctx.drawImage(signFace(),-102,-30,204,60);ctx.restore();
   }
   // И12. Смотрим на выпавший песок, а не на будущие рейсы в очереди.
