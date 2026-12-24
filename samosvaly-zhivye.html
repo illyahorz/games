@@ -1947,31 +1947,20 @@ const yardFeel=(()=>{
   }
   // Б3. Показываем шлагбаум только при заметной остановке у выезда.
   const gates=[];
-  const depth=[0,0,0],waiting=[0,0,0];
-  let lastFrame;
   function reset(){
     gates.length=0;refusal=null;
-    depth.fill(0);lastFrame=clock;
     skipped=false;restart.classList.remove('road');
     started=null;incoming=st.yard.map(row=>row[0]);
   }
-  // Площадки и первая машина остаются на месте. За ними сужаем
-  // перспективу так, чтобы край экрана прошёл по заднему борту.
-  // При двух отправленных машинах оставляем место для касания.
-  function queueDepth(){
-    waiting.fill(0);
-    for(const list of [fleet,queue])for(const a of list)
-      if(a.from<0&&!a.running&&!a.launch)waiting[+a.m]++;
-    const dt=clamp(clock-lastFrame,0,50);lastFrame=clock;
-    for(let i=0;i<3;i++)depth[i]=clamp(depth[i]+(waiting[i]>=2?1:-1)*dt/310);
-  }
+  // Перспектива зависит только от положения в ряду. Даже при занятом
+  // выезде край экрана проходит по заднему борту третьей машины.
   function project(p,s){
     if(p.y<=lane(0).y)return;
     const i=Math.round((p.x-W/2)/dx)+1;
     if(i<0||i>2)return;
     const d=(p.y-lane(i).y)/pitch(),first=Math.min(1,d);
-    const fit=clamp(((H-21-lane(i).y)/pitch()-.5)/1.5,.54,1);
-    const k=mix(fit,.54,depth[i]),spacing=Math.max(k*pitch(),72*truckScale*k+3.1);
+    const k=clamp(((H-21-lane(i).y)/pitch()-.5)/1.5,.54,1);
+    const spacing=Math.max(k*pitch(),72*truckScale*k+3.1);
     return {...p,y:p.y-(pitch()-spacing)*(Math.min(2,d)-first/2),scale:s*mix(1,k,first)};
   }
   function wait(pack,p){
@@ -2049,7 +2038,6 @@ const yardFeel=(()=>{
   }
   function enter(){
     started??=clock;
-    queueDepth();
     preview();
     if(!incoming.length)return;
     for(let i=0;i<incoming.length;i++){
@@ -4608,12 +4596,16 @@ function zones(){
     const front=yardFeel.project({...p,y},truckScale);
     const r=reserveRow[move],third=r.pack&&yardFeel.project({...p,y:r.y},truckScale);
     const bottom=Math.min(front?front.y+36*front.scale:yardBox.y+h,third?third.y-36*third.scale:H);
-    return {move,x:p.x-w/2,y:yardBox.y,w,h:Math.min(yardBox.h,bottom-yardBox.y)};
+    const limit=front&&front.y<=H?H:yardBox.y+yardBox.h;
+    return {move,x:p.x-w/2,y:yardBox.y,w,h:Math.min(limit,bottom)-yardBox.y};
   });
   return z;
 }
 const pos=e=>{const r=canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}};
-const hit=p=>zones().filter(z=>p.x>=z.x&&p.x<=z.x+z.w&&p.y>=z.y&&p.y<=z.y+z.h)
+// За двумя уже отправленными машинами число первой доступной бывает
+// ниже бортика. Внизу принимаем касание только по ней, мимо счётчика и И12.
+const hit=p=>zones().filter(z=>p.y>=z.y&&p.y<=z.y+z.h&&
+  Math.abs(p.x-z.x-z.w/2)<=(p.y>z.y+yardBox.h?22:z.w/2))
   .sort((a,b)=>Math.hypot(p.x-a.x-a.w/2,p.y-a.y-a.h/2)-Math.hypot(p.x-b.x-b.w/2,p.y-b.y-b.h/2))[0];
 window.addEventListener('pointerdown',sandFeel.cancelShake,true);
 canvas.addEventListener('pointerdown',e=>{
