@@ -404,12 +404,12 @@ function toyScene(canvas){
     }
     return c;
   }
-  const cloud=sprite(true),shade=sprite(false),shadows=[],dust=[],bits=[];
+  const cloud=sprite(true),shade=sprite(false),shadows=[],dust=[],puffs=[],bits=[];
   const prints=[],flecks=[],arrivals=[];
   let states,lastSound,cold,horn;
   function reset(){
     states=new WeakMap();lastSound={start:-Infinity,thud:-Infinity};cold=horn=null;
-    dust.length=bits.length=prints.length=flecks.length=arrivals.length=0;
+    dust.length=puffs.length=bits.length=prints.length=flecks.length=arrivals.length=0;
   }
   function sound(type,pack){
     if(clock-lastSound[type]<400||Sfx.muted||horn)return;
@@ -423,15 +423,28 @@ function toyScene(canvas){
     const length=Math.hypot(p.x-q.x,p.y-q.y);
     if(length<.03)return;
     // На быстрых прямых за 28 мс машина проходит до 30 точек.
-    // Делим ту же порцию пыли на клубы через каждые семь точек.
-    const weight=Math.min(1,7*dt/(28*length));
-    for(;q.nextDust<=length;q.nextDust+=7){
+    // Делим ту же порцию между перекрывающимися клубами.
+    const spacing=13,weight=Math.min(1,spacing*dt/(28*length));
+    for(;q.nextDust<=length;q.nextDust+=spacing){
       const f=q.nextDust/length,at=clock-(1-f)*dt,a=q.a+da*f,i=(at-q.kick)/28;
       const u=Math.sin(a),v=Math.cos(a),side=4*Math.sin(i*2.1);
       const x=mix(q.x,p.x,f)-30*s*u+side*v,y=mix(q.y,p.y,f)+5*s-30*s*v-side*u;
       dust.push({at,x,y,u,v,size:.85+.15*Math.sin(i*5),density:weight*.8*(.84*Math.exp(-i*.0476)+.16)});
     }
     q.nextDust-=length;
+    if(dust.length>42)dust.splice(0,dust.length-42);
+  }
+  // С7. Торможение поднимает пыль у задних колёс, хлопок кузова
+  // выталкивает её вдоль обоих бортов, даже когда шлейф уже осел.
+  function puffSides({x,y,a},s,slam){
+    const sin=Math.sin(a),cos=Math.cos(a);
+    for(const d of [-1,1])for(let i=0;i<3;i++){
+      const u=d*(14+i*1.6)*s,v=(slam?18-i*14:21+i*3)*s;
+      const across=d*s*(slam?12+i*3:6+i*4.5),back=s*(slam?3:8+i*3);
+      puffs.push({x:x+u*cos-v*sin,y:y-u*sin-v*cos,at:clock+i*20,life:(slam?560:600)-i*20,
+        dx:across*cos-back*sin,dy:-across*sin-back*cos,r:8*s});
+    }
+    if(puffs.length>18)puffs.splice(0,puffs.length-18);
   }
   function spillAtStart({x,y},s,c){
     if(y>road.y+32)for(const d of [-1,1])for(let i=0;i<2;i++){
@@ -489,11 +502,11 @@ function toyScene(canvas){
       }
       p.restore();
     }
-    if(dust.length)drawPlume(p);
+    if(dust.length||puffs.length)drawPlume(p);
     p.restore();
   }
-  // Одно мягкое полотно на все машины. У пыли нет резких краёв,
-  // поэтому достаточно одного отсчёта на две точки экрана.
+  // Обе струйки у бортов и шлейф мягкие. Сводим их в один слой
+  // с шагом 2 точки, переносим только его занятую часть.
   const haze=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
   function drawPlume(p){
     const w=Math.ceil(W/2),h=Math.ceil(H/2);
@@ -502,18 +515,33 @@ function toyScene(canvas){
     }else{
       haze.resetTransform();haze.clearRect(0,0,w,h);
     }
+    let left=W,right=0,top=H,bottom=0;
+    function stamp(x,y,rx,ry,alpha,u=0,v=1){
+      if(alpha<.022)return;
+      const r=Math.max(rx,ry)+1;
+      left=Math.min(left,x-r);right=Math.max(right,x+r);
+      top=Math.min(top,y-r);bottom=Math.max(bottom,y+r);
+      haze.setTransform(v,-u,u,v,x/2,y/2);
+      haze.globalAlpha=alpha;
+      haze.drawImage(cloud,-rx/2,-ry/2,rx,ry);
+    }
     for(let i=dust.length-1;i>=0;i--){
       const q=dust[i],t=(clock-q.at)/1250;
       if(t>=1){dust.splice(i,1);continue}
       const opacity=(q.y<road.y?.5:1)*q.density*(1-t)**1.6;
-      if(opacity<.004)continue;
-      const u=1-(1-t)**2,r=(7+17*u)*q.size/2;
-      const x=q.x-u*20*q.u,y=q.y-u*(20*q.v+9);
-      haze.setTransform(q.v,-q.u,q.u,q.v,x/2,y/2);
-      haze.globalAlpha=opacity;
-      haze.drawImage(cloud,-.85*r,-1.5*r,1.7*r,3*r);
+      const u=1-(1-t)**2,r=(7+17*u)*q.size;
+      stamp(q.x-u*20*q.u,q.y-u*(20*q.v+9),.85*r,1.5*r,opacity,q.u,q.v);
     }
-    p.drawImage(haze.canvas,0,0,w*2,h*2);
+    for(let i=puffs.length-1;i>=0;i--){
+      const q=puffs[i],t=(clock-q.at)/q.life;
+      if(t>=1){puffs.splice(i,1);continue}
+      if(t<0)continue;
+      const u=1-(1-t)**2,r=q.r*(.55+u),x=q.x+u*q.dx,y=q.y+u*q.dy;
+      stamp(x,y,r,.8*r,(y<road.y?.425:.85)*(1-t)**2);
+    }
+    left=Math.max(0,Math.floor(left/2));top=Math.max(0,Math.floor(top/2));
+    const width=Math.min(w,Math.ceil(right/2))-left,height=Math.min(h,Math.ceil(bottom/2))-top;
+    if(width>0&&height>0)p.drawImage(haze.canvas,left,top,width,height,left*2,top*2,width*2,height*2);
   }
   function particles(){
     overlay.save();
@@ -611,10 +639,10 @@ function toyScene(canvas){
           amount=1-(pass.first+pass.count*clamp(t/(pass.end-pass.start-85)))/pack.n;
         }
         if(t>=-176&&end<0&&q.stopped!==pass){
-          q.stopped=pass;q.brake=clock;
+          q.stopped=pass;q.brake=clock;puffSides(p,s,false);
         }
         if(end>=140&&(!q.slammed||q.slammed.end<pass.end)){
-          q.slammed=pass;q.hit=clock;
+          q.slammed=pass;q.hit=clock;puffSides(p,s,true);
           sound('thud',pack);
           if(!horn&&q.final){
             horn=pack;Sfx.truck('horn',pack.n);
@@ -821,9 +849,53 @@ let settledAt;
 let W,H,dx,step,ctx,game,st,li,wins=0,endedAt,clock,fleet,queue,bays,filled,dirty;
 const restart=document.querySelector('#restart');
 const DEFAULT_CURVED=false;
-// Б7. Миниатюры работают только пока открыто окно, не трогают песок уровня.
+// Б7. Обе пробы работают только при открытых настройках. У них свой
+// песок, но правую насыпь рассчитывает та же модель, что и на поле.
 function showSamples(panel){
   const [heap,grains]=Array.from(panel.querySelectorAll('[data-sand] canvas'),c=>c.getContext('2d'));
+  const tile=document.createElement('canvas');
+  tile.width=112;tile.height=76;
+  const dots=tile.getContext('2d');
+  dots.fillStyle='#36b7dc';dots.fillRect(0,0,112,76);
+  for(let i=0;i<1250;i++){
+    dots.fillStyle=Math.random()<.5?'#7fd6ee':'#1f93b8';
+    dots.fillRect(Math.floor(Math.random()*112),Math.floor(Math.random()*76),1,1);
+  }
+  const texture=heap.createPattern(tile,'no-repeat');
+  function mound(t){
+    const h=54*Math.sqrt(Math.min(t/2.56,1));
+    heap.fillStyle=texture;heap.beginPath();heap.moveTo(56-h*1.04,76);
+    heap.quadraticCurveTo(56-h*.2,76-h,56,76-h);
+    heap.quadraticCurveTo(56+h*.2,76-h,56+h*1.04,76);heap.fill();
+    for(let i=0;i<36;i++){
+      const f=(t*2.9+i*.618)%1;
+      if(t-f/2.9>2.56)continue;
+      heap.fillStyle=i%2?'#36b7dc':'#1f93b8';
+      heap.fillRect(55+Math.sin(i*43)*2,f*f*(76-h),2,4);
+    }
+  }
+  let model,step;
+  function individual(t){
+    const tick=Math.floor(t*160);
+    if(!model||tick<step){
+      model=grainBed(56,38,()=>true,Math.random);
+      step=0;
+    }
+    // После возврата из фоновой вкладки не догоняем пропущенные циклы.
+    while(step<tick&&step<460){
+      model.feed(Math.min(760,Math.floor(++step*760/410)),27,0);
+      model.step();
+    }
+    const {bed,stride,sites}=model;
+    for(const i of sites){
+      const k=bed[i];
+      if(!k)continue;
+      const x=(i%stride-1)*2,y=(Math.floor(i/stride)-1)*2;
+      grains.fillStyle=k<3?'#1f93b8':k<5?'#7fd6ee':'#36b7dc';
+      grains.fillRect(x,y,2,2);
+      if(k===5){grains.fillStyle='#fff9dc';grains.fillRect(x,y,1,.5)}
+    }
+  }
   const start=performance.now();
   let frame,last=-Infinity;
   function draw(now){
@@ -833,34 +905,10 @@ function showSamples(panel){
     last=now;
     const t=((now-start)%3400)/1000;
     for(const pen of [heap,grains]){
-      const loose=pen===grains;
       pen.setTransform(2,0,0,2,0,0);
       pen.fillStyle='#97d7e2';pen.fillRect(0,0,112,76);
       pen.globalAlpha=Math.min(1,(3.4-t)*10);
-      const h=54*Math.sqrt(Math.min(t/2.56,1));
-      if(loose){
-        for(let x=-26;x<=26;x++){
-          const rows=Math.round((h-2*Math.abs(x)+Math.cos(x*37))/2);
-          for(let j=0;j<rows;j++){
-            pen.fillStyle=['#1f93b8','#36b7dc','#7fd6ee'][(x*x+7*j+x*j+99)%3];
-            pen.fillRect(55+x*2,74-j*2,1.9,1.9);
-          }
-        }
-      }else{
-        pen.fillStyle='#1f93b8';pen.beginPath();pen.moveTo(56-h*1.04,76);
-        pen.quadraticCurveTo(56-h*.36,76-h,56,76-h);
-        pen.quadraticCurveTo(56+h*.36,76-h,56+h*1.04,76);pen.fill();
-        pen.fillStyle='#36b7dc';pen.fillRect(55,76-h,3,h);
-        pen.beginPath();pen.moveTo(56,76-h);pen.lineTo(56,76);
-        pen.lineTo(56-h*1.04,76);pen.quadraticCurveTo(56-h*.36,76-h,56,76-h);pen.fill();
-      }
-      for(let i=0;i<36;i++){
-        const f=(t*2.9+i*.618)%1;
-        if(t-f/2.9>2.56)continue;
-        const x=Math.sin(i*43)*(loose?10*f:2);
-        pen.fillStyle=i%2?'#7fd6ee':'#1f93b8';
-        pen.fillRect(55+x,f*f*(76-h+Math.abs(x)*.7),2,loose?2:4);
-      }
+      if(pen===heap)mound(t);else individual(t);
       pen.globalAlpha=1;
     }
   }
@@ -911,29 +959,54 @@ const colorMarks=(()=>{
     if('OGRW'.includes(c))ctx.stroke(paths[c]);else ctx.fill(paths[c]);
     ctx.restore();
   }
+  // Один раз для каждого контура ищем места под весь круг с белым
+  // ободком. Убираем полосу в 9,5 точки по краям и вокруг внутренних дыр.
+  const cache=new WeakMap();
+  let mask;
+  function candidates(q){
+    if(cache.has(q.path))return cache.get(q.path);
+    const {x,y}=q.label,r=76,size=r*2;
+    if(!mask){
+      const canvas=document.createElement('canvas');
+      canvas.width=canvas.height=size;
+      mask=canvas.getContext('2d',{willReadFrequently:true});
+    }
+    mask.resetTransform();mask.clearRect(0,0,size,size);
+    mask.translate(r-x,r-y);
+    mask.globalCompositeOperation='source-over';mask.fill(q.path);
+    mask.globalCompositeOperation='destination-out';
+    mask.lineJoin='round';mask.lineWidth=19;mask.stroke(q.path);
+    const pixels=mask.getImageData(0,0,size,size).data,spots=[];
+    for(let i=3;i<pixels.length;i+=4)if(pixels[i]===255){
+      const j=i>>2,dx=j%size-r+.5,dy=Math.floor(j/size)-r+.5;
+      const d=dx*dx+dy*dy;
+      if(d<=r*r)spots.push({x:x+dx,y:y+dy,d});
+    }
+    spots.sort((a,b)=>a.d-b.d);
+    cache.set(q.path,spots);
+    return spots;
+  }
   let last,frame,positions;
   function place(){
-    last=groups;frame=picture;positions=new Map();
+    last=groups;frame=field;positions=new Map();
+    ctx.save();ctx.resetTransform();ctx.setLineDash([]);
+    ctx.lineJoin='round';ctx.lineWidth=19.2;
     for(const q of groups){
-      const l=q.label,side=l.x>W*.76?-1:1;
-      const offsets=[[24*side,0],[-24*side,0],[0,-20],[0,20]];
-      for(const dy of [-20,20])for(const dx of [18,-18,30,-30])offsets.push([dx,dy]);
-      for(let r=28;r<=76;r+=6)for(let i=0;i<16;i++)
-        offsets.push([r*Math.cos(i*tau/16),r*Math.sin(i*tau/16)]);
-      const fits=(x,y)=>x>=picture.x+10&&x<=picture.x+picture.w-10&&
+      const fits=({x,y})=>x>=picture.x+10&&x<=picture.x+picture.w-10&&
         y>=picture.y+10&&y<=picture.y+picture.h-10&&
         groups.every(({label:b})=>Math.hypot(Math.max(0,Math.abs(x-b.x)-b.w/2),
           Math.max(0,Math.abs(y-b.y)-b.h/2))>=9.5)&&
-        [...positions.values()].every(p=>Math.hypot(x-p.x,y-p.y)>=19);
-      for(const [dx,dy] of offsets){
-        const x=l.x+dx,y=l.y+dy;
-        if(fits(x,y)){positions.set(q,{x,y});break}
-      }
+        [...positions.values()].every(p=>Math.hypot(x-p.x,y-p.y)>=19)&&
+        ctx.isPointInPath(q.path,x,y)&&!ctx.isPointInStroke(q.path,x,y);
+      const {x,y}=q.label,dx=x>W*.76?-24:24;
+      const spot=[{x:x+dx,y},{x:x-dx,y}].find(fits)??candidates(q).find(fits);
+      if(spot)positions.set(q,spot);
     }
+    ctx.restore();
   }
   return {
     field(q){
-      if(last!==groups||frame!==picture)place();
+      if(last!==groups||frame!==field)place();
       const p=positions.get(q);
       if(p)draw(q.c,p.x,p.y,8.3,true);
     },
@@ -970,6 +1043,7 @@ const askPicture=(()=>{
     if(!answer)return;
     const t=clock-answer.at;
     if(t>=2000||!groups.includes(answer.zone)){answer=null;return}
+    answer.frame=null;
     answer.alpha=clamp(t/150)*clamp((2000-t)/400);
     answer.hop=Math.abs(Math.sin(Math.min(t,1800)*Math.PI/450))*answer.alpha;
   }
@@ -977,11 +1051,18 @@ const askPicture=(()=>{
     if(!answer||answer.zone.c!==pack.c)return;
     if(!answer.pack){p.y-=3*answer.hop;return}
     if(answer.pack!==pack)return;
+    answer.frame=yardFeel?.project(p,truckScale)??{x:p.x,y:p.y};
     ctx.save();ctx.globalAlpha*=answer.alpha;
-    const h=Math.min(step-4,96);
-    round(p.x-31,p.y-h/2,62,h,14,'#ffe77a55','#ffe77a',4);
     p.y-=9*answer.hop;
     lamps(p,truckScale,true);ctx.restore();
+  }
+  // Слой двора уже очищен, площадки нарисованы, кузова окажутся сверху.
+  function backdrop(){
+    if(!answer?.frame)return;
+    const {x,y}=answer.frame,h=Math.min(step-4,96);
+    ctx.save();ctx.globalAlpha*=answer.alpha;
+    round(x-31,y-h/2,62,h,14,'#ffe77a55','#ffe77a',4);
+    ctx.restore();
   }
   function number(){
     if(!answer)return;
@@ -991,7 +1072,7 @@ const askPicture=(()=>{
     round(x-18*k,y-14*k,36*k,28*k,13,null,'#ffbf23',4);
     ctx.restore();
   }
-  return {ask,update,truck,number,clear(){answer=null}};
+  return {ask,update,truck,backdrop,number,clear(){answer=null}};
 })();
 // А1. Выборка точек нужна только на время росчерка. Проходим те же
 // кривые, что и у постоянной границы, от стыка с закрытой зоной.
@@ -2376,40 +2457,47 @@ function hints(g,calm=false){
   for(const {q,p,at,fall} of flags)pourFlag(g,p,q.c,at,fall);
   ctx.restore();
 }
-// Если цель под числом, наращиваем древко от той же точки.
+// В тесном месте укорачиваем древко или слегка наклоняем его
+// в сторону свободного места. Полотнище всегда выше точки выгрузки.
 function flagFit(g,x,y,labels){
-  for(const up of [1,-1])for(const scale of [1,.8,.65,.55]){
-    let best;
-    for(const side of [1,-1]){
-      const cx=x+side*11*scale;
-      if(cx-12*scale<g.x||cx+12*scale>g.x+g.w)continue;
-      let extra=0;
-      for(let i=0;i<=labels.length;i++){
-        const near=16*scale+extra,far=35*scale+extra;
-        if(up>0?y-far<g.y:y+far>g.y+g.h)break;
-        const hit=labels.find(({label:l})=>Math.abs(l.x-cx)<l.w/2+12*scale&&
-          (y-l.y)*up+l.h/2+2>near&&(y-l.y)*up-l.h/2-2<far);
-        if(!hit){
-          if(!best||extra<best.extra)best={side,up,scale,extra};
-          break;
+  const room=y-g.y;
+  let best,least=Infinity;
+  for(const size of [1,.8,.65,.5,.4]){
+    const scale=Math.min(size,room/35);
+    for(const [lean,rise] of [[0,30],[10,26],[17,22],[22,17],[0,9],[12,9],[25,10]]){
+      // У самого края для маленького полотнища остаётся место над числом.
+      const dy=Math.min(size===.4?room-5*scale:scale*30,rise);
+      if(dy<=15*scale)continue;
+      for(const side of [1,-1]){
+        const dx=lean*side;
+        const cx=x+dx+side*11*scale,cy=y-dy+5*scale;
+        if(cx-12*scale<g.x||cx+12*scale>g.x+g.w)continue;
+        let overlap=0;
+        for(const {label:l} of labels){
+          const w=l.w/2+12*scale+2-Math.abs(l.x-cx);
+          const h=l.h/2+10*scale+2-Math.abs(l.y-cy);
+          if(w>0&&h>0)overlap+=w*h/(scale*scale);
         }
-        extra=Math.ceil((y-hit.label.y)*up+hit.label.h/2+2-16*scale);
+        if(!overlap)return {dx,dy,scale,side};
+        if(overlap<least){least=overlap;best={dx,dy,scale,side}}
       }
     }
-    if(best)return best;
   }
-  return {side:x<g.x+g.w/2?1:-1,up:y<g.y+35?-1:1,scale:.65,extra:0};
+  return best||{dx:0,dy:Math.min(15,room*.8),scale:Math.min(.5,room/35),side:x<g.x+g.w/2?1:-1};
 }
 function pourFlag(g,{x,y},color,at,fall){
   const k=smooth(clamp((clock-at)/250));
   if(!k)return;
-  const {side,scale,up,extra}=flagFit(g,x,y,groups);
-  ctx.save();ctx.translate(x,y-26*(1-k));ctx.scale(side*scale,up*scale);
+  // У верхней кромки до точки порой меньше пикселя. Сдвигаем
+  // только рисунок флажка внутрь рамки, сохраняя его читаемый размер.
+  y=Math.max(y,g.y+17.5);
+  const {side,scale,dx,dy}=flagFit(g,x,y,groups);
+  ctx.save();ctx.translate(x,y-26*(1-k));
   ctx.globalAlpha=Math.min(1,k*3)*(1-fall*fall);
-  oval(5,1,8*k,2.6*k,'#3a211055');
-  ctx.rotate(fall*1.4);ctx.lineCap='round';ctx.lineWidth=3.6;ctx.strokeStyle='#7a5a3a';
-  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-30-extra/scale);ctx.stroke();
-  ctx.translate(0,-extra/scale);
+  oval(side*5*scale,1,8*k*scale,2.6*k*scale,'#3a211055');
+  ctx.rotate(side*fall*(1.4-Math.atan2(Math.abs(dx),dy)));ctx.lineCap='round';ctx.lineWidth=3.6*scale;ctx.strokeStyle='#7a5a3a';
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(dx,-dy);ctx.stroke();
+  ctx.translate(dx,-dy+30*scale);ctx.scale(side*scale,scale);
   ctx.beginPath();ctx.moveTo(1,-31);
   ctx.quadraticCurveTo(11,-33+Math.sin(clock*.006)*2,21,-26+Math.sin(clock*.006+1)*2);
   ctx.quadraticCurveTo(11,-21,1,-17);ctx.closePath();
@@ -4358,6 +4446,7 @@ function frame(time){
   hints(grid(),sandSettings.calm);
   const entering=yardFeel?.entering;
   if(entering)yardFeel.clip(guide);
+  askPicture.backdrop();
   scene.ground(guide);
   if(entering)guide.restore();
   for(const a of fleet)sandFeel.ground(a);
