@@ -1,4 +1,4 @@
-// Подсказки для первого двора «Первого снега». Только рисование поверх игры.
+// Подсказки для уровня «Первый снег». Только рисование поверх игры.
 function cHint(kind,i,id,opacity,selected=false,car=null){
   if(opacity<=0)return;
   const g=grid(),z=game.zones[id],l=targets.all[id].label;
@@ -13,15 +13,19 @@ function cHint(kind,i,id,opacity,selected=false,car=null){
     edge(7,'#16394d');edge(4,'#ffbb13');edge(1.5,'#fffee1');
   }
   if(kind==='arrow'){
-    ctx.translate(x,y-3);
-    ctx.rotate(Math.atan2(end-x,y-bottom));
-    ctx.scale(opacity,opacity);
-    ctx.beginPath();ctx.moveTo(-4,0);ctx.lineTo(-4,-18);ctx.lineTo(-12,-18);
-    ctx.lineTo(0,-33);ctx.lineTo(12,-18);ctx.lineTo(4,-18);ctx.lineTo(4,0);ctx.closePath();
-    edge(7,'#fffae7');edge(4,'#123952');ctx.fillStyle='#ffca25';ctx.fill();
+    // Стрелка идёт от кабины до самой таблички, минуя парковочные места.
+    const tip=l.y+16;
+    ctx.beginPath();ctx.moveTo(x,y);
+    ctx.bezierCurveTo(x,y-100,l.x,tip+62,l.x,tip+13);
+    edge(13,'#16394d');edge(8,'#ffca25');
+    ctx.beginPath();ctx.moveTo(l.x,tip);ctx.lineTo(l.x-13,tip+18);
+    ctx.lineTo(l.x+13,tip+18);ctx.closePath();edge(4,'#16394d');
+    ctx.fillStyle='#ffca25';ctx.fill();
+    oval(x,y,7,7,'#16394d');oval(x,y,4,4,'#fff8c4');
+    ctx.beginPath();ctx.roundRect(l.x-19,l.y-15,38,30,6);bright();
   }
   if(kind==='light'){
-    const white=i===2,beam=white?'255,248,200':'72,221,255';
+    const beam='72,221,255';
     for(const d of [-1,1]){
       const sx=x+d*9*truckScale,ex=l.x,ey=l.y;
       const angle=Math.atan2(ey-y,ex-sx),length=Math.hypot(ey-y,ex-sx);
@@ -65,20 +69,20 @@ function cHint(kind,i,id,opacity,selected=false,car=null){
       ctx.save();ctx.translate(q.x,q.y);ctx.rotate(q.a);
       for(const d of [-5,5]){
         oval(0,d,4,3.3,selected?'#143346':'#28526a');
-        oval(0,d,3,2.1,i===2?'#fffbee':'#48dafa');
+        oval(0,d,3,2.1,'#48dafa');
         oval(-1,d-.6,1,1,'#ffffff');
       }
       ctx.restore();
     }
   }
   if(kind==='rim'){
-    const xs=z.cells.filter(n=>Math.floor(n/game.w)===z.bottom-1).map(n=>n%game.w);
-    const yy=g.y+z.bottom*g.ch+2;
-    ctx.beginPath();ctx.moveTo(g.x+Math.min(...xs)*g.cw+4,yy-5);
-    ctx.lineTo(g.x+Math.min(...xs)*g.cw+4,yy);
-    ctx.lineTo(g.x+(Math.max(...xs)+1)*g.cw-4,yy);
-    ctx.lineTo(g.x+(Math.max(...xs)+1)*g.cw-4,yy-5);
-    ctx.shadowBlur=5+9*pulse;ctx.shadowColor='#ffd02b';bright();
+    if(!l)return ctx.restore();
+    ctx.shadowBlur=8+9*pulse;ctx.shadowColor='#ffd02b';
+    ctx.beginPath();ctx.roundRect(l.x-21,l.y-17,42,34,8);bright();
+    ctx.translate(l.x,l.y-22-4*pulse);
+    ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-14,-16);ctx.lineTo(-6,-16);
+    ctx.lineTo(-6,-29);ctx.lineTo(6,-29);ctx.lineTo(6,-16);ctx.lineTo(14,-16);
+    ctx.closePath();edge(5,'#12334c');ctx.fillStyle='#ffda23';ctx.fill();
   }
   if(kind==='match'){
     ctx.shadowBlur=4+10*pulse;ctx.shadowColor='#ffdc36';

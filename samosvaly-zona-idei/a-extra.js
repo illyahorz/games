@@ -27,16 +27,19 @@ const A=(()=>{
     return sandPattern;
   }
   // Первое касание: машина выбрана и ждёт.
-  function* choose(i){
+  function* choose(i,t){
     yield* glideTo(()=>truckPoint(i));
     hold(i);
     pick={i,ids:choicesOf(i),at:clock,id:null,chosenAt:Infinity};
+    say(t);
     yield* press();yield* lift(120);
-    // Палец отходит, чтобы не закрывать число машины.
-    yield* glideTo(()=>{const p=truckPoint(i);return {x:p.x+(i==2?-58:54),y:p.y+44}},300);
+    // Палец уходит с экрана, чтобы не отвлекать от целей.
+    hideFinger();yield 300;
   }
   // Второе касание: at — место, куда жмём.
   function* take(id,at){
+    const p=asPoint(at);
+    finger={x:p.x+(p.x>W/2?-34:34),y:p.y+74,press:0,alpha:0,size:1};
     yield* glideTo(at);
     finger.press=1;pick.id=id;pick.chosenAt=clock;
     yield 260;
@@ -58,9 +61,9 @@ const A=(()=>{
     const b=box(id),q=targets.all[id];
     const ax=mix(1,sx,k),ay=mix(1,sy,k),cx=b.cx+dx*k,cy=b.cy+dy*k-lift*k;
     ctx.save();ctx.lineJoin='round';
-    ctx.save();ctx.translate(b.cx+dx*k,b.cy+dy*k+3*k);ctx.scale(ax,ay);ctx.translate(-b.cx,-b.cy);
-    ctx.globalAlpha*=clamp(k*1.6-.15);
-    ctx.shadowColor='#0d2430aa';ctx.shadowBlur=14*k;ctx.shadowOffsetY=8*k;
+    ctx.save();ctx.translate(cx,cy+6*k);ctx.scale(ax,ay);ctx.translate(-b.cx,-b.cy);
+    ctx.globalAlpha*=clamp(k*2-1);
+    ctx.shadowColor='#0d2430aa';ctx.shadowBlur=8*k;ctx.shadowOffsetY=4*k;
     ctx.fillStyle='#17344a';ctx.fill(q.path);ctx.restore();
     ctx.save();ctx.translate(cx,cy);ctx.scale(ax,ay);ctx.translate(-b.cx,-b.cy);
     ctx.globalAlpha*=clamp(k*1.6);
@@ -68,8 +71,15 @@ const A=(()=>{
     ctx.lineWidth=5;ctx.strokeStyle=ink;ctx.stroke(q.path);
     ctx.lineWidth=2.6;ctx.strokeStyle=rim;ctx.stroke(q.path);ctx.restore();
     const l=zoneLabel(id);
-    plate(n??q.n,q.c,cx+(l.x-b.cx)*ax,cy+(l.y-b.cy)*ay,mix(1.17,number,k));
+    const s=mix(1.17,number,k),half=(7+String(n??q.n).length*5)*s+1;
+    plate(n??q.n,q.c,clamp(cx+(l.x-b.cx)*ax,picture.x+half,picture.x+picture.w-half),cy+(l.y-b.cy)*ay,s);
     ctx.restore();
   }
-  return {reset,box,sand,choose,take,out,ring,tile,ramp,spring,since,ink,gold,get pick(){return pick}};
+  // Таблички соседних зон возвращаем поверх контуров и плиток.
+  function others(k=1){
+    ctx.save();ctx.globalAlpha*=k;
+    for(const q of groups)if(!pick.ids.includes(q.id)){const l=zoneLabel(q.id);plate(q.n,q.c,l.x,l.y,1.17)}
+    ctx.restore();
+  }
+  return {others,reset,box,sand,choose,take,out,ring,tile,ramp,spring,since,ink,gold,get pick(){return pick}};
 })();

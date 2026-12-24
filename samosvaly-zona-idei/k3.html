@@ -12,6 +12,13 @@ function mini(x,y,c,n,k){
   text(n,-6,1,18,'white',4.5,'#183247');
   ctx.restore();
 }
+// Подпись к числу: что именно останется.
+function note(t,x,y){
+  ctx.font='700 12px -apple-system,"Segoe UI",Roboto,Arial,sans-serif';
+  const w=ctx.measureText(t).width+14,g=grid();x=clamp(x,g.x+w/2+3,g.x+g.w-w/2-3);
+  round(x-w/2,y-10,w,20,7,'#fffbee','#17344a',1.6);
+  ctx.fillStyle='#17344a';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,x,y+.5);
+}
 demo({
   start:A.reset,
   over(){
@@ -35,15 +42,16 @@ demo({
       const l=zoneLabel(id);
       ctx.save();ctx.globalAlpha=k;
       plate(Math.round(full-put*t),q.c,l.x,l.y,1.1);
-      mini(clamp(l.x,g.x+38,g.x+g.w-38),b.y-26,q.c,Math.round(load-put*t),A.spring(p.at)*1.08);
+      mini(clamp(l.x,g.x+38,g.x+g.w-38),b.y-59,q.c,Math.round(load-put*t),A.spring(p.at)*1.08);
+      note('в кузове останется',l.x,b.y-87);
+      note('в зоне останется',l.x,b.y-25);
       ctx.restore();
     }
   },
   *script(){
     say('У машины 47, открыты зоны 24 и 47');
     yield 1300;
-    yield* A.choose(0);
-    say('Песок примеряется к каждой зоне');
+    yield* A.choose(0,'Песок примеряется к каждой зоне');
     yield 1500;
     say('Слева в кузове останется 23, справа 0');
     yield 1700;

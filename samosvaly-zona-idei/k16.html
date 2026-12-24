@@ -10,15 +10,25 @@ demo({
   over(){
     if(!pick)return;
     const p=truckPose(1);
-    round(p.x-33,p.y-43,66,10,4,'#153347');
-    for(let i=0;i<6;i++)round(p.x-30+i*10,p.y-41,10,6,1,i%2?'#fff7dd':'#ee4928');
+    const x=p.x-54,y=p.y-62;
+    round(x-8,y,21,37,4,'#173448');
+    round(x-5,y+2,15,31,2,'#ffb92a');
+    round(x,y,108,20,5,'#173448');
+    round(x+3,y+3,102,14,2,'#fff9df');
+    for(let i=0;i<4;i++){
+      const u=x+5+i*24;
+      ctx.beginPath();ctx.moveTo(u,y+17);ctx.lineTo(u+7,y+3);
+      ctx.lineTo(u+20,y+3);ctx.lineTo(u+13,y+17);
+      ctx.fillStyle='#dd3925';ctx.fill();
+    }
+    oval(x+2,y+10,9,9,'#173448');oval(x+2,y+10,5,5,'#ffca36');
   },
   *script(){
     say('Обычный ход. Сразу едем на 24');
     yield 550;yield* tapTruck(1);
     yield ()=>!filled[54];yield 450;
     risk=true;eCut('1:55 0:54 2:44 2:46 0:51 0:43');
-    say('Позже от выбора зависит победа');
+    say('Теперь от выбора зависит победа');
     yield 850;yield* eTap(()=>truckPoint(1));pick=true;
     say('Шлагбаум закрыт. Куда повезём 73?');
     yield 1150;yield* eTap(()=>ePoint(52));pick=false;send(1,52);

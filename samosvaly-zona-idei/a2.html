@@ -10,8 +10,8 @@ demo({
     p.ids.forEach((id,j)=>{
       const q=targets.all[id],l=zoneLabel(id);
       if(!q.n)return;
-      let k=A.spring(p.at+80*j,520),size=1.95,down=0;
-      if(p.id===id){down=A.ramp(p.chosenAt,110);size=mix(1.95,1.45,down)}
+      let k=A.spring(p.at+80*j,520),size=1.68,down=0;
+      if(p.id===id){down=A.ramp(p.chosenAt,110);size=mix(1.68,1.4,down)}
       else if(p.id!=null)k*=A.out(200);
       if(k<=.02)return;
       const s=mix(1,size,k),w=(14+String(q.n).length*10)*s/2,h=12*s,y=Math.min(l.y,picture.y+picture.h-22);
@@ -27,8 +27,7 @@ demo({
   *script(){
     say('У машины 47, открыты зоны 24 и 47');
     yield 1700;
-    yield* A.choose(0);
-    say('Числа её зон стали кнопками');
+    yield* A.choose(0,'Числа её зон стали кнопками');
     yield 1500;
     say('Нажимаем 47');
     yield* A.take(55,()=>{const l=zoneLabel(55);return {x:l.x+10,y:l.y+6}});

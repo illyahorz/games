@@ -8,6 +8,10 @@ path:'0',
  say('Три белые зоны. Держим машину');yield 1380;
  yield* bDown(2);const p=truckPoint(2),ids=[47,46,44];
  let v=1;
+ const handle=v=>{
+  const d=bDialPoint(p,v);
+  return {x:mix(p.x-18,d.x,.64),y:d.y+33}
+ };
  bAim(b,ids,ids[v]);
  b.show=()=>bWheel(p,v,ids);
  function* turn(to,ms){
@@ -15,12 +19,12 @@ path:'0',
   b.tick=()=>{
    v=mix(from,to,bTime(t,ms));
    b.to=ids[Math.round(v)];
-   Object.assign(finger,bOffset(bDialPoint(p,v),0,32))
+   Object.assign(finger,handle(v))
   };
   yield ms;v=to;b.to=ids[to];b.tick=null
  }
  say('Ведём по дуге к левой зоне 75');
- yield* glideTo(bOffset(bDialPoint(p,1),0,32),460);
+ yield* glideTo(handle(1),460);
  yield* turn(0,610);yield 370;
  say('Можно дойти до правой зоны 65');
  yield* turn(2,1020);yield 270;

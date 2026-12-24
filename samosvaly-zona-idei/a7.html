@@ -5,17 +5,20 @@
 bPlay({
 *run(b){
  say('Можно довести след только до въезда');yield 1710;
- yield* bDown(1);bAim(b,[54,55]);
- const a=truckPoint(1),t=clock;
+ const a=bOffset(truckPoint(1),-4,-41);
+ yield* glideTo(a,610);yield* press(210);
+ bAim(b,[54,55]);
+ const t=clock;
  b.show=()=>{
-  bTrace(a,finger,false,bTime(t,1550));
+  const u=bTime(t+360,1730);
+  bTrace(bOffset(a,0,-7),bOffset(finger,-10*u,-29*u),false,-u);
   for(const id of [54,55]){
    const p=zoneDoor(id);
    bArrow(bOffset(p,0,29),bOffset(p,0,6),b.to===id?bGold:paint.B,4)
   }
  };
  say('Ведём от кузова к левому въезду');yield 360;
- yield* glideTo(()=>bOffset(zoneDoor(54),0,-4),1730);
+ yield* glideTo(()=>bOffset(zoneDoor(54),21,29),1730);
  b.to=b.mark=54;say('Пересекли вход. Флажок поднялся');yield 1170;
  yield* bGo(b,1,54);say('Путь к въезду машина найдёт сама')
 }

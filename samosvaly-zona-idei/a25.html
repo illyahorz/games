@@ -3,42 +3,50 @@
 <title>Выбирать только при остатке</title><link rel="icon" href="data:,"></head><body>
 <script src="shared.js"></script><script src="E-extra.js"></script>
 <script>{
-let pick,sent;
-function sign(id){
-  const p=ePoint(id);return {x:p.x,y:p.y-42};
-}
+let pick,sent,preview;
+// Оставляем штатные числа зон. Вместо пары замков показываем путь со стоянки.
+parkingLocks.draw=()=>{};
 demo({
-  start(){eCut('0:54 0 2:44');pick=sent=false},
+  start(){eCut('0:54 0 2:44');pick=sent=preview=false},
   under(){if(pick)eLight([46,47])},
   over(){
-    const b=pockets[0];
-    if(!sent||bays[0])eRing({x:b.x+b.w/2,y:b.y+b.h/2},29);
+    const b=pockets[0],x=b.x+b.w/2,y=b.y+b.h/2;
     if(!sent){
-      const p=truckPose(2);
-      ctx.strokeStyle='#173448';ctx.lineWidth=7;
-      ctx.beginPath();ctx.moveTo(p.x+32,p.y-24);ctx.lineTo(p.x+32,p.y+4);ctx.lineTo(p.x+55,p.y+4);ctx.lineTo(p.x+55,p.y-24);
-      ctx.stroke();ctx.lineWidth=3;ctx.strokeStyle='#ffe37e';ctx.stroke();
+      const shade=new Path2D();
+      shade.rect(0,road.y+road.h,W,H-road.y-road.h);
+      shade.roundRect(x-28,y-28,56,56,12);
+      if(!pick){
+        const p=truckPose(2);
+        shade.roundRect(p.x-29,p.y-34,58,68,11);
+      }
+      ctx.fillStyle='rgba(16,35,49,.54)';ctx.fill(shade,'evenodd');
     }
-    if(pick)for(const id of [46,47]){
-      const p=sign(id);
-      round(p.x-2,p.y,4,28,2,'#183247');
-      plate(st.remaining[id],'W',p.x,p.y,1.2);
+    if(!sent||!bays[0])eRing({x,y},29);
+    if(preview){
+      const goal=ePoint(46);
+      ctx.beginPath();ctx.moveTo(x,y-31);
+      ctx.bezierCurveTo(x,y-70,goal.x,goal.y+65,goal.x,goal.y+19);
+      ctx.lineCap='round';ctx.lineWidth=8;ctx.strokeStyle='#153347';ctx.stroke();
+      ctx.lineWidth=4;ctx.strokeStyle=paint.B;ctx.setLineDash([6,9]);
+      ctx.lineDashOffset=-clock/32;ctx.stroke();
     }
   },
   *script(){
-    say('Синяя ждёт с остатком 36');
-    yield 1550;
-    say('От пути белой зависит место на стоянке');
+    say('У синей осталось 36. Она ждёт');
+    yield 1250;
+    say('Куда отправить белую машину?');
     yield* eTap(()=>truckPoint(2));pick=true;
-    say('Слева синяя останется ждать');
+    say('Выберем 75, и синяя останется ждать');
     yield 1450;
-    say('Выберем справа, чтобы выпустить её');
-    yield* eTap(()=>sign(46));pick=false;sent=true;send(2,46);
+    say('А если выбрать 65, синяя выедет');
+    preview=true;yield 900;
+    yield* eTap(()=>ePoint(46));pick=preview=false;sent=true;send(2,46);
+    say('Белая открывает проезд для синей');
     yield ()=>!filled[46];
-    say('Проезд открыт. Синяя может выехать');
+    say('Теперь синяя может выехать');
     yield ()=>!bays[0];
     say('На стоянке освободилось место');
-    yield* eEnd(10800);
+    yield* eEnd(11200);
   }
 });
 }</script></body></html>

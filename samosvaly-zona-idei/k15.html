@@ -3,6 +3,13 @@
 <script>{
 // Синие ворота 54, потом 55. Белые 46, потом 47.
 const lines=[[54,55],[46,47]];let opened;
+// Номер сидит прямо на табличке своей зоны.
+function queueBadge(x,y,n,on,k){
+  ctx.save();ctx.translate(x,y);ctx.scale(k,k);
+  ctx.beginPath();ctx.moveTo(-6,9);ctx.lineTo(0,16);ctx.lineTo(6,9);ctx.fillStyle='#fffbee';ctx.fill();
+  oval(0,0,12,12,'#fffbee');oval(0,0,10,10,on?'#2f8f4e':'#8b8f8d');text(String(n),0,.5,14,'#fffbee');
+  ctx.restore();
+}
 const live=line=>line.find(id=>targets.all[id].n);
 demo({
   yard:[['B24','B47'],['W74','Y39'],['K64','W75']],
@@ -26,8 +33,7 @@ demo({
     for(const line of lines)line.forEach((id,i)=>{
       if(!targets.all[id].n)return;
       const l=zoneLabel(id),on=!demoHidden.has(id),t=on&&i?smooth(clamp((clock-opened.get(id))/450)):+on;
-      const side=id===55?-1:1,x=l.x+side*32,y=l.y-7;
-      queueSign(x,y,i+1,on,1+(on?.07*pulse():0));
+      queueBadge(l.x,l.y-24,i+1,on,1+(on?.07*pulse():0));
       if(i)gateBar(l.x+(id===55?-60:-24),road.y-3,t,46,1);
     });
   },

@@ -8,8 +8,8 @@ bPlay({
  yield* bDown(0);const a=truckPoint(0);
  bAim(b,[54,55],55);
  b.show=()=>{
-  bPointer(bOffset(a,0,-48),b.to);
-  const rail=bOffset(a,-18,36);
+  bPointer({x:finger.x,y:a.y-69},b.to);
+  const rail=bOffset(a,-18,-66);
   bLine(bOffset(rail,-26,0),bOffset(rail,26,0),bInk,9);
   bDisc(finger.x,rail.y,7,bGold,bInk)
  };

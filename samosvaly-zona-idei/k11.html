@@ -3,22 +3,30 @@
 <script src="C-extra.js"></script>
 <script>{
 demo({
+  path:'01022222',
+  under(){
+    const id=filled[52]?52:42;
+    if(age()>500){
+      fillZone(id,'#43daff',.42);
+      strokeZone(id,'#12334c',10);
+      strokeZone(id,'#ffd22c',6,8);
+    }
+  },
   over(){
-    if(age()>650)cHint('rim',0,filled[54]?54:55,1);
+    if(age()>500)cHint('rim',1,filled[52]?52:42,1);
   },
   *script(){
-    say('Сначала заполняем нижнюю зону');
-    yield 2000;
-    say('Если края наравне, начинаем слева');
-    yield 1950;
-    say('Из 47 слева поместится 24');
-    yield* glideTo(()=>truckPoint(0));yield* press();
-    send(0,54);yield* lift();hideFinger();
-    yield ()=>!filled[54];
-    say('Остальные 23 едут вправо');
-    yield idle;
-    say('Справа осталось досыпать 24');
-    yield 1350;
+    say('Сначала заполняем нижнюю синюю зону');
+    yield 2100;
+    say('Внизу нужно ещё 53');
+    yield 1550;
+    yield* glideTo(()=>truckPoint(1));yield* press();
+    send(1,52);yield* lift();hideFinger();
+    yield ()=>!filled[52];
+    say('Остальные 20 везём наверх');
+    yield ()=>filled[42]===13;
+    say('Вверху осталось досыпать 13');
+    yield 1550;
   }
 });
 }</script></body></html>

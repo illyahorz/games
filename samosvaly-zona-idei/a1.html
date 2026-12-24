@@ -23,8 +23,7 @@ demo({
   *script(){
     say('Синяя машина и две синие зоны');
     yield 1700;
-    yield* A.choose(0);
-    say('Всё темнеет, светлы только её зоны');
+    yield* A.choose(0,'Всё темнеет, светлы только её зоны');
     yield 1500;
     say('Касаемся светлого пятна');
     yield* A.take(55,()=>{const b=A.box(55);return {x:b.cx+16,y:b.cy+8}});

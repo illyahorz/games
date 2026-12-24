@@ -5,7 +5,7 @@
 <script>{
 let menu,slide,holding;
 function option(left){
-  const p=truckPose(1);return {x:p.x+(left?-43:43),y:p.y-63};
+  const p=truckPose(1);return {x:p.x+(left?-43:43),y:road.y+road.h/2};
 }
 demo({
   start(){menu=slide=holding=false},
@@ -17,7 +17,7 @@ demo({
       const p=option(left),chosen=left!==slide,b=ePoint(left?54:55);
       ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(b.x,b.y+16);
       ctx.strokeStyle=chosen?'#ffca36':'#ffffffad';ctx.lineWidth=chosen?4:2;ctx.setLineDash([7,5]);ctx.stroke();ctx.setLineDash([]);
-      if(chosen)eRing(p,26);
+      if(chosen)eRing(p,21);
       plate(left?24:47,'B',p.x,p.y,1.2);
     }
   },
@@ -27,10 +27,10 @@ demo({
     yield ()=>!filled[54];yield 400;
     eCut();say('Ещё раз. Теперь держим палец');
     yield* glideTo(()=>({x:lane(1).x,y:lane(1).y+5}));holding=true;yield* press(550);menu=true;
-    say('Над машиной появились две цели');
+    say('Над машиной видны обе зоны');
     yield 1000;
-    say('Сдвигаем палец к 47 и отпускаем');
-    holding=false;yield* glideTo(()=>option(false),620);slide=true;
+    say('Ведём палец к 47 и отпускаем');
+    holding=false;yield* glideTo(()=>{const p=option(false);return {x:p.x,y:p.y+38}},620);slide=true;
     yield 550;menu=false;finger.press=0;hideFinger();send(1,55);
     say('Та же машина едет направо');
     yield ()=>filled[55]===23;yield* eEnd(10500);

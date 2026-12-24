@@ -15,12 +15,12 @@ demo({
       if(p.id==null)A.tile(id,up,o);
       else A.tile(id,A.out(id===p.id?420:220),{...o,lift:id===p.id?1:9});
     });
+    if(p.id==null)A.others(.55*A.ramp(p.at));
   },
   *script(){
     say('Белая машина и две белые зоны');
     yield 1500;
-    yield* A.choose(2);
-    say('Рисунок бледнеет, зоны поднимаются');
+    yield* A.choose(2,'Рисунок бледнеет, зоны поднимаются');
     yield 1500;
     say('Касаемся нужной плитки');
     yield* A.take(46,()=>{const b=A.box(46);return {x:b.cx+34,y:b.cy-2}});

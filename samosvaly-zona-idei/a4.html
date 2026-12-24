@@ -2,15 +2,15 @@
 <script src="shared.js"></script>
 <script src="a-extra.js"></script>
 <script>{
-const zoom=3.2,small=53,big=54;
+const zoom=2.5,small=53,big=54;
 const src=()=>{const a=A.box(small),b=A.box(big),l=Math.min(a.x,b.x)-9,r=Math.max(a.x+a.w,b.x+b.w)+9,t=Math.min(a.y,b.y)-9,d=Math.max(a.y+a.h,b.y+b.h)+9;
   return {x:l,y:t,w:r-l,h:d-t}};
-const place=()=>{const s=src(),w=s.w*zoom,h=s.h*zoom;return {x:Math.min(picture.x+picture.w-w-8,Math.max(picture.x+8,s.x+20)),y:s.y-h-34<picture.y+8?picture.y+8:s.y-h-34,w,h}};
+const place=()=>{const s=src(),w=s.w*zoom,h=s.h*zoom;return {x:Math.min(picture.x+picture.w-w-8,Math.max(picture.x+8,s.x)),y:s.y+s.h+13,w,h}};
 const inLens=id=>{const s=src(),p=place(),b=A.box(id);return {x:p.x+(b.cx-s.x)*zoom,y:p.y+(b.cy-s.y)*zoom}};
 function lens(k){
   if(k<=0)return;
-  const s=src(),p=place(),c={x:p.x+p.w/2,y:p.y+p.h/2},b=A.box(small);
-  const closing=A.pick.id!=null,to=closing?{x:b.cx,y:b.cy}:{x:s.x+s.w/2,y:s.y+s.h/2};
+  const s=src(),p=place(),c={x:p.x+p.w/2,y:p.y+p.h/2};
+  const to={x:s.x+s.w/2,y:s.y+s.h/2};
   const cx=mix(to.x,c.x,k),cy=mix(to.y,c.y,k),kk=mix(1/zoom,1,k);
   ctx.save();
   ctx.globalAlpha=clamp(k*3);
@@ -32,7 +32,7 @@ function lens(k){
   }
   ctx.restore();ctx.restore();
   ctx.beginPath();ctx.roundRect(p.x-2,p.y-2,p.w+4,p.h+4,19);ctx.lineWidth=4;ctx.strokeStyle='#fffbee';ctx.stroke();
-  for(const id of [small,big]){const v=inLens(id);plate(targets.all[id].n,targets.all[id].c,v.x+(id===small?52:0),v.y,1.25)}
+  for(const id of [small,big]){const v=inLens(id);plate(targets.all[id].n,targets.all[id].c,v.x+(id===small?42:0),v.y,1.25)}
   ctx.restore();
 }
 demo({
@@ -50,11 +50,10 @@ demo({
   *script(){
     say('Две красные зоны меньше пальца');
     yield 1900;
-    yield* A.choose(2);
-    say('Над ними раскрылась лупа');
+    yield* A.choose(2,'Под ними раскрылась лупа');
     yield 1500;
     say('В лупе легко попасть в маленькую');
-    yield* A.take(small,()=>{const v=inLens(small);return {x:v.x+6,y:v.y+8}});
+    yield* A.take(small,()=>{const v=inLens(small);return {x:v.x+3,y:v.y+40}});
     say('Лупа сжалась к зоне, машина едет');
     yield ()=>targets.all[small].n===0;
     yield 1100;

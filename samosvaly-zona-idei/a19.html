@@ -51,7 +51,14 @@ demo({
     ctx.beginPath();ctx.moveTo(h.x-31,h.y-13);ctx.lineTo(h.x+31,h.y-13);ctx.lineTo(h.x+17,h.y+17);ctx.lineTo(h.x-17,h.y+17);ctx.closePath();
     ctx.fillStyle='#d99a55';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#6b431f';ctx.stroke();
     round(h.x-34,h.y-17,68,8,4,'#36b7dc','#17445a',2);
-    if(rest())plate(rest(),'B',h.x,h.y+4);
+    // Общее число видно до отправки. Дальше его показывает кузов, а в приёмнике лежит песок.
+    const trip=fleet.find(a=>a.pack.c==='B');
+    if(!trip&&rest()===71)plate(71,'B',h.x,h.y+4);
+    else if(trip&&rest()&&rest()<71){
+      ctx.beginPath();ctx.moveTo(h.x-26,h.y-8);ctx.quadraticCurveTo(h.x,h.y-15+3*pulse(300),h.x+26,h.y-8);
+      ctx.lineTo(h.x+15,h.y+14);ctx.lineTo(h.x-15,h.y+14);ctx.closePath();ctx.fillStyle=paint.B;ctx.fill();
+      for(let i=0;i<16;i++)oval(h.x-15+i*7.7%30,h.y-5+(i*5.3+clock/40)%17,1.4,1.4,i%3?'#8fe0f5':'#1f8fb3');
+    }
   },
   *script(){
     say('Две синие зоны и один приёмник');

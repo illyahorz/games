@@ -34,8 +34,7 @@ demo({
   *script(){
     say('Две белые зоны стоят вплотную');
     yield 1900;
-    yield* A.choose(2);
-    say('У каждого въезда выросла стрелка');
+    yield* A.choose(2,'У каждого въезда выросла стрелка');
     yield 1500;
     say('Касаемся левой стрелки');
     yield* A.take(47,()=>{const d=zoneDoor(47);return {x:d.x+5,y:d.y+28}});

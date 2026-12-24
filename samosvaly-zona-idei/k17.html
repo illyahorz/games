@@ -4,24 +4,27 @@
 <script src="shared.js"></script><script src="E-extra.js"></script>
 <script>{
 let sent,turn;
+// Рисуем один переносимый флажок вместо штатного указателя разгрузки.
+pourFlag=()=>null;
 demo({
   start(){sent=false;turn=Infinity},
   under(){if(filled[55]===47)eLight([clock<turn?54:55])},
   over(){if(sent&&filled[55]===47)eFlag(55,24,54,smooth(clamp((clock-turn)/500)))},
   *script(){
-    say('У синей машины два места для выгрузки');
+    say('Синяя может ехать в любую из двух зон');
     yield 1550;
     say('Нажимаем. Цель слева');
     yield 600;yield* eTap(()=>truckPoint(1));
     // Сценарий заранее прокладывает конечный путь. Цель меняется на выезде со двора.
     send(1,55);sent=true;
     say('Пока едет, касаемся правой зоны');
-    yield* glideTo(()=>ePoint(55),320);yield* press(140);
-    finger.press=0;hideFinger();turn=clock;
-    yield 1150;
-    say('Флажок справа. Машина свернула к нему');
+    yield* glideTo(()=>{const p=ePoint(55);return {x:p.x+18,y:p.y+10}},360);
+    turn=clock;yield* press(950);
+    finger.press=0;hideFinger();
+    yield 250;
+    say('Машина повернула к флажку справа');
     yield 1900;yield ()=>filled[55]===23;
-    say('В правой зоне осталось заполнить 23');
+    say('Справа осталось заполнить 23 клетки');
     yield* eEnd(8700);
   }
 });

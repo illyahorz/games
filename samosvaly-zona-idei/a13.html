@@ -2,27 +2,29 @@
 <script src="shared.js"></script>
 <script src="C-extra.js"></script>
 <script>{
-let down,flag;
+let pointer,down,flag;
 demo({
-  start(){down=Infinity;flag=false},
+  start(){pointer=-1;down=Infinity;flag=false},
   over(){
-    if(age()<650)return;
-    for(let i=0;i<3;i++)cHint('arrow',i,[55,54,46][i],1-clamp((clock-down)/230));
+    if(pointer>=0)cHint('arrow',pointer,[55,54,46][pointer],1-clamp((clock-down)/230));
     if(flag&&filled[55]&&!fleet.some(a=>a.ms>=a.arrive)){
       const p=zoneDoor(55);
-      ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x,p.y-39);
+      ctx.beginPath();ctx.moveTo(p.x-22,p.y);ctx.lineTo(p.x-22,p.y-39);
       ctx.lineWidth=4;ctx.strokeStyle='#183647';ctx.stroke();
-      ctx.beginPath();ctx.moveTo(p.x,p.y-39);ctx.lineTo(p.x-24,p.y-31);
-      ctx.lineTo(p.x,p.y-23);ctx.closePath();ctx.lineWidth=2;ctx.stroke();
+      ctx.beginPath();ctx.moveTo(p.x-22,p.y-39);ctx.lineTo(p.x-46,p.y-31);
+      ctx.lineTo(p.x-22,p.y-23);ctx.closePath();ctx.lineWidth=2;ctx.stroke();
       ctx.fillStyle='#ffd338';ctx.fill();
     }
   },
   *script(){
-    say('Стрелки на кабинах указывают путь');
-    yield 2250;
-    say('Средняя машина смотрит влево');
-    yield 1650;
-    say('А левая поедет вправо');
+    say('Стрелка указывает прямо на зону');
+    yield 650;
+    pointer=2;say('Белой машине нужна зона с числом 74');
+    yield 1450;
+    pointer=1;say('Средняя машина повезёт 24 влево');
+    yield 1550;
+    pointer=0;say('Левая машина повезёт 47 вправо');
+    yield 1500;
     yield* glideTo(()=>truckPoint(0));down=clock;flag=true;
     yield* press(620);send(0);yield* lift();hideFinger();
     yield ()=>poured(55);

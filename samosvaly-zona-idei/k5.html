@@ -9,16 +9,17 @@ bPlay({
  const a=truckPoint(2);
  b.show=()=>{
   for(let j of [-1,1]){
-   const start=bOffset(a,j*32,-17),end=bOffset(a,j*57,-17);
+   const start=bOffset(a,j*32,-44),end=bOffset(a,j*57,-44);
    bArrow(start,end,j===-1&&b.to===47?bGold:paint.W)
   }
  };
- say('Хватит короткого движения влево');yield 1270;
+ say('Хватит короткого движения влево');yield 910;
  yield* bDown(2);
+ b.tick=()=>{if(finger.x<a.x-14)b.to=b.mark=47};
  yield* glideTo(bOffset(a,-58,0),370);
- b.to=47;say('Слева выбрана зона 75');yield 440;
- yield* bGo(b,2,47);say('Машина везёт 74 в левую зону');
- yield ()=>targets.all[47].n===1;say('В ней останется досыпать 1')
+ b.to=47;say('Слева выбрана зона 75');yield 1100;
+ yield* bGo(b,2,47);bAim(b,[47],47);say('Машина везёт 74 в левую зону');
+ yield ()=>targets.all[47].n===1;b.ids=[];say('В ней останется досыпать 1')
 }
 });
 }</script></body></html>

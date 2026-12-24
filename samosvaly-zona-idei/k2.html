@@ -3,10 +3,12 @@
 <script src="a-extra.js"></script>
 <script>{
 let stands=[];
+// Середина просвета между знаками P.
+const between=i=>(pockets[i-1].x+pockets[i-1].w+pockets[i].x)/2;
 // Доска с силуэтом зоны, числом и пунктиром до самой зоны.
 function shield(s,k,on){
   if(k<=0)return;
-  const q=targets.all[s.id],b=A.box(s.id),w=84,h=70,x=s.x,y=s.y+(1-k)*46,l=zoneLabel(s.id);
+  const q=targets.all[s.id],b=A.box(s.id),w=70,h=66,x=s.x,y=s.y+(A.pick.id==null?(1-k)*46:0),l=zoneLabel(s.id);
   ctx.save();ctx.globalAlpha=clamp(k*1.5);
   const from={x,y:y-h/2-2},to={x:l.x,y:l.y+17};
   ctx.setLineDash([7,7]);ctx.lineDashOffset=on?-A.since(A.pick.chosenAt)*.05:0;ctx.lineCap='round';
@@ -17,12 +19,12 @@ function shield(s,k,on){
   }
   ctx.setLineDash([]);
   oval(x,y+h/2+15,30,5,'#17344a44');
-  for(const d of [-22,22])round(x+d-4,y+h/2-6,8,22,2,'#8a5a30','#4b2f1a',1.5);
+  for(const d of [-20,20])round(x+d-4,y+h/2-6,8,22,2,'#8a5a30','#4b2f1a',1.5);
   round(x-w/2,y-h/2,w,h,9,'#c98d4e','#4b2f1a',3);
   ctx.lineWidth=1.4;ctx.strokeStyle='#a76f38';
   for(const d of [-.17,.17]){ctx.beginPath();ctx.moveTo(x-w/2+5,y+h*d);ctx.lineTo(x+w/2-5,y+h*d);ctx.stroke()}
-  if(on){ctx.beginPath();ctx.roundRect(x-w/2-3,y-h/2-3,w+6,h+6,12);ctx.lineWidth=4;ctx.strokeStyle=A.gold;ctx.stroke()}
-  const m=Math.min(66/b.w,32/b.h);
+  if(on){ctx.beginPath();ctx.roundRect(x-w/2-2,y-h/2-2,w+4,h+4,11);ctx.lineWidth=4;ctx.strokeStyle=A.gold;ctx.stroke()}
+  const m=Math.min(56/b.w,30/b.h);
   ctx.save();ctx.translate(x,y-13);ctx.scale(m,m);ctx.translate(-b.cx,-b.cy);
   ctx.lineJoin='round';ctx.lineWidth=5/m;ctx.strokeStyle='#3c2616';ctx.stroke(q.path);
   ctx.fillStyle=A.sand();ctx.fill(q.path);ctx.restore();
@@ -30,7 +32,7 @@ function shield(s,k,on){
   ctx.restore();
 }
 demo({
-  start(){A.reset();stands=[{id:47,x:W-148,y:road.y+road.h+2},{id:46,x:W-52,y:road.y+road.h+2}]},
+  start(){A.reset();stands=[{id:47,x:between(1),y:road.y+road.h+4},{id:46,x:between(2),y:road.y+road.h+4}]},
   under(){
     const p=A.pick;if(!p)return;
     onPicture(()=>{for(const id of p.ids){
@@ -50,11 +52,10 @@ demo({
   *script(){
     say('Белая машина и две белые зоны');
     yield 1400;
-    yield* A.choose(2);
-    say('У дороги выросли щиты с её зонами');
+    yield* A.choose(2,'У дороги выросли щиты с её зонами');
     yield 1700;
     say('Касаемся щита рядом с пальцем');
-    yield* A.take(47,()=>({x:stands[0].x+12,y:stands[0].y+12}));
+    yield* A.take(47,()=>({x:stands[0].x+12,y:stands[0].y+18}));
     say('Дорожка загорелась, машина едет');
     yield ()=>targets.all[47].n<=1&&!fleet.some(a=>a.running&&a.ms<a.leave);
     yield 500;

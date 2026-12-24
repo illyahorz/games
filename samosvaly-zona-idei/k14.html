@@ -29,11 +29,13 @@ demo({
     if(targets.all[L].n===24)share(L,k);
     if(targets.all[M].n===47)share(M,k);
     if(sent)return;
-    // Перегородка в кузове: слева доля левой зоны, справа доля правой.
-    const p=truckPose(1),s=p.scale??truckScale;
-    ctx.translate(p.x,p.y+12*s);ctx.scale(k,k);
-    for(const d of [-1,1]){round(d<0?-31:3,-12,28,24,7,'#17445a');text(24,d*17,0,15,'#9fe6ff')}
-    round(-1.6,-20,3.2,40,1.5,'#fffbee','#17445a',1);
+    // Число 48 остаётся на кузове, доли выезжают в стороны от него.
+    const p=truckPose(1),y=p.y+4;
+    for(const d of [-1,1]){
+      ctx.save();ctx.translate(p.x+d*mix(12,37,k),y);ctx.scale(k,k);
+      ctx.beginPath();ctx.moveTo(-d*12,-5);ctx.lineTo(-d*19,0);ctx.lineTo(-d*12,5);ctx.fillStyle='#17445a';ctx.fill();
+      round(-14,-12,28,24,7,'#17445a');text(24,0,1,16,'#9fe6ff');ctx.restore();
+    }
   },
   *script(){
     say('Синяя 48 и две синие зоны');

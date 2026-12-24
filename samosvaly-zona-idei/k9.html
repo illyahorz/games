@@ -2,21 +2,22 @@
 <script src="shared.js"></script>
 <script src="C-extra.js"></script>
 <script>{
-let lit,chosen;
+let lit;
 demo({
-  start(){lit=0;chosen=false},
+  start(){lit=-1},
   over(){
-    for(let i=0;i<lit;i++)if(!chosen||i===0)cHint('light',i,[55,54,46][i],1);
+    if(lit>=0)cHint('light',lit,lit===1?54:55,1);
   },
   *script(){
-    say('У двух синих машин разные цели');
-    yield 1200;
-    say('Фары освещают место разгрузки');
-    for(lit=1;lit<=2;lit++)yield 550;
-    yield 1600;
+    say('Куда поедут синие машины?');
+    yield 800;
+    lit=1;say('Фары средней машины светят влево');
+    yield 1950;
+    lit=0;say('Фары левой машины светят вправо');
+    yield 1500;
     yield* glideTo(()=>truckPoint(0));
-    chosen=true;hold(0);say('У левой машины свет падает вправо');
-    yield* press(700);unhold();lit=0;send(0);
+    hold(0);say('Нажимаем на левую машину');
+    yield* press(700);unhold();lit=-1;send(0);
     yield* lift();hideFinger();
     yield ()=>poured(55);
     say('Весь груз попал в правую зону');

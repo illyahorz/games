@@ -3,17 +3,21 @@
 <script>{
 const A=51,B=52;let mergedAt,seam,rim,bits;
 const baseLand=landscape;
-// Старую границу закрываем кусочками соседнего рисунка, пока песка нет.
+// Пока песка нет, кладём на обе зоны чистую бумагу без линии между ними.
 landscape=()=>{
   baseLand();
-  if(mergedAt==null)return;
-  bg.save(); 
-  for(const s of seam){
-    bg.save();bg.beginPath();bg.arc(s.x,s.y,5.5,0,tau);bg.clip();
-    const [dx,dy]=s.vertical?[11,0]:[0,11];
-    bg.drawImage(bg.canvas,(s.x-5.5+dx)*2,(s.y-5.5+dy)*2,22,22,s.x-5.5,s.y-5.5,11,11);bg.restore();
-  }
-  bg.restore();
+  const open=[A,B].filter(id=>targets.all[id].n);
+  if(mergedAt==null||!open.length)return;
+  const area=new Path2D(),c=field.paper.canvas;
+  for(const id of open)area.addPath(targets.all[id].path);
+  bg.save();bg.clip(area);bg.drawImage(c,0,0,c.width/2,c.height/2);bg.restore();
+};
+// Углубление у каждой зоны своё, поэтому после слияния обе зоны в нём пропускаем.
+const baseSand=sandFeel.surface;
+sandFeel.surface=(...a)=>{
+  const all=groups;
+  if(mergedAt!=null)groups=all.filter(q=>q.id!==A&&q.id!==B);
+  try{return baseSand(...a)}finally{groups=all}
 };
 function outline(){
   const c=document.createElement('canvas');c.width=W*2;c.height=H*2;
@@ -32,7 +36,7 @@ demo({
   level:1,done:[45,49,61,62,65,66,67],
   yard:[['O74','O64'],['G75','D72'],['O75','W54']],
   start(){
-    mergedAt=null;rim=null;demoHidden.clear();seam=[];
+    mergedAt=null;rim=null;sandSettings.calm=true;demoHidden.clear();seam=[];
     const own=[],g=grid();
     for(const id of [A,B])for(const p of game.zones[id].cells)own[p]=id;
     for(const p of game.zones[A].cells)for(const [q,vertical] of [[p+1,true],[p-1,true],[p+48,false],[p-48,false]])
@@ -57,7 +61,7 @@ demo({
   *script(){
     say('Рядом открылись две оранжевые зоны');
     yield 2600;
-    mergedAt=clock;demoHidden.add(A).add(B);dirty=true;
+    mergedAt=clock;sandSettings.calm=1;/* тот же вид, но слой углублений перерисуется */demoHidden.add(A).add(B);dirty=true;
     say('Граница осыпалась, зона теперь одна');
     yield 2200;
     say('Любая оранжевая машина едет сюда');

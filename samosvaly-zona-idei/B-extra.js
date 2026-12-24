@@ -68,11 +68,11 @@ function bLift(i,u){
 }
 function bDialPoint(p,v){
  const a=(v-1)*.81;
- return {x:p.x-9+69*Math.sin(a),y:p.y-39-69*Math.cos(a)}
+ return {x:p.x-18+51*Math.sin(a),y:p.y-84-51*Math.cos(a)}
 }
 function bWheel(p,v,ids){
- const cx=p.x-9,cy=p.y-39,arc=new Path2D();
- arc.arc(cx,cy,69,-Math.PI/2-.94,-Math.PI/2+.94);
+ const cx=p.x-18,cy=p.y-84,arc=new Path2D();
+ arc.arc(cx,cy,51,-Math.PI/2-.94,-Math.PI/2+.94);
  bStroke(arc,bInk,22);bStroke(arc,'#c68e54',15);bStroke(arc,'#f2d6a4',3);
  const a=bDialPoint(p,v);
  bLine({x:cx,y:cy},a,bInk,11);bLine({x:cx,y:cy},a,bGold,5);

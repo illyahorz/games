@@ -2,22 +2,24 @@
 <script src="shared.js"></script>
 <script src="C-extra.js"></script>
 <script>{
-let chosen,sent;
+let shown,chosen,sent;
 demo({
-  start(){chosen=sent=false},
+  start(){shown=-1;chosen=sent=false},
   over(){
-    if(age()<800)return;
-    if(!chosen)for(const i of [0,2])cHint('tracks',i,i===0?55:46,.94);
+    if(shown===0)cHint('tracks',0,55,1);
+    if(shown!==1)return;
     const a=fleet.find(a=>a.pack.n===24);
     if(!sent||a&&a.ms<a.arrive)cHint('tracks',1,54,1,chosen,a);
   },
   *script(){
-    say('Песчинки бегут к месту разгрузки');
-    yield 2600;
-    say('Синие колеи пересекаются');
-    yield 1400;
+    say('Песчинки показывают путь');
+    yield 700;
+    shown=0;say('Колея левой машины ведёт вправо');
+    yield 2050;
+    shown=1;say('Колея средней машины ведёт влево');
+    yield 1550;
     yield* glideTo(()=>truckPoint(1));
-    chosen=true;hold(1);say('Остался след средней машины');
+    chosen=true;hold(1);say('Нажимаем на среднюю машину');
     yield* press(750);unhold();sent=true;send(1);
     yield* lift();hideFinger();
     yield ()=>poured(54);
