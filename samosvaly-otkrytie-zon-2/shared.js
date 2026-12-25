@@ -955,7 +955,7 @@ const askPicture=(()=>{
     answer.frame=yardFeel?.project(p,truckScale)??{x:p.x,y:p.y};
     ctx.save();ctx.globalAlpha*=answer.alpha;
     p.y-=9*answer.hop;
-    if(clip.kind!==7&&(clip.kind!==3||groups.some(q=>q.c===st.yard[i][0].c)))lamps(p,truckScale,true);ctx.restore();
+    lamps(p,truckScale,true);ctx.restore();
   }
   // Слой двора уже очищен, площадки нарисованы, кузова окажутся сверху.
   function backdrop(){
@@ -1484,7 +1484,7 @@ function yard(time){
     for(let j=line.length-1;j>=0;j--){
       const pack=line[j],pose={...p,y:rolling.get(pack)};
       if(pose.y>=edge&&j)continue;
-      askPicture.truck(pack,pose);
+      if(clip.kind===3)pose.y+=j?5:sleepOffset(pack);askPicture.truck(pack,pose);
       if(!j){
         life.platform(pose,i,held===String(i));
       }
@@ -1755,7 +1755,7 @@ const life=(()=>{
     pads.push({x,y:base+sink+land,w,h,base,gap,held});
     p.y+=land;
     p.x+=.175*Math.sin(clock/28.5+x);p.y+=(held?sink:0)+.225*Math.sin(clock/36+x);
-    lamps(p,truckScale,true);
+    if(clip.kind!==7&&(clip.kind!==3||groups.some(q=>q.c===st.yard[i][0].c)))lamps(p,truckScale,true);
   }
   // Д4. Обе надписи заранее центрируем по фактическим границам глифов.
   let signAt;
@@ -5879,7 +5879,7 @@ function advance(dt){
 
 function load(index){
   const replay=index===li&&W===canvas.clientWidth&&H===canvas.clientHeight;
-  sandFeel.restartSand(replay);
+  sandFeel.restartSand(false);
   scene.reset();
   Object.assign(paint,levels[index].palette);
   li=index;
@@ -5909,7 +5909,7 @@ function move(m){
   if(st.cursor!==oldCursor)rolling.set(game.pool[oldCursor],takeReserve(oldCursor,+m));
   const first=trace[0],swap=prior[first.to]?first.to:-1;
   const departing=swap<0?null:trace.find(a=>a.from===swap&&a.to<0);
-  first.y=rolling.get(first.pack);rolling.delete(first.pack);
+  first.y=rolling.get(first.pack)+(clip.kind===3?sleepOffset(first.pack):0);rolling.delete(first.pack);
   if(swap>=0)first.to=-1;
   for(const a of trace){
     a.m=m;plan(a);approach(a);
@@ -5955,7 +5955,7 @@ function frame(time){
   life.pop();
   life.wind();
   demoNumbers();ctx=overlay;
-  if(clip.kind===3)drawCovers();drawAmounts();
+  drawAmounts();
   scene.finish();
   life.finish();
   sandFeel.treasure();
@@ -6030,7 +6030,7 @@ window.__game={
 };
 Sfx.onMute=life.muteSand;
 
-let clip,priorOpen,flights,stepNo,signals,tents,wall,lastTime;
+let clip,priorOpen,flights,stepNo,signals,sleeping,wall,lastTime;
 const say=document.querySelector('#say'),veil=document.querySelector('#veil');
 const here=q=>{const g=grid();return {x:g.x+g.cw*q.x,y:g.y+g.ch*q.y}};
 function glow(q,k){
@@ -6047,6 +6047,7 @@ function drawMechanic(){
   if(clip.kind===7)signals.set(q.c,clock);
  }
  priorOpen=groups.slice();
+ if(clip.kind===8)tracks();
  if(clip.kind===4)for(const q of targets.all)if(!groups.includes(q)&&R.open(game,st.remaining,q.id))glow(q,.88);
  if(clip.kind===6&&clock>=1150&&clock<2150)glow(targets.all[47],Math.min(1,(clock-1150)/130,(2150-clock)/180));
 }
@@ -6054,19 +6055,23 @@ function demoNumbers(){
  flights=flights.filter(f=>clock-f.at<620);
  regionNumbers(groups.filter(q=>!flights.some(f=>f.q===q&&clock-f.at<390)));
 }
-function touchPoint(i){const p={...lane(i),y:rolling.get(st.yard[i][0])};return yardFeel.project(p,truckScale)||p}
+function touchPoint(i){const pack=st.yard[i][0],p={...lane(i),y:rolling.get(pack)+(clip.kind===3?sleepOffset(pack):0)};return yardFeel.project(p,truckScale)||p}
 function demoOverlay(){
  for(const {q,from,at} of flights){
   const end=q.label||here(q);
-  for(let i=0;i<17;i++){
-   const t=(clock-at-i*5)/(370+i*6);if(t<0||t>1)continue;
-   const arc=4*t*(1-t),x=from.x+(end.x-from.x)*t+Math.sin(i*82)*arc*13,y=from.y+(end.y-from.y)*t-(18+i*1.9)*arc;
-   oval(x,y,2.5,2.5,'#81441da8');oval(x,y-.5,1.85,1.85,i%2?'#ffcb62':'#fff8c5');
+  for(let i=0;i<34;i++){
+   const t=(clock-at-i*2)/(365+i*2.4);if(t<0||t>1)continue;
+   const arc=4*t*(1-t),x=from.x+(end.x-from.x)*t+Math.sin(i*82)*arc*19,y=from.y+(end.y-from.y)*t-(15+i*1.15)*arc;
+   oval(x,y,3.9,3.9,'#81441db8');oval(x,y-.5,3.2,3.2,i%2?'#ffcb62':'#fff8c5');
   }
  }
  if(clip.kind===7)for(let i=0;i<3;i++){
   const pack=st.yard[i][0],ms=clock-signals.get(pack?.c);
   if(ms<550){ctx.save();ctx.globalAlpha=Math.sin(Math.PI*ms/550);lamps(lane(i),truckScale,true);ctx.restore()}
+ }
+ if(clip.kind===7)for(let i=0;i<3;i++){
+  const ms=clock-signals.get(bays[i]?.c);
+  if(ms<550){ctx.save();ctx.globalAlpha=Math.sin(Math.PI*ms/550);lamps(stall(i),parkScale(),true);ctx.restore()}
  }
  const a=clip.actions.find(([t])=>clock<=t&&t-clock<=850);
  const point=clip.kind===6&&clock<=1150?[1150,here(targets.all[43])]:a&&[a[0],touchPoint(a[1])];
@@ -6077,7 +6082,7 @@ function demoOverlay(){
  }
 }
 function startPiece(){
- signals=new Map();tents=new Map();flights=[];stepNo=0;window.arrivals=[];log.length=0;load(clip.level);priorOpen=targets.groups.slice();wall=0;advancePiece(0);
+ signals=new Map();sleeping=new Map();flights=[];stepNo=0;window.arrivals=[];log.length=0;load(clip.level);priorOpen=targets.groups.slice();wall=0;advancePiece(0);
 }
 function advancePiece(time){
  stepNo=time-clock;
@@ -6100,19 +6105,28 @@ function playClip(c){
  requestAnimationFrame(play);
 }
 
-function drawCovers(){
- if(clip.kind===3||clip.kind===7)for(let i=0;i<3;i++){
-  const pack=st.yard[i][0];if(!pack)continue;
-  const p=touchPoint(i),s=p.scale||truckScale;
-  if(clip.kind===3){
-   const wait=!groups.some(q=>q.c===pack.c),k=clamp((tents.get(pack)??+wait)+(wait?1:-1)*stepNo/390);
-   tents.set(pack,k);
-   if(k>0){
-    ctx.save();ctx.translate(p.x,p.y);ctx.scale(s,s);ctx.beginPath();ctx.rect(-22,-10,44,39*k);ctx.clip();
-    round(-20,-9,40,36,5,'#342e27');round(-18,-7,36,32,4,paint[pack.c]);
-    for(const y of [-3,4,11,18]){ctx.fillStyle='#1d303984';ctx.fillRect(-18,y,36,3);ctx.fillStyle='#fff5cb83';ctx.fillRect(-18,y-1,36,1)}
-    ctx.restore();
-   }
+
+function sleepOffset(pack){
+ const wait=!groups.some(q=>q.c===pack.c);
+ if(!sleeping.has(pack))sleeping.set(pack,{wait,since:clock-400});
+ const rec=sleeping.get(pack);
+ if(rec.wait!==wait){rec.wait=wait;rec.since=clock}
+ const f=clamp((clock-rec.since)/400),t=f*f*(3-2*f);
+ return -7+16*(wait?t:1-t);
+}
+function tracks(){
+ const g=grid();
+ guide.save();guide.beginPath();guide.rect(g.x,g.y,g.w,g.h);guide.clip();
+ for(const q of groups){
+  const entry=R.entrance(q,targets.visible);
+  if(!entry)continue;
+  const x=g.x+entry.axis*g.cw,top=g.y+g.ch*(1+Math.max(...q.cells.filter(p=>Math.abs(p%game.w+.5-entry.axis)<2.5).map(p=>Math.floor(p/game.w))));
+  if(!Number.isFinite(top)||top>=g.y+g.h-2)continue;
+  for(const d of [-1,1]){
+   guide.beginPath();guide.moveTo(x+4*d,g.y+g.h);guide.lineTo(x+4*d,top);
+   guide.setLineDash([]);guide.lineWidth=4;guide.strokeStyle='#ffefcc72';guide.stroke();
+   guide.setLineDash([2,2]);guide.lineWidth=3;guide.strokeStyle='#6943239c';guide.stroke();
   }
  }
+ guide.restore();
 }
