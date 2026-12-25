@@ -1,0 +1,52 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Куда едет машина, рисунок правила</title><link rel="icon" href="data:,"></head><body>
+<script src="shared.js"></script>
+<script>{
+// Рисунок правила поверх отрисовки игры v30. Правила самой игры не менялись.
+const S={"s8":{"done":[54,55,46,47,52,51,44,49,50,53,45,43,38,42,41,37,14,34,48,39,40,33,35,36,28,31,30,5,13,22,20,32,29,27,19,26,24,25,21,7,15,18,16,6,23,17,9,10],"yard":[[{"c":"B","n":70},{"c":"W","n":3}],[{"c":"Y","n":55},{"c":"B","n":68}],[{"c":"W","n":3},{"c":"B","n":68}]],"pool":[{"c":"B","n":73},{"c":"B","n":61}]},"s16":{"done":[54,55,46,47,52,51,44,49,50,53,45,43,38,42,41,37,14,34,48,39,40,33,35,36,28,31,30,5,13,22,20,32,29,27,19,26,24,25,21,7],"yard":[[{"c":"K","n":75},{"c":"W","n":41}],[{"c":"B","n":38},{"c":"K","n":75}],[{"c":"B","n":69},{"c":"B","n":70}]],"pool":[{"c":"Y","n":67},{"c":"B","n":68},{"c":"W","n":69},{"c":"Y","n":55},{"c":"B","n":68},{"c":"B","n":73},{"c":"W","n":6},{"c":"B","n":61}]},"err":{"left":[68,68,70,61,73,6,69,74,55,67,66,3,3,0,0,31,75,41,38,64,74,70,7,3,13,3,12,22,0,9,0,53,3,0,58,0,0,0,0,0,6,0,0,0,0,0,0,0,4,37,0,0,0,0,0,0],"yard":[[{"c":"W","n":48},{"c":"B","n":67}],[{"c":"W","n":74},{"c":"Y","n":22}],[{"c":"Y","n":37},{"c":"B","n":64}]],"bays":[null,{"c":"R","n":11},{"c":"R","n":52}],"pool":[{"c":"K","n":41},{"c":"B","n":74},{"c":"K","n":61},{"c":"Y","n":70,"combined":[9,32]},{"c":"K","n":87,"combined":[15,26]},{"c":"R","n":9},{"c":"W","n":69,"combined":[10,12]},{"c":"B","n":38},{"c":"W","n":3},{"c":"B","n":68},{"c":"B","n":69},{"c":"W","n":73},{"c":"B","n":68},{"c":"B","n":76,"combined":[4,25]},{"c":"B","n":70},{"c":"Y","n":55}],"pins":{"B":5,"Y":49,"W":22,"K":15}}};
+const q=new URLSearchParams(location.search),mode=q.get('m')||'roll',now=mode==='now';
+let pale=(+q.get('a')||45)/100;
+addEventListener('message',e=>{if(e.data===45||e.data===65)pale=e.data/100});
+const pin={},born={},numbers=regionNumbers,rims=hints,all=()=>targets.all;
+function work(){
+  for(const c of new Set(groups.map(z=>z.c))){
+    if(all()[pin[c]]?.n)continue;
+    const next=groups.filter(z=>z.c===c&&z.n).sort((a,b)=>game.zones[b.id].y-game.zones[a.id].y||game.zones[a.id].x-game.zones[b.id].x)[0];
+    if(!next){delete pin[c];continue}
+    if(pin[c]!=null)born[next.id]=clock;
+    pin[c]=next.id;
+  }
+  return id=>pin[game.zones[id].c]===id;
+}
+if(!now){
+  hints=(...a)=>{const on=work(),keep=groups;groups=keep.filter(z=>on(z.id));const r=rims(...a);groups=keep;return r};
+  const layer=document.createElement('canvas').getContext('2d');
+  regionNumbers=(plates=groups)=>{
+    const on=work(),main=ctx,cv=main.canvas;
+    if(layer.canvas.width!==cv.width||layer.canvas.height!==cv.height){layer.canvas.width=cv.width;layer.canvas.height=cv.height}
+    const age=z=>clock-(born[z.id]??-1e4),live=z=>on(z.id)&&age(z)>450;
+    for(const z of plates)if(!live(z)){
+      layer.setTransform(1,0,0,1,0,0);layer.clearRect(0,0,cv.width,cv.height);layer.setTransform(main.getTransform());
+      ctx=layer;numbers([z]);ctx=main;
+      main.save();main.setTransform(1,0,0,1,0,0);main.globalAlpha=on(z.id)?pale+(1-pale)*age(z)/450:pale;main.drawImage(layer.canvas,0,0);main.restore();
+    }
+    return numbers(plates.filter(live));
+  };
+}
+const scene={s8:S.s8,s16:S.s16,err:S.err}[mode];
+const still={now:'Как сейчас: три синие зоны одинаковы',one:'Одна живая синяя, две ждут',s8:'Набросок: осталось 8 зон',s16:'Набросок: осталось 16 зон',err:'Перед ходом 26'}[mode];
+demo({
+  ...(scene||{path:'212'}),
+  start(){for(const k in pin)delete pin[k];for(const k in born)delete born[k];Object.assign(pin,scene?.pins)},
+  *script(){
+    if(still){say(still);yield 1e9}
+    say('Синяя поедет в живую синюю зону');
+    yield 2600;
+    say('Касание');
+    yield* tapTruck(0,55);
+    say('Едет в рабочую зону');
+    yield ()=>poured(55);
+    say('Засыпано. Ожила следующая, 73');
+    yield 3200;
+  }
+});
+}</script></body></html>

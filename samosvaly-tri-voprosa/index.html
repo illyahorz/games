@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Самосвалы: куда едет машина и как усложнять</title><link rel="icon" href="data:,">
+<style>
+:root{--bg:#f7f1e5;--ink:#1f3546;--soft:#536674;--line:#dccfb6;--blue:#1b6685;--deep:#214861;--sand:#a3640c}
+*{box-sizing:border-box}[hidden]{display:none!important}html{-webkit-text-size-adjust:100%;scroll-padding-top:60px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:900px;margin:auto;padding:0 16px}
+header{background:var(--deep);color:#fff8e6;padding:32px 0 24px}
+h1{font-size:clamp(28px,5vw,42px);line-height:1.14;margin:0 0 16px;text-wrap:balance}
+.facts{list-style:none;padding:0;margin:0}.facts li{margin:0 0 12px;max-width:64ch}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;justify-content:space-between;min-height:48px;font-weight:600}
+.bar a,nav a{display:flex;align-items:center;min-height:44px}a{color:var(--blue);text-underline-offset:3px}
+nav{display:flex;flex-wrap:wrap;gap:0 18px;padding:14px 0 0}
+section{padding:36px 0 4px}h2{font-size:clamp(24px,4vw,32px);line-height:1.2;margin:0 0 8px;text-wrap:balance}
+h3{font-size:21px;line-height:1.25;margin:28px 0 6px}
+p{margin:0 0 12px;max-width:64ch}.lead{color:var(--soft);margin:0 0 20px}
+li{margin-bottom:10px;max-width:64ch}ul,ol{padding-left:22px;margin:0 0 12px}
+img{display:block;width:100%;height:auto;border-radius:12px}figure{margin:0}figcaption{font-size:15px;line-height:1.4;color:var(--soft);margin-top:8px}
+figcaption b{color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:8px 0 20px;font-size:16px;line-height:1.35;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;vertical-align:top}thead th{font-size:14px;color:var(--soft);vertical-align:bottom}
+.score td{text-align:center;font-weight:600}.score thead th+th{text-align:center}.score tbody th{font-weight:400;padding-left:0}
+.score .first{background:#d5e8d3}
+.ideas{display:grid;gap:32px;margin-top:12px}.idea{display:grid;gap:12px;border-top:1px solid var(--line);padding-top:20px}
+.idea h3{margin:0 0 6px}.num{color:var(--sand);margin-right:9px}.idea>div{order:-1}.idea img{max-width:300px}.idea p{margin-bottom:8px}
+.three{display:grid;gap:18px;margin:8px 0 28px}.crop{aspect-ratio:393/130;object-fit:cover;object-position:0 43.2%}
+.demo{width:100%;max-width:393px;aspect-ratio:393/648;border-radius:12px;overflow:hidden;background:var(--deep)}.demo iframe{display:block;width:100%;height:100%;border:0;pointer-events:none}
+.play{display:grid;gap:18px;margin-bottom:12px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0 20px}
+.grow{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin:12px 0 4px;text-align:center;font-size:13px;line-height:1.2;font-variant-numeric:tabular-nums}
+.col{display:flex;flex-direction:column;justify-content:flex-end;height:190px}.col i{display:block;border-radius:5px 5px 0 0;background:#2d86a8}.col.rest i{background:#a9bfc6}
+.col span{margin-bottom:4px;font-weight:600}.lv{border-top:2px solid var(--ink);padding-top:5px;font-weight:600}.trap{min-height:32px;padding:8px 0;border-radius:5px}.trap.on{background:#f3d9a4;font-weight:600}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:15px;color:var(--soft);margin:10px 0 20px}.key span::before{content:"";display:inline-block;width:13px;height:13px;border-radius:3px;margin-right:7px;vertical-align:-1px;background:var(--k)}
+.steps{list-style:none;padding:0;margin:12px 0;counter-reset:s}.steps li{counter-increment:s;position:relative;margin:0;padding:0 0 22px 52px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:36px;height:36px;border-radius:50%;background:var(--deep);color:#fff8e6;display:grid;place-items:center;font-weight:700}
+.steps li:not(:last-child)::after{content:"";position:absolute;left:17px;top:40px;bottom:4px;width:2px;background:#b9a985}
+.steps b{display:block}.steps .back{display:inline-block;margin-top:6px;padding:2px 10px;border-radius:6px;background:#f3d9a4;font-size:15px;font-weight:600}
+.big{display:grid;gap:14px;margin:12px 0 20px}.big div{border-top:1px solid var(--line);padding-top:12px}.big strong{display:block;font-size:28px;line-height:1.2}
+.q{border-top:1px solid var(--line);padding:22px 0 26px}.q h3{margin:0 0 6px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;max-width:560px}
+button{flex:1 1 auto;min-height:52px;padding:8px 16px;border:2px solid #9aa9ae;border-radius:10px;background:#fffaf0;color:var(--ink);font-family:inherit;font-size:17px;font-weight:600;line-height:1.2;cursor:pointer;touch-action:manipulation}
+button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #d99422;outline-offset:2px}
+button[aria-pressed=true]{background:#2f6f3b;border-color:#2f6f3b;color:#fff}
+label{display:block;font-size:15px;color:var(--soft);margin-top:12px;max-width:560px}
+textarea{display:block;width:100%;margin-top:4px;padding:10px 12px;border:1px solid #9aa9ae;border-radius:10px;background:#fffaf0;color:var(--ink);font-family:inherit;font-size:16px;line-height:1.4;resize:vertical}
+#copy{width:100%;max-width:393px;background:var(--blue);border-color:var(--blue);color:#fff}#msg{min-height:1.5em;margin:12px 0 0;font-weight:600}#ask{padding-bottom:64px}
+@media(min-width:760px){.idea{grid-template-columns:260px 1fr;column-gap:32px}.idea>div{order:0}.three,.big{grid-template-columns:repeat(3,1fr)}.big.two{grid-template-columns:1fr 1fr}.play{grid-template-columns:393px 1fr;column-gap:36px}.pair{max-width:640px}.grow{font-size:15px;gap:10px}}
+</style></head><body>
+<header><div class="wrap"><h1>Самосвалы: куда едет машина и как усложнять</h1><ul class="facts">
+<li><b>Куда едет машина.</b> У каждого цвета одна рабочая зона, остальные ждут с бледным числом.</li>
+<li><b>Как усложнять.</b> Растим число развилок и то, за сколько ходов нужно увидеть ловушку, а не размер картинки.</li>
+<li><b>Как наполнять двор.</b> Раздаём машины по известному победному пути, затем понемногу сдвигаем и проверяем все позиции.</li>
+<li><b>Первым собираем</b> правило рабочей зоны и три коротких уровня с уже засыпанным низом. Ждём вашего слова.</li>
+</ul></div></header>
+<div class="bar"><div class="wrap"><span id="count" role="status">отвечено 0 из 4</span><a href="#ask">К вопросам</a></div></div>
+<main class="wrap">
+<nav aria-label="Разделы"><a href="#ideas">Четыре идеи</a><a href="#where">Куда едет машина</a><a href="#harder">Как усложнять</a><a href="#yard">Как наполнять двор</a><a href="#hidden">Скрытые ошибки</a><a href="#unknown">Не проверено</a></nav>
+
+<section id="first"><h2>Что собираем первым</h2>
+<p class="lead">Около 8 человек сказали вам, что игра нравится, но лишнее касание по зоне раздражает. Поэтому второго касания больше нет.</p>
+<ol><li>Рабочая зона в игре, бледные ждущие зоны. Ручной выбор зоны убираем.</li>
+<li>Три коротких уровня с засыпанным низом: 8, 12 и 16 зон. Скрытых ошибок в них должно быть ноль.</li>
+<li>Проверка всех позиций на настоящих правилах игры. Без неё уровень не выходит.</li>
+<li>«Первый снег» и «Лисёнок» остаются после коротких уровней, порядок машин прежний. Уровни 4-10 делаем следом.</li></ol></section>
+
+<section id="ideas"><h2>Четыре идеи: берём 25 с порядком из 19</h2>
+<p class="lead">Оценки от 1 до 5, больше значит лучше. Их поставил критик Claude по кадрам роликов и своей игре. Живых игроков не было.</p>
+<table class="score"><thead><tr><th></th><th scope="col">25 Очередь</th><th scope="col">19 Нижняя</th><th scope="col">26 Въезд</th><th scope="col">24 Поровну</th></tr></thead><tbody>
+<tr><th scope="row"><b>Место</b></th><td class="first">1</td><td>2</td><td>3</td><td>4</td></tr>
+<tr><th scope="row">Понятно до касания</th><td class="first">4</td><td>3</td><td>5</td><td>4</td></tr>
+<tr><th scope="row">Спокойно в ролике</th><td class="first">2</td><td>2</td><td>3</td><td>2</td></tr>
+<tr><th scope="row">Спокойно, если убрать лишние знаки</th><td class="first">4</td><td>4</td><td>5</td><td>2</td></tr>
+<tr><th scope="row">Одинаково каждый ход</th><td class="first">5</td><td>3</td><td>5</td><td>2</td></tr>
+<tr><th scope="row">Не обидно</th><td class="first">3</td><td>2</td><td>4</td><td>2</td></tr>
+<tr><th scope="row">Подходит нынешним уровням</th><td class="first">3</td><td>3</td><td>1</td><td>1</td></tr></tbody></table>
+<div class="ideas">
+<article class="idea"><figure><img src="frames/weak-k15.jpg" width="786" height="1200" loading="lazy" alt="Кадр ролика 25: справа белая зона 65 без номера"><figcaption><b>Что не так.</b> Справа открылась третья белая зона 65. Она без номера и такая же яркая, как рабочая 74.</figcaption></figure>
+<div><h3><span class="num">25</span>Очередь одного цвета</h3><p><b>Берём.</b> У цвета всегда один адрес, картинки резать заново не надо.</p><p>Номерки, шлагбаумы и серую заливку из ролика не берём.</p><p><a href="https://illyahorz.github.io/games/samosvaly-zona-idei/k15.html">Смотреть ролик 25</a></p></div></article>
+<article class="idea"><figure><img src="frames/weak-k11.jpg" width="786" height="1200" loading="lazy" alt="Кадр ролика 19: стрелка и рамка поверх разгрузки"><figcaption><b>Что не так.</b> Стрелка и рамка стоят поверх разгрузки, а машина закрывает число.</figcaption></figure>
+<div><h3><span class="num">19</span>Сначала нижняя зона</h3><p><b>Берём только порядок.</b> Следующей становится самая нижняя зона.</p><p>В чистом виде машина бросает начатую зону, если ниже открылась новая. Так вышло в 49% случайных партий «Первого снега».</p><p><a href="https://illyahorz.github.io/games/samosvaly-zona-idei/k11.html">Смотреть ролик 19</a></p></div></article>
+<article class="idea"><figure><img src="frames/weak-a18.jpg" width="786" height="1200" loading="lazy" alt="Кадр ролика 26: стрелка у левого края и плашка со словом потом"><figcaption><b>Что не так.</b> Стрелка прижата к левому краю, взгляд уходит к плашке «потом».</figcaption></figure>
+<div><h3><span class="num">26</span>Один цвет, один въезд</h3><p><b>Оставляем советом для новых картинок.</b></p><p>На нынешних два участка одного цвета открыты на 38 из 47 ходов победного пути в «Первом снеге» и на 40 из 53 в «Лисёнке».</p><p><a href="https://illyahorz.github.io/games/samosvaly-zona-idei/a18.html">Смотреть ролик 26</a></p></div></article>
+<article class="idea"><figure><img src="frames/weak-k14.jpg" width="786" height="1200" loading="lazy" alt="Кадр ролика 24: в правой зоне осталось 23"><figcaption><b>Что не так.</b> В правой зоне было 47, осталось 23. Подходящей машины на экране нет.</figcaption></figure>
+<div><h3><span class="num">24</span>Груз делится поровну</h3><p><b>Не берём.</b> Зоны перестают закрываться.</p><p>На «Первом снеге» 70% рейсов сыплют в двух и более местах вместо 39%. Прежний победный путь «Лисёнка» ломается на шестом ходу.</p><p><a href="https://illyahorz.github.io/games/samosvaly-zona-idei/k14.html">Смотреть ролик 24</a></p></div></article>
+</div></section>
+
+<section id="where"><h2>Куда едет машина: одна рабочая зона на цвет</h2>
+<p class="lead">Claude и Astra пришли к этому правилу независимо.</p>
+<ul><li>Рабочая зона выглядит как сейчас. Остальные открытые зоны того же цвета ждут: бледное число своего цвета, контура нет.</li>
+<li>Рабочая засыпана, её место занимает самая нижняя из открытых. Если они на одном уровне, левая.</li>
+<li>До засыпки адрес не меняется, даже если ниже открылась новая зона.</li>
+<li>Остаток груза тем же рейсом едет в новую рабочую зону. Если её нет, машина встаёт на стоянку.</li>
+<li>Адрес и числа меняются в момент касания.</li></ul>
+<h3>Какая бледность лучше</h3>
+<p>Синяя 47 рабочая, синие 73 и 60 ждут. Это рисунок поверх картинки игры, в самой игре такого пока нет. Нажмите на кадр, чтобы открыть весь экран.</p>
+<div class="three">
+<figure><a href="frames/now.jpg"><img class="crop" src="frames/now.jpg" alt="Как сейчас: три синие зоны выглядят одинаково"></a><figcaption><b>Как сейчас.</b> Все три синие одинаковы.</figcaption></figure>
+<figure><a href="frames/pale-45.jpg"><img class="crop" src="frames/pale-45.jpg" alt="Вариант 1: ждущие числа видны на 45 процентов"></a><figcaption><b>Вариант 1.</b> Ждущие числа видны на 45%.</figcaption></figure>
+<figure><a href="frames/pale-65.jpg"><img class="crop" src="frames/pale-65.jpg" alt="Вариант 2: ждущие числа видны на 65 процентов"></a><figcaption><b>Вариант 2.</b> Ждущие числа видны на 65%.</figcaption></figure></div>
+<h3>Как это выглядит в движении</h3>
+<div class="play"><div class="demo"><iframe id="roll" src="adres.html?a=45" title="Ролик: касание, рейс, оживает следующая зона" tabindex="-1" loading="lazy"></iframe></div>
+<div><ol><li>Касание синей 47.</li><li>Машина едет в рабочую зону 47.</li><li>Зона засыпана, оживает 73. Зона 60 ждёт дальше.</li></ol>
+<div class="btns" role="group" aria-label="Бледность в ролике"><button type="button" data-pale="45" aria-pressed="true">Вариант 1</button><button type="button" data-pale="65" aria-pressed="false">Вариант 2</button></div>
+<p style="margin-top:16px"><b>Это ролик, а не игра.</b> Чтобы шаги шли по порядку, зона 73 оживает после засыпки. По решению обсуждения в игре адрес сменится сразу при касании.</p></div></div></section>
+
+<section id="harder"><h2>Как усложнять: больше развилок, а не больше картинка</h2>
+<p><b>Развилка</b> это выбор, где одна машина ведёт к победе, а другая к проигрышу. <b>Ловушка</b> это ход, после которого проигрыш придёт позже.</p>
+<ul><li>Главный вопрос игроку: какой цвет закрыть первым, чтобы открыть дорогу ждущей машине.</li>
+<li>Мест на стоянке всегда три. Спрятанных машин и новых замков в первых 10 уровнях нет.</li>
+<li>Уровни 1-6 без отложенных ловушек. «Первый снег» и «Лисёнок» целиком идут после десятого.</li></ul>
+<h3>Что растёт</h3>
+<div id="grow" class="grow" role="img" aria-label="Число машин растёт с 8 на первом уровне до 30-35 на десятом, на шестом и девятом уровнях отдых"></div>
+<div class="key"><span style="--k:#2d86a8">машин на уровне, не больше</span><span style="--k:#a9bfc6">уровень для отдыха</span><span style="--k:#f3d9a4">за сколько ходов видна ловушка</span></div>
+<table><thead><tr><th scope="col">Уровень</th><th scope="col">Машин</th><th scope="col">Что нового</th><th scope="col">Ловушка видна</th></tr></thead><tbody id="ladder"></tbody></table>
+<h3>Короткий уровень без новых рисунков</h3>
+<p>Берём нынешнюю картинку, низ уже засыпан, игрок достраивает верх.</p>
+<div class="pair"><figure><img src="frames/start-8.jpg" loading="lazy" alt="Набросок старта: осталось 8 зон"><figcaption><b>Набросок.</b> Осталось 8 зон.</figcaption></figure>
+<figure><img src="frames/start-16.jpg" loading="lazy" alt="Набросок старта: осталось 16 зон"><figcaption><b>Набросок.</b> Осталось 16 зон.</figcaption></figure></div>
+<p>Порядок машин на набросках условный, это ещё не готовые уровни.</p></section>
+
+<section id="yard"><h2>Как наполнять двор: семь шагов</h2>
+<p class="lead">Просто перемешать машины мало: внимательный бот тогда выигрывает 98-100% партий.</p>
+<ol class="steps">
+<li><b>Карточка уровня</b>Что уже засыпано, сколько развилок и за сколько ходов видна ловушка.</li>
+<li><b>План грузов</b>Проходим картинку по правилу рабочей зоны и записываем грузы от 12 до 99. Песка каждого цвета ровно столько, сколько нужно картинке.</li>
+<li><b>Раздача</b>Расставляем машины по заранее выбранному пути. Победный путь известен сразу.</li>
+<li><b>Сдвиг</b>Переставляем от 1 до 3 машин не дальше 8 мест. Первые три хода безопасны при любом выборе.</li>
+<li><b>Быстрый отсев</b>Победа есть, развилок столько, сколько заказано. Одну угрозу считаем один раз.</li>
+<li><b>Проверка всех позиций</b>Скрытых ошибок должно быть ноль.<br><span class="back">Нашлась ошибка: назад к шагу 4</span></li>
+<li><b>Приёмка</b>Настоящие правила игры и пять новых серий по 2000 партий.</li></ol></section>
+
+<section id="hidden"><h2>Скрытые ошибки есть, и обычные прогоны их не видят</h2>
+<p><b>Скрытая ошибка:</b> победить уже нельзя, но ещё четыре хода можно играть. По экрану этого не понять.</p>
+<div class="big two"><div><strong>9 896 позиций</strong>«Первый снег». Это 0,14% из 7,1 млн позиций, где ещё можно победить. При этом 10 000 партий бота не нашли ни одной.</div>
+<div><strong>4 554 позиции</strong>«Лисёнок». Это 0,16% из 2,9 млн позиций, где ещё можно победить.</div></div>
+<h3>Пример: «Первый снег», ход 26</h3>
+<div class="play"><figure><img src="frames/hidden.jpg" loading="lazy" style="max-width:393px" alt="Позиция перед ходом 26: впереди белые 48 и 74, на стоянке красные 11 и 52"><figcaption>Позиция перед ходом 26, нарисована по расчёту. На стоянке свободно одно место.</figcaption></figure>
+<ol><li>Белой рабочей зоне нужно ещё 7. Впереди стоят белые 48 и 74.</li>
+<li>Любая из них отдаст 7 и займёт последнее место на стоянке.</li>
+<li>Отправили 48: на стоянке ждёт остаток 41, победить можно.</li>
+<li>Отправили 74: ждёт остаток 67, победить уже нельзя.</li>
+<li>После ошибки можно сделать ещё четыре хода, и только потом проигрыш.</li></ol></div>
+<h3>Наше правило</h3>
+<p>Уровни 1-10 выпускаем только с нулём скрытых ошибок после проверки всех позиций. Для полных карт честно пишем число.</p>
+<ul><li>До 16 оставшихся зон: ноль на всех 48 пробных раздачах.</li><li>20 зон: нашли по одной чистой очереди на каждую карту.</li><li>30 зон и полный «Лисёнок»: ноль пока не получен.</li></ul></section>
+
+<section id="unknown"><h2>Что не проверено</h2>
+<ul><li>Живые игроки. Доли побед посчитаны на ботах, а боты не люди.</li><li>Бледные числа на настоящем телефоне.</li><li>Старт с засыпанным низом: есть только наброски выше, в игре его нет.</li><li>Проверка всех позиций сделана отдельной программой. На настоящих правилах игры её ещё не повторяли.</li><li>Отдых на уровнях 6 и 9 и число машин на уровнях предложили сами участники. Данных рынка об этом в нашей базе нет.</li></ul></section>
+
+<section id="ask"><h2>Четыре вопроса вам</h2><p class="lead">Ответы сохраняются на этом устройстве. Нажмите кнопку внизу и вставьте текст в чат.</p>
+<div id="qs"></div>
+<button type="button" id="copy">Скопировать ответы</button><p id="msg" role="status"></p>
+<label id="outbox" hidden>Ваши ответы<textarea id="out" rows="8" readonly></textarea></label></section>
+</main>
+<script>
+const $=q=>document.querySelector(q),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+const LV=[[8,8,'Касание, свой цвет',''],[11,12,'Закрыл низ, открылся верх',''],[15,16,'Рабочая и ждущая зона, остаток едет дальше',''],[18,20,'Машина ждёт на стоянке и уезжает сама',''],[20,22,'Какой цвет закрыть первым',''],[16,18,'Отдых',''],[22,24,'Песка одного цвета больше, чем места','1-2'],[25,28,'Освободить место заранее','2-3'],[20,22,'Отдых','1-2'],[30,35,'Всё вместе','3-4']]
+const span=(a,b)=>a===b?String(a):a+'-'+b
+LV.forEach(([a,b],i)=>{const c=el('div','col'+(i===5||i===8?' rest':'')),bar=el('i');bar.style.height=b*4.6+'px';c.append(el('span','',b),bar);$('#grow').append(c)})
+LV.forEach((_,i)=>$('#grow').append(el('div','lv',i+1)))
+LV.forEach(l=>$('#grow').append(el('div','trap'+(l[3]?' on':''),l[3])))
+LV.forEach(([a,b,t,d],i)=>{const r=el('tr');r.append(el('td','',i+1),el('td','',span(a,b)),el('td','',t),el('td','',d?'за '+d+(d==='1-2'||d==='2-3'||d==='3-4'?' хода':''):'нет'));$('#ladder').append(r)})
+document.querySelectorAll('[data-pale]').forEach(b=>b.onclick=()=>{$('#roll').contentWindow.postMessage(+b.dataset.pale,'*');document.querySelectorAll('[data-pale]').forEach(o=>o.setAttribute('aria-pressed',o===b))})
+const Q=[['a','Собираем правило рабочей зоны в основной ссылке?','',['да','сначала отдельной ссылкой','нет']],
+['b','Какая бледность у ждущих зон?','Сравнить можно в разделе «Куда едет машина».',['вариант 1, 45%','вариант 2, 65%']],
+['v','Убрать переключатель «Зона» из настроек?','Сейчас там выбор «Сама» или «Выбираю сам».',['да','нет']],
+['g','Делаем короткие уровни с засыпанным низом?','',['да','нет, нужны новые картинки']]]
+const KEY='samosvaly-obsuzhdenie-1225';let ans={};try{ans=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const L='абвг'
+Q.forEach(([k,t,hint,opts],i)=>{const v=ans[k]={v:'',c:'',...ans[k]},d=el('div','q'),h=el('h3');h.append(el('span','num',L[i]),t);d.append(h);if(hint)d.append(el('p','lead',hint))
+const bs=el('div','btns');bs.setAttribute('role','group');bs.setAttribute('aria-label',t);for(const o of opts){const b=el('button','',o);b.type='button';b.dataset.k=k;b.onclick=()=>{v.v=v.v===o?'':o;keep()};bs.append(b)}
+const lab=el('label','','Комментарий'),a=el('textarea');a.rows=2;a.value=v.c;a.oninput=()=>{v.c=a.value;keep()};lab.append(a);d.append(bs,lab);$('#qs').append(d)})
+const text=()=>'Самосвалы, ответы по обсуждению 25.12\n'+Q.map(([k,t],i)=>{const a=ans[k],c=a.c.replace(/\s+/g,' ').trim();return L[i]+') '+t+' '+(a.v||'без ответа')+(c?'. Комментарий: '+c:'')}).join('\n')
+function draw(){document.querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',ans[b.dataset.k].v===b.textContent));$('#count').textContent='отвечено '+Q.filter(q=>ans[q[0]].v).length+' из '+Q.length;$('#out').value=text()}
+function keep(){try{localStorage.setItem(KEY,JSON.stringify(ans))}catch{$('#msg').textContent='Браузер не сохраняет ответы. Скопируйте их до закрытия страницы.'}draw()}
+$('#copy').onclick=async()=>{const o=$('#out');$('#outbox').hidden=false;o.value=text();let ok=false
+try{await navigator.clipboard.writeText(o.value);ok=true}catch{o.focus();o.select();try{ok=document.execCommand('copy')}catch{}}
+$('#msg').textContent=ok?'Скопировано. Вставьте текст в чат.':'Не получилось скопировать. Выделите текст ниже и скопируйте вручную.'}
+draw()
+</script></body></html>
