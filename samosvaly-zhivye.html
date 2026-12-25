@@ -4087,11 +4087,12 @@ const sandFeel=(()=>{
       if(stars.every(a=>Math.hypot(a.x-x,a.y-y)>26))stars.push({x,y,delay:rand()*260});
     }
     for(const q of targets.all){
-      delete q.pile;delete q.pour;delete q.lastCurve;
+      delete q.pile;delete q.pour;delete q.lastCurve;delete q.shortFinish;
       q.emptyTarget=()=>(q.pile??=newPile(q)).target();
       delete q.curveCache;
       q.pourHint=(count,source)=>{
         if(!sandSettings.curved)return;
+        if(q.shortFinish)return passImpact(q.shortFinish);
         const ms=Math.max(count===1?310:380,190+count*18);
         const curve=pourCurve(q,count,ms,source);
         if(curve)return passImpact(curve.entry);
@@ -4112,19 +4113,37 @@ const sandFeel=(()=>{
   function newPile(q,grains=sandSettings.grains,prior,portion){
     // У новой порции собственная сетка. Старый слой остаётся под ней,
     // занятые места исключаем из обеих моделей на всё время досыпки.
-    const strip=portion&&pourStrip(portion.curve,portion.curve.from?prior?.freeMask(false):undefined);
-    const free=strip?{mask:strip.part,stride:strip.stride}:prior?.freeMask(false);
     const startN=prior?q.n:q.cells.length;
     const fraction=()=>clamp((startN-q.n)/(portion?.count??startN));
-    const available=(x,y)=>!free||free.mask[(y+1)*free.stride+x+1];
     const pts=q.cells.map(p=>center(p,g));
     const l=Math.floor(Math.min(...pts.map(p=>p.x))-2*g.cw);
     const t=Math.floor(Math.min(...pts.map(p=>p.y))-2*g.ch);
     const w=Math.ceil(Math.max(...pts.map(p=>p.x))+2*g.cw-l);
     const h=Math.ceil(Math.max(...pts.map(p=>p.y))+2*g.ch-t);
     const mask=layer(w,h);
-    mask.translate(-l,-t);mask.fill(q.maskPath);
+    // При планировании движения оставляем исходную геометрию. Для
+    // высыпки берём тот же сглаженный контур, которым обрезан рисунок.
+    const path=portion?q.path:q.maskPath;
+    mask.translate(-l,-t);mask.fill(path);
     const pixels=mask.getImageData(0,0,w,h).data;
+    let strip;
+    if(portion){
+      let free=prior?.freeMask(false);
+      if(!free){
+        const stride=w+2,inside=new Uint8Array(stride*(h+2));
+        for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+          if(pixels[(y*w+x)*4+3]>=48)inside[(y+1)*stride+x+1]=1;
+        }
+        free=pourSurface(inside,stride,l,t);
+      }
+      if(portion.curve)strip=pourStrip(portion.curve,free);
+      else{
+        const order=portion.keepPoint&&free.tail||pourOrder(free,passImpact(portion.entry));
+        strip=cutPour(free,order,0,portion.count/startN);
+        strip.rest.tail=portion.keepPoint?order.slice(strip.cells.length):null;
+      }
+    }
+    const available=(x,y)=>!strip||strip.part[(y+1)*strip.stride+x+1];
     const columns=Array.from({length:w},(_,i)=>{
       const col=[];
       let run;
@@ -4136,19 +4155,36 @@ const sandFeel=(()=>{
       return col;
     });
     const previous=prior?.draw;
-    const pile=grains?individual(q,columns,l,t,w,h,mask,fraction,available):sandPile(columns);
+    const pile=grains?individual(q,columns,l,t,w,h,mask,fraction,available,path):sandPile(columns);
     pile.fraction=fraction;
     pile.previous=previous;
     const grainsDraw=pile.draw;
     if(strip){
-      const shape=new Path2D();
-      for(const r of pile.runs)shape.rect(r.x-.5,r.ceil,1,r.bottom-r.ceil);
-      pile.strip=shape;
+      // Физика двигает зёрна внутри порции. Открываем только связную
+      // часть по текущему счётчику, включая подложку между зёрнами.
+      const shown=new Uint8Array(strip.part.length);
+      let count=0,shape=new Path2D();
+      pile.strip=()=>{
+        const n=Math.round(fraction()*strip.cells.length);
+        if(n!==count){
+          while(count<n)shown[strip.cells[count++]]=1;
+          shape=new Path2D();
+          for(let y=0;y<h;y++){
+            const row=(y+1)*strip.stride+1;
+            for(let x=0;x<w;){
+              if(!shown[row+x]){x++;continue}
+              const x0=x++;
+              while(shown[row+x])x++;
+              shape.rect(l+x0,t+y,x-x0,1);
+            }
+          }
+        }
+        ctx.clip(shape);
+        ctx.fillStyle=texture[q.c];ctx.fill(q.path);
+      };
       pile.draw=()=>{
         previous?.();
-        ctx.save();ctx.clip(q.path);ctx.clip(shape);
-        // На общем стыке под мозаикой закрываем и краевые доли зёрен.
-        if(fraction()>=1){ctx.fillStyle=texture[q.c];ctx.fill(q.path)}
+        ctx.save();ctx.clip(q.path);pile.strip();
         grainsDraw?.();
         ctx.restore();
       };
@@ -4185,12 +4221,12 @@ const sandFeel=(()=>{
     };
     return pile;
   }
-  function individual(q,columns,l,t,w,h,mask,fraction,available){
+  function individual(q,columns,l,t,w,h,mask,fraction,available,path){
     const size=1.5,width=Math.ceil(w/size),height=Math.ceil(h/size);
     const runs=columns.flat();
     const model=grainBed(width,height,(x,y)=>
       available(Math.floor((x+.5)*size),Math.floor((y+.5)*size))&&
-      mask.isPointInPath(q.maskPath,(x+.5)*size,(y+.5)*size),random(29+q.id));
+      mask.isPointInPath(path,(x+.5)*size,(y+.5)*size),random(29+q.id));
     const {bed,stride,sites}=model;
     const image=layer(width*3,height*3),painted=new Uint8Array(bed.length);
     const base=paint[q.c],other=q.c==='W'?'#d3bd91':tint(base,q.c==='K'?.25:-.25);
@@ -4285,9 +4321,8 @@ const sandFeel=(()=>{
     const pass=stream?.pass;
     if(pass){
       pass.grains??=sandSettings.grains;
-      const split=pass.curve&&(pass.curve.from>0||pass.curve.to<1);
-      if(pass!==q.pour&&(split||q.pile?.strip||q.pile&&!!q.pile.model!==pass.grains)){
-        q.pile=newPile(q,pass.grains,q.n<q.cells.length?q.pile:null,split?pass:null);
+      if(pass!==q.pour){
+        q.pile=newPile(q,pass.grains,q.n<q.cells.length?q.pile:null,pass);
         delete q.curveCache;
       }
     }
@@ -4312,7 +4347,7 @@ const sandFeel=(()=>{
     else q.rest??=clock;
     model.fill(f,pass ? .4 : mix(.4,.02,clamp((clock-q.rest)/520)));
     ctx.save();ctx.clip(q.path);
-    if(model.strip)ctx.clip(model.strip);
+    model.strip?.();
     const face=new Path2D(),rim=new Path2D();
     for(const r of model.runs){
       if(r.y>=r.bottom-.08)continue;
@@ -4975,48 +5010,66 @@ function pourCurve(q,count,ms,source){
   return q.curveCache.curve;
 }
 
-// Делим оставшуюся площадь поперёк следа струи. Для каждой точки
-// сравниваем, насколько близки пройденный и предстоящий участки пути.
-// Расстояния внутри контура удерживают границу у борта даже на изгибе.
-// Число пикселей порции задаёт груз, включая узкие хвосты и широкие углы.
+// Работаем с четырьмя соседями на видимом контуре. Сглаживание иногда
+// отрезает от него крошечные островки. Они проявятся с готовым рисунком,
+// а пока машина не закончила зону, струя туда перепрыгнуть не может.
+function pourSurface(mask,stride,l,t){
+  const steps=[-1,1,-stride,stride],seen=new Uint8Array(mask.length);
+  let main=[];
+  for(let i=0;i<mask.length;i++)if(mask[i]&&!seen[i]){
+    const part=[i];seen[i]=1;
+    for(const j of part)for(const d of steps){
+      const k=j+d;
+      if(mask[k]&&!seen[k]){seen[k]=1;part.push(k)}
+    }
+    if(part.length>main.length)main=part;
+  }
+  const domain=new Uint8Array(mask.length);
+  for(const i of main)domain[i]=1;
+  return {mask:domain,domain,stride,l,t};
+}
+
+// Одна последовательность на всю кривую. Вдоль кратчайшего пути к
+// источнику расстояние до него убывает на 1, до конца меняется не
+// больше чем на 1. Значит у каждой точки есть уже засыпанный сосед
+// даже при равной разности расстояний. На прямом рейсе расширяемся
+// от борта во все стороны, пройти сквозь старый песок можно.
+function pourOrder({mask,domain=mask,stride,l,t},entry,end){
+  const steps=[-1,1,-stride,stride];
+  function distance(p){
+    let start,best=Infinity;
+    for(let i=0;i<mask.length;i++)if(mask[i]){
+      const d=(i%stride-.5+l-p.x)**2+(Math.floor(i/stride)-.5+t-p.y)**2;
+      if(d<best){best=d;start=i}
+    }
+    const dist=new Int32Array(domain.length).fill(-1),queue=[];
+    if(start!==undefined){queue.push(start);dist[start]=0}
+    for(const i of queue)for(const d of steps){
+      const j=i+d;
+      if(domain[j]&&dist[j]<0){dist[j]=dist[i]+1;queue.push(j)}
+    }
+    return {dist,queue};
+  }
+  const {dist,queue}=distance(entry);
+  const order=queue.filter(i=>mask[i]);
+  if(end){
+    const back=distance(end).dist;
+    order.sort((i,j)=>(dist[i]-back[i])-(dist[j]-back[j])||dist[i]-dist[j]);
+  }
+  return order;
+}
+
 function pourStrip({track,from,to},free=track.surface){
-  const {mask,stride,l,t}=free;
+  const order=track.order??=pourOrder(free,impact(track.pose(0)),impact(track.pose(1)));
+  return cutPour(free,order,from,to);
+}
+
+function cutPour(free,order,from,to){
+  const {mask,stride}=free;
   const part=new Uint8Array(mask.length),rest={...free,mask:mask.slice()};
-  if(to===1){
-    part.set(mask);rest.mask.fill(0);
-    return {part,stride,rest};
-  }
-  const offsets=[-1,1,-stride,stride,-stride-1,-stride+1,stride-1,stride+1];
-  function distance(begin,end,exclude){
-    const dist=new Int32Array(mask.length),queue=[],pending=new Uint8Array(mask.length);
-    dist.fill(0x3fffffff);
-    const steps=Math.max(1,Math.ceil(track.distance*(end-begin)*5));
-    for(let i=0;i<=steps;i++){
-      const p=impact(track.pose(mix(begin,end,i/steps)));
-      const k=(Math.floor(p.y-t)+1)*stride+Math.floor(p.x-l)+1;
-      if(!mask[k]||!dist[k]||exclude?.[k]===0)continue;
-      dist[k]=0;queue.push(k);pending[k]=1;
-    }
-    for(let head=0;head<queue.length;head++){
-      const i=queue[head];pending[i]=0;
-      for(let d=0;d<8;d++){
-        const j=i+offsets[d],cost=dist[i]+(d<4?10:14);
-        if(!mask[j]||cost>=dist[j])continue;
-        dist[j]=cost;
-        if(!pending[j]){queue.push(j);pending[j]=1}
-      }
-    }
-    return dist;
-  }
-  const before=distance(from,to),after=distance(to,1,before),order=[];
-  for(let i=0;i<mask.length;i++)if(mask[i])order.push(i);
-  order.sort((i,j)=>before[i]*after[j]-before[j]*after[i]||before[i]-before[j]||after[j]-after[i]);
-  const count=Math.round(order.length*(to-from)/(1-from));
-  for(let i=0;i<count;i++){
-    part[order[i]]=1;
-    rest.mask[order[i]]=0;
-  }
-  return {part,stride,rest};
+  const cells=order.slice(Math.round(order.length*from),Math.round(order.length*to));
+  for(const i of cells){part[i]=1;rest.mask[i]=0}
+  return {part,stride,rest,cells};
 }
 
 
@@ -5112,10 +5165,17 @@ function targetFreeSand(a,resume){
     const {entry,finish,heights,ms}=pass.original;
     Object.assign(pass,{entry,finish,heights,pourTime:ms});
     const q=targets.all[pass.id],source=i?a.passes[i-1].finish:a.origin;
-    pass.curve=sandSettings.curved?pourCurve(q,pass.count,ms,source):null;
+    // В короткой зоне без подходящей дуги сохраняем конец первого
+    // проезда. Повторное построение по обрезку изменило бы и точку, и курс.
+    const resumeAt=sandSettings.curved&&q.shortFinish;
+    pass.curve=sandSettings.curved&&!resumeAt?pourCurve(q,pass.count,ms,source):null;
+    pass.keepPoint=sandSettings.curved&&!pass.curve;
     if(pass.curve){
       pass.pourTime=pass.curve.ms;
       pass.entry=pass.curve.entry;pass.finish=pass.curve.finish;
+    }else if(resumeAt){
+      pass.entry={...resumeAt};pass.finish={...resumeAt};
+      pass.heights=heights.map(()=>resumeAt.y);
     }else if(i||a.stops[i].offset){
       const p=freeTarget(q,grid());
       pass.entry={x:p.x,y:p.y-trail,a:Math.PI};
@@ -5283,7 +5343,11 @@ function stepTraffic(dt=quantum){
     a.ms+=quantum;
     for(const pass of a.passes){
       const elapsed=a.ms-a.arrive-pass.start;
-      if(elapsed>=0&&elapsed<quantum)targets.all[pass.id].lastCurve=pass.curve;
+      if(elapsed>=0&&elapsed<quantum){
+        const q=targets.all[pass.id];
+        q.lastCurve=pass.curve;
+        q.shortFinish=pass.keepPoint?pass.finish:null;
+      }
       const past=a.ms-a.arrive-pass.end;
       if(past>=0&&past<quantum)heaps.push({pass,c:a.pack.c});
     }
