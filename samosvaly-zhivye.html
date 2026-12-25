@@ -61,11 +61,6 @@ button:active{transform:translateY(4px);box-shadow:none}
       <button data-sand="heap" aria-label="Песок кучей"><canvas width="224" height="152" aria-hidden="true"></canvas>Кучей</button>
       <button data-sand="grains" aria-label="Песок песчинками"><canvas width="224" height="152" aria-hidden="true"></canvas>Песчинками</button>
     </div>
-    <header id="drive-label">Езда</header>
-    <div class="sand-switch" role="group" aria-labelledby="drive-label">
-      <button data-drive="straight" aria-label="Езда прямо">Прямо</button>
-      <button data-drive="curve" aria-label="Езда по кривой">По кривой</button>
-    </div>
     <header id="flourish-label">Новая зона</header><div class="sand-switch" role="group" aria-labelledby="flourish-label"><button data-flourish="on">Росчерком</button><button data-flourish="off">Сразу</button></div>
     <header id="vibration-label">Вибрация</header><div class="sand-switch" role="group" aria-labelledby="vibration-label"><button data-vibration="off">Выкл</button><button data-vibration="on">Вкл</button></div>
     <header id="contour-label">Контур</header><div class="sand-switch" role="group" aria-labelledby="contour-label"><button data-contour="ties">Шпалы</button><button data-contour="calm">Спокойный</button></div>
@@ -1449,7 +1444,7 @@ const parkingLocks=(()=>{
 const sandSettings=(()=>{
   const panel=document.querySelector('#sand-options');
   const prefix='gamemaker.samosvaly.',version=4;
-  const defaults={yard:'warm',shapes:'soft',sand:'grains',drive:'curve',flourish:'off',contour:'calm'};
+  const defaults={yard:'warm',shapes:'soft',sand:'grains',flourish:'off',contour:'calm'};
   // В версии 4 меняем только адрес. При запрете записи используем
   // новые значения в этой партии, а номер версии меняем после записи.
   const reset={};
@@ -1485,7 +1480,6 @@ const sandSettings=(()=>{
   const yard=choice('yard',defaults.yard,()=>{dirty=true});
   const shapes=choice('shapes',defaults.shapes,changeDrawing);
   const sand=choice('sand',defaults.sand);
-  const drive=choice('drive',defaults.drive,changeDrive);
   const flourish=choice('flourish',defaults.flourish);
   const marks=choice('marks','off');
   const address=choice('address','working',changeAddress);
@@ -1526,7 +1520,7 @@ const sandSettings=(()=>{
     get outline(){return outline()},
     get warm(){return yard()==='warm'},
     get soft(){return shapes()==='soft'},
-    get grains(){return sand()==='grains'},get curved(){return drive()==='curve'},get open(){return panel.open}};
+    get grains(){return sand()==='grains'},get open(){return panel.open}};
 })();
 const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t));
 const smooth=t=>t*t*(3-2*t);
@@ -3849,7 +3843,7 @@ function connectPours(from,to){
   return best;
 }
 
-function approach(a,resume){
+function approach(a){
   a.origin=a.from<0?stage(+a.m):stall(a.from);
   a.moves=[];
   let time=0,p={...a.origin,a:Math.PI};
@@ -3867,20 +3861,13 @@ function approach(a,resume){
     if(high.y<p.y)travel(uphill(p,high));
     p=high;
   }
-  if(resume){
-    a.moves=resume.prefix.slice();
-    time=resume.time+resume.wait;
-    p=resume.pose;
-  }
-  for(const pass of a.passes.slice(resume?.index??0)){
+  for(const pass of a.passes){
     const {entry,finish,first,count,heights}=pass;
-    if(resume||first&&(p.a!==Math.PI||entry.a!==Math.PI)){
+    if(first&&(p.a!==Math.PI||entry.a!==Math.PI)){
       const {path,reverse}=connectPours(p,entry);
       time+=reverse?100:140;
       travel(path,reverse,125);
       time+=190;
-      if(!first)a.arrive=time;
-      resume=null;
     }else if(first){
       const reverse=entry.y>p.y;
       time+=reverse?100:140; // вместе со сменой передачи ждём опускания кузова
@@ -4264,7 +4251,6 @@ const sandFeel=(()=>{
       q.emptyTarget=()=>(q.pile??=newPile(q)).target();
       delete q.curveCache;
       q.pourHint=(count,source)=>{
-        if(!sandSettings.curved)return;
         if(q.shortFinish)return passImpact(q.shortFinish);
         const ms=Math.max(count===1?310:380,190+count*18);
         const curve=pourCurve(q,count,ms,source);
@@ -4282,17 +4268,152 @@ const sandFeel=(()=>{
       texture[q.c]=guide.createPattern(p.canvas,'repeat');
       texture[q.c].setTransform(new DOMMatrix().scale(.85));
     }
+    warmSand();
+  }
+  function bounds(q){
+    const pts=q.cells.map(p=>center(p,g));
+    const l=Math.floor(Math.min(...pts.map(p=>p.x))-2*g.cw);
+    const t=Math.floor(Math.min(...pts.map(p=>p.y))-2*g.ch);
+    const w=Math.ceil(Math.max(...pts.map(p=>p.x))+2*g.cw-l);
+    const h=Math.ceil(Math.max(...pts.map(p=>p.y))+2*g.ch-t);
+    return {l,t,w,h};
+  }
+  function screenMask(q,{l,t,w,h},pixels){
+    if(!pixels){
+      const pen=layer(w,h);
+      pen.translate(-l,-t);pen.fill(q.path);
+      pixels=pen.getImageData(0,0,w,h).data;
+    }
+    const stride=w+2,inside=new Uint8Array(stride*(h+2));
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      if(pixels[(y*w+x)*4+3]>=48)inside[(y+1)*stride+x+1]=1;
+    }
+    return pourSurface(inside,stride,l,t);
+  }
+  // При загрузке карты готовим порядок роста в фоновом потоке. Если
+  // подъезд изменился, уточняем его в пути. Движение расчёта не ждёт.
+  let planner,generation=0;
+  function planKey(entry,end){
+    return [entry.x,entry.y,end?.x,end?.y].map(v=>Math.round(v*1000)).join('/');
+  }
+  function warmSand(){
+    const epoch=++generation;
+    if(typeof Worker==='undefined'||typeof requestIdleCallback==='undefined')return;
+    if(!planner){
+      const source=[pourSurface,refineSurface,thinSand,sweepSand,pourOrder].join('\n')+`
+        onmessage=({data})=>{
+          const {free,entry,end}=data;
+          const order=pourOrder(free,entry,end);
+          postMessage({...data,order},[order.buffer,free.domain.buffer]);
+        };`;
+      const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
+      try{planner=new Worker(url)}catch{return}finally{URL.revokeObjectURL(url)}
+      planner.onmessage=({data})=>{
+        if(data.epoch!==generation)return;
+        const plan=targets.all[data.id]?.sandPlan;
+        if(plan?.key===data.key){plan.free=data.free;plan.order=data.order}
+      };
+    }
+    const pending=targets.all.slice().sort((a,b)=>b.y-a.y);
+    function prepare(q,entry,end){
+      const key=planKey(entry,end);
+      if(q.sandPlan?.key===key||q.pile?.strip||epoch!==generation)return;
+      q.sandPlan={key};
+      const free=screenMask(q,bounds(q));
+      planner.postMessage({epoch,id:q.id,free,key,entry,end},[free.domain.buffer]);
+    }
+    for(const q of pending){
+      delete q.sandPlan;
+      q.preparePour=pass=>{
+        const entry=pass.curve?impact(pass.curve.track.pose(0)):passImpact(pass.entry);
+        const end=pass.curve?impact(pass.curve.track.pose(1)):undefined;
+        if(!q.pile?.strip&&q.sandPlan?.key!==planKey(entry,end))
+          requestIdleCallback(()=>prepare(q,entry,end),{timeout:120});
+      };
+    }
+    function next(){
+      if(epoch!==generation)return;
+      const q=pending.shift();
+      if(q.n===q.cells.length&&!q.sandPlan&&!q.pile?.strip){
+        const curve=pourCurve(q,q.n,500,stage(1));
+        if(curve)prepare(q,impact(curve.entry),impact(curve.finish));
+        else prepare(q,{x:g.x+q.windows[0].x*g.cw,y:g.y+(Math.max(...q.cells.map(i=>Math.floor(i/game.w)))+1)*g.ch});
+      }
+      if(pending.length)requestIdleCallback(next);
+    }
+    requestIdleCallback(next);
+  }
+  // Одна прозрачная кромка на все рейсы. Её нет ни в карте высот,
+  // ни в маске свободного места. Новая порция накрывает старую кромку.
+  function scree(q,{l,t,w,h},{cells,rest}){
+    const {domain=rest.mask,stride,scale=1,tail}=rest;
+    const order=new Int32Array(cells.length+tail.length);
+    order.set(cells);order.set(tail,cells.length);
+    const N=order.length;
+    const dist=new Float32Array(domain.length);
+    const pen=layer(2*w,2*h),image=pen.createImageData(2*w,2*h),rgba=image.data;
+    const rgb=paint[q.c].slice(1).match(/../g).map(v=>parseInt(v,16));
+    const seed=random(317+q.id),step=2/scale;
+    const tiles=Math.ceil(2*w/3),grainCount=tiles*Math.ceil(2*h/3);
+    const reach=new Float32Array(grainCount),tone=new Float32Array(grainCount);
+    // Зёрна закреплены в координатах поля. У соседних зёрен общий
+    // изгиб кромки и своя дальность скатывания.
+    for(let j=0;j<grainCount;j++){
+      const x=j%tiles,y=Math.floor(j/tiles);
+      const bend=1.3*Math.sin(x*.67+y*.51)+.7*Math.cos(y*.89-x*.38);
+      reach[j]=Math.min(14.5,Math.max(.3,4.9*(-Math.log(1-seed()))**.65+bend));
+      tone[j]=seed()<.22?-.19:(seed()-.5)*.14;
+    }
+    let count=0,at=0,frame=-1;
+    function advance(n){
+      if(n<=count)return;
+      count=n;at=clock;frame=-1;
+      // Два прохода по пустой части. Расстояние не проходит сквозь
+      // соседнюю зону, а на диагонали учитывает длину шага.
+      dist.fill(100);
+      for(let i=0;i<count;i++)dist[order[i]]=0;
+      for(let i=stride;i<dist.length-stride;i++)if(domain[i]&&dist[i]){
+        dist[i]=Math.min(dist[i-1]+1,dist[i-stride]+1,dist[i-stride-1]+1.414,dist[i-stride+1]+1.414);
+      }
+      for(let i=dist.length-stride-1;i>=stride;i--)if(domain[i]&&dist[i]){
+        dist[i]=Math.min(dist[i],dist[i+1]+1,dist[i+stride]+1,dist[i+stride-1]+1.414,dist[i+stride+1]+1.414);
+      }
+    }
+    function draw(){
+      if(!count||count===N)return;
+      const phase=Math.min(10,Math.floor((clock-at)/28));
+      if(frame!==phase){
+        frame=phase;
+        // Дальние две трети остатка всегда свободны, в том числе в
+        // последней клетке. Зерно остаётся на месте до прихода насыпи.
+        const limit=count+Math.floor((N-count)/3);
+        const spread=1-.36*(1-phase/10)**2;
+        for(let i=0;i<limit;i++){
+          const p=order[i],d=(dist[p]-.5)/scale;
+          if(d>15)continue;
+          const x=(p%stride-1)*step,y=(Math.floor(p/stride)-1)*step;
+          for(let v=y;v<y+step;v++)for(let u=x;u<x+step;u++){
+            const k=4*(v*2*w+u);
+            if(i<count){rgba[k+3]=0;continue}
+            const j=Math.floor(v/3)*tiles+Math.floor(u/3);
+            if(reach[j]*spread<d||rgba[k+3])continue;
+            const light=tone[j]+(v%3===0&&u%3<2?.14:0);
+            for(let b=0;b<3;b++)rgba[k+b]=rgb[b]+light*(light>0?255-rgb[b]:rgb[b]);
+            rgba[k+3]=Math.round(255*Math.min(1,1.06-d*.027));
+          }
+        }
+        pen.putImageData(image,0,0);
+      }
+      ctx.save();ctx.clip(q.path);ctx.drawImage(pen.canvas,l,t,w,h);ctx.restore();
+    }
+    return {advance,draw};
   }
   function newPile(q,grains=sandSettings.grains,prior,portion){
     // У новой порции собственная сетка. Старый слой остаётся под ней,
     // занятые места исключаем из обеих моделей на всё время досыпки.
     const startN=prior?q.n:q.cells.length;
     const fraction=()=>clamp((startN-q.n)/(portion?.count??startN));
-    const pts=q.cells.map(p=>center(p,g));
-    const l=Math.floor(Math.min(...pts.map(p=>p.x))-2*g.cw);
-    const t=Math.floor(Math.min(...pts.map(p=>p.y))-2*g.ch);
-    const w=Math.ceil(Math.max(...pts.map(p=>p.x))+2*g.cw-l);
-    const h=Math.ceil(Math.max(...pts.map(p=>p.y))+2*g.ch-t);
+    const box=bounds(q),{l,t,w,h}=box;
     const mask=layer(w,h);
     // При планировании движения оставляем исходную геометрию. Для
     // высыпки берём тот же сглаженный контур, которым обрезан рисунок.
@@ -4302,16 +4423,16 @@ const sandFeel=(()=>{
     let strip;
     if(portion){
       let free=prior?.freeMask(false);
-      if(!free){
-        const stride=w+2,inside=new Uint8Array(stride*(h+2));
-        for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-          if(pixels[(y*w+x)*4+3]>=48)inside[(y+1)*stride+x+1]=1;
-        }
-        free=pourSurface(inside,stride,l,t);
-      }
-      if(portion.curve)strip=pourStrip(portion.curve,free);
-      else{
-        const order=pourOrder(free,passImpact(portion.entry));
+      const curve=portion.curve,entry=curve?impact(curve.track.pose(0)):passImpact(portion.entry);
+      const plan=q.sandPlan;
+      const ready=!free&&plan?.order&&plan.key===planKey(entry,curve?impact(curve.track.pose(1)):undefined);
+      free??=ready?plan.free:screenMask(q,box,pixels);
+      delete q.sandPlan;
+      if(curve){
+        if(ready)curve.track.order=plan.order;
+        strip=pourStrip(curve,free);
+      }else{
+        const order=ready?plan.order:pourOrder(free,entry);
         strip=cutPour(free,order,0,portion.count/startN);
       }
     }
@@ -4341,12 +4462,17 @@ const sandFeel=(()=>{
     if(strip){
       // Физика двигает зёрна внутри порции. Открываем только связную
       // часть по текущему счётчику, включая подложку между зёрнами.
+      pile.scree=prior?.scree??scree(q,box,strip);
+      // Все порции — срезы одного порядка, смещение равно объёму
+      // уже засыпанного до этого рейса песка в точках маски.
+      const offset=strip.cells.byteOffset/strip.cells.BYTES_PER_ELEMENT;
       const shown=new Uint8Array(strip.part.length);
       let count=0,shape=new Path2D();
       pile.strip=()=>{
         const n=Math.round(fraction()*strip.cells.length);
         if(n!==count){
           while(count<n)shown[strip.cells[count++]]=1;
+          pile.scree.advance(offset+count);
           shape=new Path2D();
           for(let y=0;y<h*scale;y++){
             const row=(y+1)*strip.stride+1;
@@ -4367,22 +4493,7 @@ const sandFeel=(()=>{
         grainsDraw?.();
         ctx.restore();
       };
-      pile.freeMask=project=>{
-        if(!project||scale===1)return strip.rest;
-        // При переключении с прямой езды на кривую траектория по-прежнему
-        // рассчитывается в экранных точках.
-        const {mask,stride}=strip.rest;
-        const coarse=new Uint8Array((w+2)*(h+2));
-        for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-          const i=(2*y+1)*stride+2*x+1;
-          coarse[(y+1)*(w+2)+x+1]=mask[i]||mask[i+1]||mask[i+stride]||mask[i+stride+1];
-        }
-        return {mask:coarse,stride:w+2,l,t};
-      };
-      pile.target=()=>{
-        const p=deepestPocket(strip.rest.mask,strip.stride);
-        if(p)return {x:l+(p.x+.5)/scale,y:t+(p.y+.5)/scale};
-      };
+      pile.freeMask=()=>strip.rest;
       return pile;
     }
     if(grains){
@@ -4763,7 +4874,10 @@ const sandFeel=(()=>{
       trails();glint();ctx.restore();
     }
     ctx.drawImage(hollows.canvas,0,0,hollows.canvas.width/2,hollows.canvas.height/2);
-    for(const q of open)if(q.n<q.cells.length||streams.has(q.id))pile(q,streams.get(q.id));
+    for(const q of open)if(q.n<q.cells.length||streams.has(q.id)){
+      pile(q,streams.get(q.id));
+      q.pile?.scree?.draw();
+    }
     waves=waves.filter(w=>clock-w.at<waveMs);
     for(const w of waves)compact(w);
     heaps.length=0;
@@ -4895,7 +5009,7 @@ const sandFeel=(()=>{
     for(const q of targets.all)if(q.n<q.cells.length){
       colors.push(paint[q.c]);
       if(!q.n)mask.addPath(q.path);
-      else q.pile?.draw();
+      else{q.pile?.draw();q.pile?.scree?.draw()}
     }
     pen.fillStyle=relief;pen.fill(mask);
     const rain=layer(2*W,168);ctx=rain;rain.scale(2,2);
@@ -5233,18 +5347,64 @@ function refineSurface(free){
   Object.assign(free,{stride,domain,mask:domain,scale:2});
 }
 
-// Один порядок с первого до последнего рейса. В каждой точке с одной
-// стороны должен быть уже засыпанный сосед, с другой — проход к дальней
-// кромке. Сначала пробуем обычный растр. Если он слишком узок, уточняем.
-function pourOrder(free,entry,end){
-  if(free.tail)return free.tail;
-  const order=sweepSand(free,entry,end);
-  if(order)return order;
-  refineSurface(free);
-  return sweepSand(free,entry,end);
+// Проверяем всю последовательность за один проход. Точка попадает в
+// узкую полоску, если её нельзя накрыть квадратом 3 × 3 своего цвета.
+// Для каждого квадрата нужны только первый и последний номер засыпки.
+// В тонких местах самого рисунка такого квадрата нет ни при каком срезе.
+function thinSand({mask,domain=mask,stride:w,scale=1},order){
+  const size=3*scale,n=order.length,N=domain.length;
+  const rank=new Int32Array(N).fill(-1);
+  for(let k=0;k<n;k++)rank[order[k]]=k;
+  const lo=new Int32Array(N),hi=new Int32Array(N);
+  const first=new Int32Array(N).fill(n),last=new Int32Array(N).fill(-1);
+  for(const i of order){
+    let a=rank[i],b=a;
+    for(let j=i+1;j<i+size&&a>=0;j++){a=Math.min(a,rank[j]);b=Math.max(b,rank[j])}
+    lo[i]=a;hi[i]=b;
+  }
+  for(const i of order){
+    let a=n,b=-1;
+    for(let j=i;j<i+size*w;j+=w){
+      if(!domain[j]||lo[j]<0){a=-1;break}
+      a=Math.min(a,lo[j]);b=Math.max(b,hi[j]);
+    }
+    if(a<0)continue;
+    for(let j=i;j<i+size*w;j+=w)for(let k=j;k<j+size;k++){
+      last[k]=Math.max(last[k],a);first[k]=Math.min(first[k],b);
+    }
+  }
+  const delta=new Int32Array(n+1);
+  for(const i of order)if(last[i]>=0){delta[last[i]]++;delta[first[i]]--}
+  let peak=0,current=0;
+  for(let k=0;k<n;k++){current+=delta[k];peak=Math.max(peak,current)}
+  return peak/(scale*scale);
 }
 
-function sweepSand({mask,stride,l,t,scale=1},entry,end){
+function pourOrder(free,entry,end){
+  if(free.tail)return free.tail;
+  let best,chosen,score=Infinity;
+  // Сначала изотропный поток. На развилке контура меняем проводимость
+  // вдоль длинной стороны или оставляем выход на другой дальней кромке.
+  for(const [weight,axis] of [[1],[3],[.5],[1,.78],[1,3.93],[1,2.36],[1,5.5],[.001]]){
+    // В очень узких ответвлениях проверяем также поперечное течение.
+    if(weight<.01&&score<50)break;
+    const candidate={...free};
+    let order=sweepSand(candidate,entry,end,weight,axis);
+    if(!order){
+      refineSurface(candidate);
+      order=sweepSand(candidate,entry,end,weight,axis);
+    }
+    if(order.length===(candidate.stride-2)*(candidate.mask.length/candidate.stride-2))return order;
+    const loss=thinSand(candidate,order);
+    if(loss<score){score=loss;chosen=candidate;best=order}
+    if(score<29)break;
+  }
+  Object.assign(free,chosen);
+  return best;
+}
+
+function sweepSand(surface,entry,end,weight,axis){
+  const {mask,stride,l,t,scale=1,coarse}=surface;
   const w=stride,steps=[1,w,-1,-w],N=mask.length;
   function nearest(p){
     let start,best=Infinity;
@@ -5270,6 +5430,7 @@ function sweepSand({mask,stride,l,t,scale=1},entry,end){
   const start=nearest(entry);
   if(start===undefined)return new Int32Array();
   const {d:from,n}=distance(start);
+  if(n===1)return Int32Array.of(start);
   let k=n-1;
   while(steps.every(d=>mask[queue[k]+d]))k--;
   let last=queue[k];
@@ -5278,22 +5439,117 @@ function sweepSand({mask,stride,l,t,scale=1},entry,end){
     const finish=nearest(end);
     if(from[finish]>.75*from[last]&&steps.some(d=>!mask[finish+d]))last=finish;
   }
-  // В вытянутой зоне продвигаемся поперёк длинной оси. Иначе
-  // манхэттенское расстояние оставляет вдоль косого берега тонкую щель.
-  const dx=last%w-start%w,dy=Math.floor(last/w)-Math.floor(start/w);
-  const ax=Math.abs(dx)>1.5*Math.abs(dy)?4*Math.sign(dx):0;
-  const ay=Math.abs(dy)>1.5*Math.abs(dx)?4*Math.sign(dy):0;
-  const offset=(ax<0?4*w:0)+(ay<0?4*N/w:0);
-  const back=distance(last).d,free=mask.slice(),order=new Int32Array(n);
-  let count=0;
-  const buckets=[],queued=new Uint8Array(N);
-  let first=Infinity;
+  if(axis!==undefined&&scale===1){
+    const ax=1.8*Math.cos(axis),ay=1.8*Math.sin(axis),far=from[last]*.55;
+    let best=-Infinity;
+    for(let j=0;j<n;j++){
+      const i=queue[j],score=from[i]+ax*(i%w)+ay*Math.floor(i/w);
+      if(from[i]>=far&&score>best&&steps.some(d=>!mask[i+d])){best=score;last=i}
+    }
+  }
+  if(coarse){
+    const original=surface.end;
+    const cx=original%(w/2+1),cy=Math.floor(original/(w/2+1));
+    last=(2*cy-1)*w+2*cx-1;
+    for(const j of [last+1,last+w,last+w+1]){
+      if(from[j]>from[last]&&steps.some(d=>!mask[j+d]))last=j;
+    }
+    if(steps.every(d=>mask[last+d]))last=[last+1,last+w,last+w+1].find(i=>steps.some(d=>!mask[i+d]));
+  }
+  const rectangle=n===(w-2)*(N/w-2),back=rectangle?distance(last).d:null;
+  const order=new Int32Array(n);
+  // Сглаживаем расстояния внутри контура. На противоположных концах
+  // значения закреплены, по краям учитываем только соседей внутри зоны.
+  const field=new Float64Array(N),degree=new Uint8Array(N);
+  let m=0;
+  for(let i=0;i<N;i++)if(mask[i]){
+    if(rectangle)field[i]=from[i]-back[i];
+    if(i!==start&&i!==last){
+      queue[m++]=i;
+      degree[i]=mask[i-1]+mask[i+1]+mask[i+w]+mask[i-w];
+    }
+  }
+  if(coarse){
+    for(let k=0;k<m;k++){
+      const i=queue[k];
+      field[i]=coarse[Math.ceil((i%w)/2)+Math.ceil((i/w|0)/2)*(w/2+1)];
+    }
+    field[start]=0;field[last]=1;
+    for(let k=0;k<6;k++)for(let j=0;j<m;j++){
+      const i=queue[j];field[i]=(field[i-1]+field[i+1]+field[i-w]+field[i+w])/degree[i];
+    }
+    delete surface.coarse;delete surface.end;
+  }else if(!rectangle){
+    const across=w>N/w;
+    if(across){
+      m=0;
+      for(let x=1;x<w-1;x++)for(let i=x+w;i<N;i+=w){
+        if(mask[i]&&i!==start&&i!==last)queue[m++]=i;
+      }
+    }
+    // Уравнение Лапласа. Убираем из матрицы пустые точки и оба конца,
+    // храним только узкую полосу между соседними строками растра.
+    const index=new Int32Array(N).fill(-1);
+    for(let j=0;j<m;j++)index[queue[j]]=j;
+    let width=1;
+    for(let j=0;j<m;j++){
+      const up=index[queue[j]-(across?1:w)];
+      if(up>=0)width=Math.max(width,j-up);
+    }
+    const pitch=width+1,a=new Float64Array(pitch*m),b=new Float64Array(m);
+    for(let j=0;j<m;j++){
+      const i=queue[j],row=j*pitch;
+      for(const d of steps)if(mask[i+d]){
+        const k=index[i+d];
+        const conductance=(Math.abs(d)===1)===across?weight:1;
+        a[row]+=conductance;
+        if(k>j)a[row+k-j]=-conductance;
+        if(i+d===last)b[j]+=conductance;
+      }
+    }
+    for(let j=0;j<m;j++){
+      const row=j*pitch,span=Math.min(width,m-1-j),inv=1/a[row];
+      for(let h=1;h<=span;h++){
+        const f=a[row+h]*inv;
+        if(!f)continue;
+        b[j+h]-=f*b[j];
+        const p=row+h*width;
+        for(let k=h;k<=span;k++)a[p+k]-=f*a[row+k];
+      }
+    }
+    for(let j=m-1;j>=0;j--){
+      const row=j*pitch,span=Math.min(width,m-1-j);
+      for(let h=1;h<=span;h++)b[j]-=a[row+h]*b[j+h];
+      field[queue[j]]=b[j]/=a[row];
+    }
+    field[start]=0;field[last]=1;
+  }
+  order.set(queue.subarray(0,m),1);order[0]=start;order[n-1]=last;
+  order.subarray(1,n-1).sort((i,j)=>field[i]-field[j]||from[i]-from[j]);
+  // На узком перешейке округление может отделить точку. В таком
+  // случае сохраняем гладкий порядок как приоритет роста от борта.
+  const rank=new Int32Array(N);
+  for(let k=0;k<n;k++)rank[order[k]]=k;
+  let valid=true;
+  for(let k=0;k<n&&valid;k++){
+    const i=order[k];
+    let before=k===0,after=k===n-1;
+    for(const d of steps)if(mask[i+d]){
+      if(rank[i+d]<k)before=true;
+      if(rank[i+d]>k)after=true;
+    }
+    valid=before&&after;
+  }
+  if(valid)return order;
+  let count=0,first=n;
+  const free=mask.slice(),queued=new Uint8Array(n);
   function offer(i){
-    if(!free[i]||i===last||queued[i])return;
-    const key=from[i]-back[i]+back[start]+offset+ax*(i%w)+ay*Math.floor(i/w);
-    (buckets[key]??=[]).push(i);queued[i]=1;
+    if(!free[i]||i===last)return;
+    const key=rank[i];
+    queued[key]=1;
     first=Math.min(first,key);
   }
+  const sorted=order.slice();
   // Если соседи соединены в кольце 3×3, удаление центра не разорвёт
   // белую область. В узле с отверстием возможен и более длинный обход.
   function local(i){
@@ -5337,15 +5593,14 @@ function sweepSand({mask,stride,l,t,scale=1},entry,end){
   offer(start);
   while(count<n-1){
     let i;
-    while(first<buckets.length){
-      const bucket=buckets[first];
-      if(!bucket?.length){first++;continue}
-      const next=bucket.pop();queued[next]=0;
+    while(first<n){
+      if(!queued[first]){first++;continue}
+      const next=sorted[first];queued[first++]=0;
       if(local(next)||(!count||ring.some(d=>!mask[next+d]&&!joined[next+d]))&&around(next)){
         i=next;break;
       }
     }
-    if(i===undefined)return;
+    if(i===undefined){surface.end=last;surface.coarse=field;return}
     order[count++]=i;free[i]=0;touch(i);
     for(const d of steps)offer(i+d);
   }
@@ -5455,20 +5710,16 @@ function arrange(){placeLabels(targets.all,grid(),game.layouts??labels[game.inde
 // Выбираем точку только после фактической разгрузки предшественника.
 // Бронь, опора, количество и ритм списаний остаются прежними. Вся
 // новая траектория, включая отъезд, проходит обычную проверку зазора.
-function targetFreeSand(a,resume){
+function targetFreeSand(a){
   for(const [i,pass] of a.passes.entries()){
-    if(i<(resume?.index??0))continue;
-    // Храним первоначальный вертикальный рейс независимо от того,
-    // сколько раз меняли режим, пока машина ждала дорогу.
     pass.original??={entry:pass.entry,finish:pass.finish,heights:pass.heights,ms:pass.end-pass.start};
     const {entry,finish,heights,ms}=pass.original;
     Object.assign(pass,{entry,finish,heights,pourTime:ms});
     const q=targets.all[pass.id],source=i?a.passes[i-1].finish:a.origin;
     // В короткой зоне без подходящей дуги сохраняем конец первого
     // проезда. Повторное построение по обрезку изменило бы и точку, и курс.
-    const resumeAt=sandSettings.curved&&q.shortFinish;
-    pass.curve=sandSettings.curved&&!resumeAt?pourCurve(q,pass.count,ms,source):null;
-    pass.keepPoint=sandSettings.curved&&!pass.curve;
+    const resumeAt=q.shortFinish;
+    pass.curve=!resumeAt?pourCurve(q,pass.count,ms,source):null;
     if(pass.curve){
       pass.pourTime=pass.curve.ms;
       pass.entry=pass.curve.entry;pass.finish=pass.curve.finish;
@@ -5481,8 +5732,9 @@ function targetFreeSand(a,resume){
       pass.finish={...pass.entry};
       pass.heights=heights.map(()=>pass.entry.y);
     }
+    q.preparePour?.(pass);
   }
-  approach(a,resume);
+  approach(a);
 }
 function updateReturn(a){
   const back=queue.find(b=>b.waitingFor===a);
@@ -5491,41 +5743,18 @@ function updateReturn(a){
 function reservationPath(a){
   return Array.from({length:Math.ceil(a.duration/quantum)+1},(_,i)=>routeBody(a,i*quantum));
 }
-function available(a,ms=0,except=a,delay=0){
+function available(a,delay=0){
   const booked=queue[0]?.launch?[...fleet,queue[0]]:fleet;
-  for(const b of booked)if((b.running||b.launch)&&b!==except){
-    for(let i=ms/quantum,j=(b.ms+delay-(b.launch||0))/quantum;i<a.path.length&&j<b.path.length;i++,j++)
+  for(const b of booked)if((b.running||b.launch)&&b!==a){
+    for(let i=0,j=(b.ms+delay-(b.launch||0))/quantum;i<a.path.length&&j<b.path.length;i++,j++)
       if(j>=0&&gap(a.path[i],b.path[j])<3)return false;
   }
   return true;
 }
-// При смене режима оставляем начатый манёвр и текущую разгрузку.
-// Новые участки бронируем целиком, включая выезд и стоянку.
-function changeDrive(){
-  for(const a of [...fleet,...queue]){
-    if(!a.passes.length)continue;
-    if(!a.running){if(!a.launch)a.path=null;continue}
-    const index=a.passes.findIndex(p=>a.arrive+p.start>a.ms);
-    if(index<0)continue;
-    const prefix=a.moves.filter(m=>m.start<=a.ms);
-    const last=prefix.at(-1);
-    if(!last)continue;
-    const time=Math.max(a.ms,last.end),pose=last.path.at(last.reverse?0:1);
-    const next={...a,steps:a.steps.map(s=>({...s})),passes:a.passes.map((p,i)=>i<index?p:{...p})};
-    for(let wait=0;wait<=4000;wait+=160){
-      targetFreeSand(next,{prefix,time,pose,index,wait});
-      next.path=reservationPath(next);
-      if(!available(next,a.ms,a))continue;
-      Object.assign(a,next);
-      updateReturn(a);
-      break;
-    }
-  }
-}
 function clearPath(a,delay=0){
   if(!a.path&&!a.waitingFor){targetFreeSand(a);updateReturn(a);a.plannedAt=clock}
   a.path??=reservationPath(a);
-  if(!available(a,0,a,delay))return false;
+  if(!available(a,delay))return false;
   // Пока машина уступала дорогу, кучка могла осесть. Перед выездом
   // уточняем точку и проверяем обновлённый путь целиком в том же кадре.
   if(a.plannedAt!==clock&&a.stops.some(s=>s.offset)){
@@ -5645,7 +5874,7 @@ function stepTraffic(dt=quantum){
       if(elapsed>=0&&elapsed<quantum){
         const q=targets.all[pass.id];
         q.lastCurve=pass.curve;
-        q.shortFinish=pass.keepPoint?pass.finish:null;
+        q.shortFinish=pass.curve?null:pass.finish;
       }
       const past=a.ms-a.arrive-pass.end;
       if(past>=0&&past<quantum)heaps.push({pass,c:a.pack.c});
