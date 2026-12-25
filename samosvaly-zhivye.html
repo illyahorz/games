@@ -28,6 +28,7 @@ main.dunes #sand-options{top:calc(var(--controls-y) + 56px)}
 #close-settings{margin-right:-8px}
 .sand-switch{display:grid;grid-template-columns:1fr 1fr;padding:4px;background:#d8e9e7;border-radius:16px}
 .sand-switch button{width:100%;padding:0}
+.sand-switch[aria-labelledby="outline-label"]{grid-template-columns:1fr}
 .sand-switch button[data-sand]{height:110px;padding:4px}
 .chooser canvas{width:100%;height:76px;border-radius:9px;pointer-events:none}
 .sand-switch button[aria-pressed=true]{background:#ffcf54;box-shadow:0 2px #d79424,inset 0 2px #ffe897;color:#163e50}
@@ -57,6 +58,7 @@ button:active{transform:translateY(4px);box-shadow:none}
     <header id="vibration-label">Вибрация</header><div class="sand-switch" role="group" aria-labelledby="vibration-label"><button data-vibration="off">Выкл</button><button data-vibration="on">Вкл</button></div>
     <header id="contour-label">Контур</header><div class="sand-switch" role="group" aria-labelledby="contour-label"><button data-contour="ties">Шпалы</button><button data-contour="calm">Спокойный</button></div>
     <header id="rim-label">Цвет контура</header><div class="sand-switch" role="group" aria-labelledby="rim-label"><button data-rim="zone">Цвет зоны</button><button data-rim="light">Светлый</button></div>
+    <header id="outline-label">Контур зоны</header><div class="sand-switch" role="group" aria-labelledby="outline-label"><button data-outline="thin">Тонкий</button><button data-outline="wide">Широкий, пульсирует</button><button data-outline="pulse">Тонкий, пульсирует</button></div>
     <header id="marks-label">Знаки для дальтоников</header><div class="sand-switch" role="group" aria-labelledby="marks-label"><button data-marks="off">Выкл</button><button data-marks="on">Вкл</button></div>
     <header id="yard-label">Двор</header><div class="sand-switch" role="group" aria-labelledby="yard-label"><button data-yard="classic">Как раньше</button><button data-yard="warm">Тёплый</button></div>
     <header id="shapes-label">Рисунок</header><div class="sand-switch" role="group" aria-labelledby="shapes-label"><button data-shapes="classic">Как раньше</button><button data-shapes="soft">Мягкий</button></div>
@@ -1418,6 +1420,7 @@ const sandSettings=(()=>{
     for(const b of panel.querySelectorAll('[data-vibration]'))b.disabled=true;
   }
   const rim=choice('rim','zone');
+  const outline=choice('outline','thin');
   const contour=choice('contour',defaults.contour,updateRim);
   function updateRim(){
     for(const b of panel.querySelectorAll('[data-rim]'))b.disabled=contour()!=='calm';
@@ -1437,6 +1440,7 @@ const sandSettings=(()=>{
     get vibration(){return vibration()==='on'},
     get calm(){return contour()==='calm'},
     get zoneRim(){return rim()==='zone'},
+    get outline(){return outline()},
     get warm(){return yard()==='warm'},
     get soft(){return shapes()==='soft'},
     get grains(){return sand()==='grains'},get curved(){return drive()==='curve'},get open(){return panel.open}};
@@ -2941,10 +2945,15 @@ function flagTrips(fleet,queue){
   }
   return coming.sort((a,b)=>a.eta-b.eta);
 }
-function hints(g,calm=false,zoneRim=true,pulse,locks){
+function hints(g,calm=false,zoneRim=true,outline='thin',locks){
   const hold=Array.from(holds.values()).at(-1),held=hold?.move;
   const focus=focusZone(game,R,st,targets,held);
-  const small=W<380,lip=small?2:2.5;
+  // Прежняя волна у замка за 1,6 с расширяла белую полосу с 3 до 5,5
+  // поверх основы 5,6. У тонкой основы обе границы на 1,4 точки уже.
+  const small=W<380,wide=outline==='wide';
+  const wave=outline==='thin'?0:1.25*(1-Math.cos(clock*Math.PI/800));
+  const stripe=wide?3+wave:Math.max(2.4,1.6+wave);
+  const width=Math.max(wide?5.6:4.2,stripe+1.8);
   ctx.save();ctx.beginPath();ctx.roundRect(g.x,g.y,g.w,g.h,9);ctx.clip();
   ctx.lineJoin='round';
   function edge(path,width,color){
@@ -2952,7 +2961,6 @@ function hints(g,calm=false,zoneRim=true,pulse,locks){
   }
   // Б1. Привязываем флажок к месту падения и обходим таблички.
   const flags=[],rims=calm?new Map():null;
-  let whiteRim;
   function mark(q,p,at,fall=0){
     if(flags.some(b=>b.q===q||Math.hypot(b.p.x-p.x,b.p.y-p.y)<18))return;
     flags.push({q,p,at,fall});
@@ -2964,20 +2972,18 @@ function hints(g,calm=false,zoneRim=true,pulse,locks){
     ctx.save();
     if(q===focus){
       ctx.shadowColor='#fff19e';ctx.shadowBlur=8;
-      edge(path,6,'#ffbf23');ctx.shadowBlur=0;
+      edge(path,width+1.8,'#ffbf23');ctx.shadowBlur=0;
     }
-    // На снегу добавляем по 0,7 точки к тёмной кромке. При удержании
-    // оставляем место золотой подсветке, как у остальных цветов.
-    const white=st.address&&q.c==='W'&&q!==focus;
-    if(calm&&white)whiteRim={path,color:zoneRim?c:'#fffdf2'};
-    else if(calm){
-      const color=zoneRim?c:'#fffdf2';
-      if(!rims.has(color))rims.set(color,new Path2D());
-      rims.get(color).addPath(path);
+    // На снегу усиливаем только тон кромки. Ширина и фаза общие для всех.
+    const trim=st.address&&q.c==='W'?'#18384a':
+      calm?'#17445acc':'KDG'.includes(q.c)?'#fff6d8':'#1b3849';
+    if(calm){
+      const color=zoneRim?c:'#fffdf2',key=trim+color;
+      if(!rims.has(key))rims.set(key,{path:new Path2D(),trim,color});
+      rims.get(key).path.addPath(path);
     }else{
-      if(white)edge(path,5.6,'#32566a');
-      else edge(path,lip+1.6,'KDG'.includes(q.c)?'#fff6d8':'#1b3849');
-      ctx.setLineDash([small?5:6,3]);edge(path,3,c);
+      edge(path,width,trim);
+      ctx.setLineDash([small?5:6,3]);edge(path,outline==='thin'?3:stripe,c);
     }
     ctx.restore();
     if(q===focus&&!hold.demo){
@@ -2989,21 +2995,8 @@ function hints(g,calm=false,zoneRim=true,pulse,locks){
   }
   // Б16. У смежных зон одного цвета общее ребро рисуем один раз.
   if(calm){
-    for(const rim of rims.values())edge(rim,4.2,'#17445acc');
-    if(whiteRim){
-      edge(whiteRim.path,5.6,'#32566a');
-      edge(whiteRim.path,2.4,whiteRim.color);
-    }
-    for(const [color,rim] of rims)edge(rim,2.4,color);
-  }
-  if(pulse?.size){
-    const width=4.25-1.25*Math.cos(clock*Math.PI/800);
-    for(const id of pulse){
-      const q=targets.all[id];
-      if(q===focus||q.reveal||waitingZone(q))continue;
-      edge(q.path,width+1.8,'KDG'.includes(q.c)?'#fff6d8':'#1b3849');
-      edge(q.path,width,paint[q.c]);
-    }
+    for(const {path,trim} of rims.values())edge(path,width,trim);
+    for(const {path,color} of rims.values())edge(path,stripe,color);
   }
   for(const {pass,eta} of flagTrips(fleet,queue)){
     if(flags.length>=3)break;
@@ -5189,7 +5182,8 @@ function frame(time){
   yardFeel?.entryDust();
   life.surface();
   zoneReveal.update();
-  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,parkingLocks.update(),parkingLocks.obstacles());
+  parkingLocks.update();
+  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,sandSettings.outline,parkingLocks.obstacles());
   askPicture.backdrop();
   scene.ground(guide);
   for(const a of fleet)sandFeel.ground(a);
