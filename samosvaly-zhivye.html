@@ -63,6 +63,7 @@ button:active{transform:translateY(4px);box-shadow:none}
     <header id="yard-label">Двор</header><div class="sand-switch" role="group" aria-labelledby="yard-label"><button data-yard="classic">Как раньше</button><button data-yard="warm">Тёплый</button></div>
     <header id="shapes-label">Рисунок</header><div class="sand-switch" role="group" aria-labelledby="shapes-label"><button data-shapes="classic">Как раньше</button><button data-shapes="soft">Мягкий</button></div>
     <header id="address-label">Адрес машины</header><div class="sand-switch" role="group" aria-labelledby="address-label"><button data-address="working">Рабочая зона</button><button data-address="legacy">Как раньше</button></div>
+    <header id="waiting-label">Ждущие зоны</header><div class="sand-switch" role="group" aria-labelledby="waiting-label"><button data-waiting="lock">Замок</button><button data-waiting="number">Бледное число</button></div>
   </div>
 </dialog>
 </main>
@@ -1091,7 +1092,7 @@ const askPicture=(()=>{
     }
     if(!zone)return false;
     delete zone.reveal;
-    // Ждущая зона откликается числом, но не зовёт машины своего цвета.
+    // Ждущая зона откликается на касание, но не зовёт машины своего цвета.
     const waiting=st.address&&st.address[zone.c]!==zone.id;
     answer={zone,waiting,pack:waiting?null:responder(game,st,zone),at:clock};
     return true;
@@ -1126,7 +1127,8 @@ const askPicture=(()=>{
     const {x,y}=answer.zone.label,k=1+.12*Math.sin((clock-answer.at)*.007);
     ctx.save();ctx.globalAlpha*=answer.alpha;
     ctx.shadowColor='#ffd766';ctx.shadowBlur=14;
-    const w=plateWidth(st.address?st.remaining[answer.zone.id]:answer.zone.n)/2+4*k,h=14+4*k;
+    const lock=answer.waiting&&sandSettings.waitingLocks;
+    const w=(lock?9:plateWidth(st.address?st.remaining[answer.zone.id]:answer.zone.n)/2)+4*k,h=(lock?10:14)+4*k;
     round(x-w,y-h,w*2,h*2,10,null,'#ffbf23',4);
     ctx.restore();
   }
@@ -1426,6 +1428,7 @@ const sandSettings=(()=>{
   const flourish=choice('flourish',defaults.flourish);
   const marks=choice('marks','off');
   const address=choice('address','working',changeAddress);
+  const waiting=choice('waiting','lock');
   const vibration=choice('vibration','off',()=>{
     if(vibration()==='on')try{navigator.vibrate?.(10)}catch{}
   });
@@ -1449,6 +1452,7 @@ const sandSettings=(()=>{
   panel.onclick=e=>{if(e.target===panel)panel.close()};
   return {
     get working(){return address()==='working'},
+    get waitingLocks(){return waiting()==='lock'},
     get flourish(){return flourish()==='on'},
     get marks(){return marks()==='on'},
     get vibration(){return vibration()==='on'},
@@ -2707,6 +2711,10 @@ function placeLabels(groups,g,layouts){
     // ту же линию к ней, что и на маленьких фрагментах пингвина.
     const moved=layout.pointToZone&&(Math.abs(ax-bx)>12||Math.abs(ay-by)>14);
     q.label={x:bx,y:by,w:width,h:28,font:16,anchor:r||moved?{x:ax,y:ay,r:r||2.5}:null};
+    // Замок уже таблички. Если он не накрывает точку зоны, продлеваем
+    // указатель до него, не сдвигая само число при открытии.
+    q.lockLabel=!q.label.anchor&&Math.hypot(ax-bx,ay-by)>7?
+      {x:bx,y:by,anchor:{x:ax,y:ay,r:2}}:null;
     placed.push(q);
   }
 }
@@ -3134,12 +3142,34 @@ function paintPlate(n,c,x,y,w,h,font){
   round(x-w/2+2.5,y-h/2+2.5,w-5,h-5,4,paint[c]);
   text(n,x,y,font,'white',4,'#183247');
 }
+// У ждущей зоны свой цвет и открытая подложка. Круг с жёлтым замком
+// остаётся только у пары «стоянка — закрытая зона».
+function drawWaitingLock(q,age){
+  const {x,y}=q.label,k=q.cells.length<10 ? .78 : 1;
+  const open=smooth(clamp(age/160)),dark='#18364a',light='#fffbee';
+  ctx.save();
+  ctx.translate(x,y);ctx.scale(k,k);
+  ctx.save();ctx.translate(-3.5,-1);ctx.rotate(-.85*open);
+  ctx.beginPath();ctx.moveTo(0,1);ctx.lineTo(0,-3);
+  ctx.arc(3.5,-3,3.5,Math.PI,2*Math.PI);ctx.lineTo(7,1);
+  ctx.lineCap='round';ctx.lineWidth=4.5;ctx.strokeStyle=light;ctx.stroke();
+  ctx.lineWidth=2.4;ctx.strokeStyle=dark;ctx.stroke();
+  ctx.restore();
+  round(-7,-1.5,14,10,3,paint[q.c],light,3.5);
+  round(-7,-1.5,14,10,3,null,dark,1.65);
+  const key='KDG'.includes(q.c)?light:dark;
+  oval(0,2.8,1.55,1.55,key);
+  round(-.85,3,1.7,3,.65,key);
+  ctx.restore();
+}
 function regionNumbers(){
   ctx.save();
-  const opacity=ctx.globalAlpha;
-  for(const q of groups)if(q.label.anchor&&(st.address||!q.reveal)){
-    const {label}=q;
-    ctx.globalAlpha=waitingZone(q)?opacity*.65:opacity;
+  const opacity=ctx.globalAlpha,locks=st.address&&sandSettings.waitingLocks;
+  for(const q of groups){
+    const waiting=waitingZone(q);
+    const label=locks&&waiting&&q.lockLabel||q.label;
+    if(!label.anchor||!st.address&&q.reveal)continue;
+    ctx.globalAlpha=waiting?opacity*.65:opacity;
     const end=leader(label,trucks);
     ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(end.x,end.y);
     ctx.lineWidth=3.5;ctx.strokeStyle='#fffce7d9';ctx.stroke();
@@ -3151,7 +3181,27 @@ function regionNumbers(){
     }
   }
   for(const q of groups){
-    ctx.globalAlpha=waitingZone(q)?opacity*.65:opacity;
+    const waiting=waitingZone(q);
+    // Один объект q живёт весь уровень. Только показанный замок может
+    // открыться, смена настройки и перезапуск не создают ложных открытий.
+    let appear=1;
+    if(!locks){
+      if(q.unlockAt!==undefined)delete q.unlockAt;
+    }else if(waiting){
+      q.unlockAt=null;
+      appear=0;
+      ctx.globalAlpha=opacity;
+      drawWaitingLock(q,0);
+    }else if(q.unlockAt!==undefined){
+      q.unlockAt??=clock;
+      const age=clock-q.unlockAt;
+      if(age<260){
+        appear=smooth(clamp((age-160)/100));
+        ctx.globalAlpha=opacity*(1-appear);
+        drawWaitingLock(q,age);
+      }else delete q.unlockAt;
+    }
+    ctx.globalAlpha=opacity*(waiting ? .65 : appear);
     const {c,label:{x,y,font}}=q,n=st.address?st.remaining[q.id]:q.n;
     const {w,h}=plateSize(st.address?{n}:q,clock);
     const reveal=!st.address&&q.reveal;
@@ -3160,7 +3210,7 @@ function regionNumbers(){
       oval(x,y+9,14,3.5,'#3a211044');
       ctx.save();ctx.translate(0,reveal.dy);
     }
-    drawPlate(n,c,x,y,w,h,font,waitingZone(q)?q:null);
+    if(appear)drawPlate(n,c,x,y,w,h,font,waiting?q:null);
     if(reveal)ctx.restore();
     if(typeof sandSettings!=='undefined'&&sandSettings.marks)colorMarks.field(targets.all[q.id]);
     chips.push(rect(x-w/2,y-h/2+(reveal?.dy??0),w,h));
