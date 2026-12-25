@@ -1101,10 +1101,30 @@ function responder(game,st,q){
     if(stops[0]?.id===q.id)return pack;
   }
 }
+// Ищем первый доступный участок под одним из въездов. Если сам
+// проход закрыт на нескольких ярусах, показываем то, что можно засыпать сейчас.
+function blocker(game,left,id){
+  const choices=new Map();
+  function find(id){
+    if(choices.has(id))return choices.get(id);
+    let best;
+    for(const {below} of game.zones[id].windows){
+      const need=new Set();
+      for(const i of below)if(left[i]){
+        need.add(i);
+        for(const j of find(i))need.add(j);
+      }
+      if(!best||need.size<best.size)best=need;
+    }
+    choices.set(id,best);
+    return best;
+  }
+  return [...find(id)].filter(i=>R.open(game,left,i)).sort((a,b)=>left[a]-left[b]||a-b)[0];
+}
 const askPicture=(()=>{
-  let answer;
+  let answer,help,probe;
   function ask(p){
-    answer=null;
+    answer=help=null;
     let best=Infinity,zone;
     const plates=st.address&&sandSettings.ticking&&plateOrders===groups?visiblePlates:groups;
     for(const plate of plates){
@@ -1113,6 +1133,15 @@ const askPicture=(()=>{
       if(!st.address&&q.reveal?.t<550)continue;
       const x=p.x-label.x,y=p.y-label.y-(st.address?0:q.reveal?.dy??0),d=x*x+y*y;
       if(Math.abs(x)<=22&&Math.abs(y)<=22&&d<best){zone=q;best=d}
+    }
+    if(game.near&&(!zone||best>14*14)){
+      probe??=document.createElement('canvas').getContext('2d');
+      const q=targets.all.find(b=>b.n&&!zoneReveal.visible(b)&&probe.isPointInPath(b.path,p.x,p.y));
+      if(q){
+        const id=blocker(game,targets.visible,q.id);
+        if(id!==undefined)help={zone:targets.all[id],at:clock};
+        return true;
+      }
     }
     if(!zone)return false;
     // Число ещё убывает, но весь остаток уже в пути. Не зовём вторую машину.
@@ -1155,7 +1184,16 @@ const askPicture=(()=>{
     round(x-w,y-h,w*2,h*2,10,null,'#ffbf23',4);
     ctx.restore();
   }
-  return {ask,update,truck,backdrop,number,clear(){answer=null}};
+  function obstacle(){
+    if(!help)return;
+    const t=clock-help.at;
+    if(!help.zone.n||t>=1000){help=null;return}
+    ctx.save();ctx.globalAlpha*=Math.min(1,t/130,(1000-t)/180);ctx.lineJoin='round';
+    ctx.lineWidth=4.7;ctx.strokeStyle='#734727';ctx.stroke(help.zone.path);
+    ctx.lineWidth=2.7;ctx.strokeStyle='#fff9b2';ctx.stroke(help.zone.path);
+    ctx.restore();
+  }
+  return {ask,update,truck,backdrop,number,obstacle,clear(){answer=help=null}};
 })();
 // А1. Выборка точек нужна только на время росчерка. Проходим те же
 // кривые, что и у постоянной границы, от стыка с закрытой зоной.
@@ -1279,291 +1317,6 @@ const zoneReveal=(()=>{
     return path;
   }
   return {update,trace,splash,visible,get open(){return open}};
-})();
-// 2В. Для проезда нужно освободить один коридор целиком. Внутри него
-// могут быть зоны со своим боковым въездом. Добавляем их препятствия
-// в то же множество, чтобы общую засыпку не посчитать дважды.
-function parkingLink(R,game,left,pack,working=false,bay=0){
-  if(!pack)return;
-  const ids=game.byColor[pack.c].filter(id=>left[id]);
-  if(ids.some(id=>R.open(game,left,id)))return;
-  let best;
-  const seen=new Set();
-  function check(need){
-    if(best&&need.size>best.count)return;
-    const key=[...need].sort((a,b)=>a-b).join(',');
-    if(seen.has(key))return;
-    seen.add(key);
-    const after=left.slice();
-    for(const id of need)after[id]=0;
-    // Как в neighbours, зависимости направлены вниз и не имеют циклов.
-    for(const id of need)if(!R.entrance(game.zones[id],after)){
-      if(!best||need.size<best.count)expand(id,need);
-      return;
-    }
-    const first=[...need].filter(id=>R.open(game,left,id))
-      .sort((a,b)=>left[a]-left[b]||a-b)[0];
-    if(best&&need.size===best.count&&(left[first]>left[best.first]||
-      left[first]===left[best.first]&&first>=best.first))return;
-    // Один проезд может открыть сразу несколько зон того же цвета.
-    const stops=[];
-    R.pour(game,after,pack,-1-bay,stops,working?R.mode(game,{remaining:after},true).address:null);
-    best={first,target:stops[0].id,count:need.size};
-  }
-  function expand(id,need){
-    for(const {below} of game.zones[id].windows){
-      const next=new Set(need);
-      for(const i of below)if(left[i])next.add(i);
-      check(next);
-    }
-  }
-  for(const id of ids)expand(id,[]);
-  return best;
-}
-
-// Резервируем место и для подскока, и для поднятой дужки.
-function lockBox({x,y,r}){
-  const d=r+2;
-  return {x:x-d,y:y-d,w:2*d,h:2*d};
-}
-function lockSpot(points,area,occupied,radii=[11,9]){
-  for(const r of radii){
-    const d=r+2;
-    for(const {x,y} of points){
-      if(x-d<area.x||y-d<area.y||x+d>area.x+area.w||y+d>area.y+area.h)continue;
-      if(occupied.some(b=>x+d>b.x&&x-d<b.x+b.w&&y+d>b.y&&y-d<b.y+b.h))continue;
-      return {x,y,r};
-    }
-  }
-}
-function bayLockPoints({x,y},i){
-  const side=i===2?-1:1;
-  return [[22,-25],[24,-19],[30,-20],[30,-9],[-23,-24],[-30,-14],[32,0],[-32,0],[32,13],[-32,13]]
-    .map(([dx,dy])=>({x:x+side*dx,y:y+dy}));
-}
-// Используем настоящую кривую границы даже для мелких деталей рисунка.
-// Проверка выполняется один раз на форму зоны, без чтения пикселей кадра.
-const siteCache=new WeakMap();
-let signProbe;
-function signSites(q,g,width){
-  if(siteCache.has(q.path))return siteCache.get(q.path);
-  const pen=signProbe??=document.createElement('canvas').getContext('2d');
-  pen.lineJoin='round';
-  function clear({x,y},r){
-    if(!pen.isPointInPath(q.path,x,y))return false;
-    // Вогнутые участки толстой обводки могут пересечься. Проверяем
-    // также сам зазор в шесть точек и край кружка по окружности.
-    pen.lineWidth=12;
-    if(r>=6&&pen.isPointInStroke(q.path,x,y))return false;
-    pen.lineWidth=2*r;
-    if(pen.isPointInStroke(q.path,x,y))return false;
-    for(let i=0;i<16;i++){
-      const a=i*Math.PI/8;
-      if(!pen.isPointInPath(q.path,x+r*Math.cos(a),y+r*Math.sin(a)))return false;
-    }
-    return true;
-  }
-  const cells=q.cells.map(i=>({x:g.x+(i%width+.5)*g.cw,y:g.y+(Math.floor(i/width)+.5)*g.ch}));
-  const center={x:cells.reduce((s,p)=>s+p.x,0)/cells.length,y:cells.reduce((s,p)=>s+p.y,0)/cells.length};
-  const distance=p=>(p.x-center.x)**2+(p.y-center.y)**2;
-  const points=[center,...cells.sort((a,b)=>distance(a)-distance(b))];
-  const inside=points.filter(p=>clear(p,6.4));
-  // У мелких деталей сглаживание иногда переносит всю область за
-  // пределы центров исходных клеток. Ищем конец ножки по самой форме.
-  let anchor=inside.find(p=>clear(p,11))||inside[0]||points.find(p=>clear(p,2));
-  if(!anchor){
-    const extra=[q.label.anchor||q.label,...points];
-    for(const d of [2,4,6,8,12,16,24,32])for(const p of points)
-      for(let i=0;i<16;i++)extra.push({x:p.x+d*Math.cos(i*Math.PI/8),y:p.y+d*Math.sin(i*Math.PI/8)});
-    anchor=extra.find(p=>clear(p,2))||extra.find(p=>pen.isPointInPath(q.path,p.x,p.y));
-  }
-  // Край таблички скруглён на 6,5 точки. Проверяем прямые стороны
-  // и углы по той же кривой, которой нарисован шов на экране.
-  function contains(x,y,w,h){
-    for(const i of [-1,1])for(const j of [-1,1]){
-      for(const [dx,dy] of [[1.7,1.7],[5,0],[0,5],[w/2,0],[0,h/2]])
-        if(!pen.isPointInPath(q.path,x+i*(w/2-dx),y+j*(h/2-dy)))return false;
-    }
-    return true;
-  }
-  const sites={inside,anchor:{...anchor,r:2.3},clear,contains};
-  siteCache.set(q.path,sites);
-  return sites;
-}
-function signCallout(anchor,w,h,fits,fallback){
-  for(let d=8;d<=130;d+=5)for(let i=0;i<16;i++){
-    const a=i*Math.PI/8;
-    const p={x:anchor.x+Math.sin(a)*(w/2+d),y:anchor.y-Math.cos(a)*(h/2+d)};
-    if((Math.abs(p.x-anchor.x)>w/2+5||Math.abs(p.y-anchor.y)>h/2+5)&&fits(p))return p;
-  }
-  return fallback;
-}
-function parkingSign(q,area,avoid,points){
-  const {inside,anchor,clear}=q.signSites();
-  for(const r of [11,9,7]){
-    const spot=lockSpot(inside.filter(p=>clear(p,r)),area,avoid,[r]);
-    if(spot)return spot;
-  }
-  const fits=p=>!!lockSpot([p],area,avoid,[9]);
-  const p=signCallout(anchor,18,18,fits,lockSpot(points,area,avoid,[9]));
-  if(p)return {x:p.x,y:p.y,r:9,anchor};
-}
-function zoneLockPoints(q,g,width){
-  const p=q.label.anchor||q.label;
-  const cells=q.cells.map(i=>({x:g.x+(i%width+.5)*g.cw,y:g.y+(Math.floor(i/width)+.5)*g.ch}));
-  const dist=b=>(b.x-p.x)**2+(b.y-p.y)**2;
-  const points=[p,...cells.sort((a,b)=>dist(a)-dist(b))];
-  // На маленькой зоне при открытии уже стоит собственное число.
-  for(const r of [6,12,18,24,30,36,42,48,54,60])for(let i=0;i<16;i++){
-    const a=i*Math.PI/8;
-    points.push({x:p.x+Math.sin(a)*r,y:p.y-Math.cos(a)*r});
-  }
-  return points;
-}
-if(typeof module!=='undefined')module.exports={parkingLink,lockSpot,bayLockPoints,zoneLockPoints};
-
-// На поле и у машины один знак. При смене рабочего адреса дужка
-// откидывается в сторону, у стоянки сохраняем прежний подъём.
-function paintLock(x,y,k,open,fade=0,flip=false,drawRing){
-  ctx.save();ctx.translate(x,y);ctx.scale(k,k);
-  if(fade)ctx.globalAlpha*=1-fade;
-  oval(0,0,11,11,'#fffbee');oval(0,0,9,9,'#17344a');
-  drawRing?.();
-  const rise=(flip?1.5:4)*open;
-  ctx.save();ctx.translate(-3,-1-rise);ctx.rotate((flip?-1.25:-.48)*open);
-  ctx.strokeStyle='#ffdb37';ctx.lineCap='round';ctx.lineWidth=2;
-  ctx.beginPath();ctx.moveTo(0,1+rise);ctx.lineTo(0,-2);
-  ctx.arc(3,-2,3,Math.PI,2*Math.PI);ctx.lineTo(6,1);ctx.stroke();ctx.restore();
-  round(-5,-1,10,7,1.5,'#ffdb37');
-  oval(0,2,1.2,1.2,'#17344a');round(-.6,2,1.2,2.5,.5,'#17344a');
-  ctx.restore();
-}
-
-const parkingLocks=(()=>{
-  let board,previous,visible,parked=[],badges=new Map();
-  const pulse=new Set();
-  let pending=false,showWaiting=false,plates;
-  function update(waitingLocks=false,numbers=groups){
-    if(board!==field){
-      board=field;previous=null;badges.clear();
-    }
-    if(plates===numbers&&showWaiting===waitingLocks&&previous===groups&&visible===targets.groups&&bays.every((p,i)=>p===parked[i]))return pulse;
-    showWaiting=waitingLocks;plates=numbers;
-    previous=groups;visible=targets.groups;parked=bays.slice();pulse.clear();
-    const next=new Map();
-    function add(key,points,zone){
-      const old=badges.get(key);
-      if(old&&old.opened==null)next.set(key,old);
-      else{
-        next.set(key,{points:points(),zone,at:clock});
-        pending=true;
-      }
-    }
-    for(const [i,pack] of parked.entries()){
-      if(!pack)continue;
-      // Заказ мог уже освободить карман, хотя на экране машина
-      // ещё ждёт проезда. Для неё точное место уже записано в рейсе.
-      const booked=st.address&&queue.find(a=>a.from===i&&!a.waitingFor)?.stops[0];
-      let q;
-      if(booked){
-        if(showWaiting?!st.remaining[booked.id]||R.open(game,st.remaining,booked.id):R.open(game,targets.visible,booked.id))continue;
-        q=targets.all[booked.id];
-      }else{
-        const link=parkingLink(R,game,st.address?st.remaining:targets.visible,pack,!!st.address,i);
-        if(!link)continue;
-        q=targets.all[link.target];
-        pulse.add(st.address&&!game.near?st.address[game.zones[link.first].c]:link.first);
-      }
-      add(pack,()=>bayLockPoints(stall(i),i));
-      if(!next.has(q))add(q,()=>zoneLockPoints(q,grid(),game.w),q);
-    }
-    for(const [key,b] of badges)if(!next.has(key)){
-      // Смена кратчайшего пути ещё не означает, что проезд открыт.
-      if(b.opened==null&&!groups.some(q=>q.c===key.c)&&!visible.some(q=>q.c===key.c))continue;
-      b.opened??=clock;
-      next.set(key,b);
-    }
-    // Пока поле уже показывает свой замок (включая открытие), не оставляем
-    // у этой зоны второй значок от припаркованной машины или его след.
-    if(showWaiting)for(const q of targets.all)
-      if(!st.remaining[q.id]||groups.includes(q))next.delete(q);
-    // После нового заказа табличка может занять запасное место, выбранное
-    // раньше на тесной карте. Только тогда ищем место для выноски ещё раз.
-    if(showWaiting||plates!==groups)for(const b of next.values())if(b.zone&&b.spot){
-      const p=b.spot;
-      if(plates.some(({label:l})=>Math.abs(l.x-p.x)<l.w/2+14&&Math.abs(l.y-p.y)<28)){
-        b.points=zoneLockPoints(b.zone,grid(),game.w);
-        delete b.spot;pending=true;
-      }
-    }
-    badges=next;
-    return pulse;
-  }
-  // Сначала резервируем уже стоящие замки, даже если очередность
-  // машин изменилась. На месте будущей таблички замка быть не должно.
-  function place(flags){
-    const occupied=[...flags,...colorMarks.bounds];
-    for(const b of badges.values())if(b.spot)occupied.push(lockBox(b.spot));
-    // На стоянке обходим только собственный номер и знак под ним.
-    // Проезжающие машины рисуются выше, их проекция сюда не попадает.
-    for(const [i,pack] of parked.entries())if(pack){
-      const {x,y}=stall(i);
-      occupied.push({x:x-16,y:y-39,w:32,h:58});
-    }
-    for(const b of badges.values())if(b.points){
-      if(b.zone?.signSites){
-        const avoid=occupied.concat(plates.map(({label:l})=>({x:l.x-l.w/2-5,y:l.y-l.h/2-1,w:l.w+10,h:l.h+2})));
-        b.spot=parkingSign(b.zone,picture,avoid,b.points);
-      }else if(b.zone){
-        // Один заказ может пройти сразу несколько зон. Обходим даже
-        // те будущие числа, которые ещё не видны над запертой зоной.
-        const fixed=[],later=[];
-        for(const plate of plates)if(plate.zone||!groups.includes(plate)){
-          const l=plate.label;
-          fixed.push({x:l.x-l.w/2-1,y:l.y-15,w:l.w+2,h:30});
-        }
-        for(const q of targets.all)if(q.n&&(st.address||!q.windows.every(w=>w.below.includes(b.zone.id)))){
-          const l=q.label;
-          const boxes=q===b.zone||groups.includes(q)?fixed:later;
-          boxes.push({x:l.x-l.w/2-1,y:l.y-15,w:l.w+2,h:30});
-        }
-        const radii=showWaiting?[11]:[11,9];
-        b.spot=lockSpot(b.points,picture,occupied.concat(fixed,later),radii)??
-          lockSpot(b.points,picture,occupied.concat(fixed),radii);
-      }else b.spot=lockSpot(b.points,{x:0,y:0,w:W,h:H},occupied);
-      if(b.spot)occupied.push(lockBox(b.spot));
-      delete b.points;
-    }
-  }
-  function draw(flags){
-    if(!badges.size)return;
-    if(pending){place(flags);pending=false}
-    for(const [key,b] of badges){
-      const age=clock-b.opened;
-      if(age>=500){badges.delete(key);continue}
-      const p=b.spot;
-      if(!p)continue;
-      const t=clamp((clock-b.at)/260),u=b.opened==null?0:smooth(clamp(age/300));
-      const k=p.r/11*(smooth(t)+.24*Math.sin(t*Math.PI));
-      if(p.anchor){
-        ctx.save();if(u)ctx.globalAlpha*=clamp(1-(age-300)/200);
-        ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.anchor.x,p.anchor.y);
-        ctx.lineWidth=2.8;ctx.strokeStyle='#fffbee';ctx.stroke();
-        ctx.lineWidth=1.4;ctx.strokeStyle='#17344a';ctx.stroke();
-        oval(p.anchor.x,p.anchor.y,2.3,2.3,'#17344a');ctx.restore();
-      }
-      paintLock(p.x,p.y,k,u,u?clamp((age-300)/200):0);
-    }
-  }
-  function obstacles(flags){
-    // Нити рисуются под значками. До выбора пути уже должны быть
-    // известны места парных замков, в том числе появившихся в этот кадр.
-    if(flags&&pending){place(flags);pending=false}
-    const boxes=[];
-    for(const b of badges.values())if(b.zone&&b.spot)boxes.push(lockBox(b.spot));
-    return boxes;
-  }
-  return {update,draw,obstacles};
 })();
 
 const sandSettings=(()=>{
@@ -3053,7 +2806,6 @@ function makeField(g,{game,targets,paint}){
   for(const q of targets.all){
     q.maskPath=outline(q,original,masks);
     q.path=joined||soft?outline(q,project,curves):q.maskPath;
-    q.signSites=()=>signSites(q,g,game.w);
     // На общем ребре два противоположных обхода. Заливка их объединяет,
     // а тонкая линия разреза остаётся только на незасыпанной бумаге.
     if(joined)byColor[q.c].addPath(q.path);
@@ -3177,7 +2929,6 @@ function makeField(g,{game,targets,paint}){
     for(const q of next.all){
       const prev=targets.all[q.id];
       q.path=prev.path;q.maskPath=prev.maskPath;
-      q.signSites=()=>signSites(q,g,game.w);
     }
     targets=next;
     while(stages.length)spare.push(stages.pop().edges);
@@ -3224,7 +2975,7 @@ function flagTrips(fleet,queue){
   }
   return coming.sort((a,b)=>a.eta-b.eta);
 }
-function hints(g,calm=false,zoneRim=true,outline='thin',locks,plates=groups,ticking=false){
+function hints(g,calm=false,zoneRim=true,outline='thin',plates=groups,ticking=false){
   const hold=Array.from(holds.values()).at(-1),held=hold?.move;
   const focus=focusZone(game,R,st,targets,held);
   // Прежняя волна у замка за 1,6 с расширяла белую полосу с 3 до 5,5
@@ -3291,23 +3042,15 @@ function hints(g,calm=false,zoneRim=true,outline='thin',locks,plates=groups,tick
     }
     mark(q,point,pass.flagAt??=clock,clamp(-eta/300));
   }
-  const occupied=flags.map(({q,p,at,fall})=>pourFlag(g,p,q.c,at,fall,locks,plates)).filter(Boolean);
+  for(const {q,p,at,fall} of flags)pourFlag(g,p,q.c,at,fall,plates);
   ctx.restore();
-  return occupied;
-}
-// Весь путь появляющегося флажка, включая древко и полотнище.
-function flagBounds(x,y,dx,dy,scale,side,drop){
-  return {x:x+dx-(side>0?4:23)*scale,y:y-drop-dy-6*scale,w:27*scale,h:dy+drop+6*scale+4};
 }
 // В тесном месте сдвигаем флажок целиком, древко остаётся вертикальным.
-function flagFit(g,x,y,labels,locks=[]){
+function flagFit(g,x,y,labels){
   const room=y-g.y;
   let best,least=Infinity;
   const offsets=[[0,30],[10,26],[17,22],[22,17],[0,9],[12,9],[25,10]];
-  // У края поля замок может оставаться ещё полсекунды после открытия.
-  // Даём флагу место за замком, только если ближние позиции заняты.
   for(const size of [1,.8,.65,.5,.4]){
-    if(size===.5&&locks.length)offsets.push([32,15],[38,15],[44,15]);
     const scale=Math.min(size,room/35);
     for(const [shift,rise] of offsets){
       // У самого края для маленького полотнища остаётся место над числом.
@@ -3317,12 +3060,7 @@ function flagFit(g,x,y,labels,locks=[]){
         const dx=shift*side;
         const cx=x+dx+side*11*scale,cy=y-dy+5*scale;
         if(cx-12*scale<g.x||cx+12*scale>g.x+g.w)continue;
-        // Поздний флажок обходит закреплённый замок и при падении.
         let overlap=0;
-        if(locks.length){
-          const f=flagBounds(x,y,dx,dy,scale,side,Math.min(26,room-dy-5*scale));
-          for(const b of locks)if(f.x<b.x+b.w&&f.x+f.w>b.x&&f.y<b.y+b.h&&f.y+f.h>b.y)overlap+=10000;
-        }
         for(const {label:l} of labels){
           const w=l.w/2+12*scale+2-Math.abs(l.x-cx);
           const h=l.h/2+10*scale+2-Math.abs(l.y-cy);
@@ -3335,14 +3073,14 @@ function flagFit(g,x,y,labels,locks=[]){
   }
   return best||{dx:0,dy:Math.min(15,room*.8),scale:Math.min(.5,room/35),side:x<g.x+g.w/2?1:-1};
 }
-function pourFlag(g,{x,y},color,at,fall,locks,plates=groups){
+function pourFlag(g,{x,y},color,at,fall,plates=groups){
   const k=smooth(clamp((clock-at)/250));
   if(!k)return;
   // У верхней кромки до точки порой меньше пикселя. Сдвигаем
   // только рисунок флажка внутрь рамки, сохраняя его читаемый размер.
   x=clamp(x,g.x+2,g.x+g.w-2);
   y=clamp(y,g.y+17.5,g.y+g.h-2);
-  const {side,scale,dx,dy}=flagFit(g,x,y,plates,locks);
+  const {side,scale,dx,dy}=flagFit(g,x,y,plates);
   const drop=Math.min(26,y-g.y-dy-5*scale),base=y-drop*(1-k);
   ctx.save();ctx.translate(x+dx,base);
   ctx.globalAlpha=Math.min(1,k*3)*(1-fall*fall);
@@ -3355,7 +3093,6 @@ function pourFlag(g,{x,y},color,at,fall,locks,plates=groups){
   ctx.quadraticCurveTo(11,-21,1,-17);ctx.closePath();
   ctx.fillStyle=paint[color];ctx.fill();ctx.strokeStyle='KDG'.includes(color)?'#fff6d8':'#17445a';ctx.lineWidth=1.6;ctx.stroke();
   oval(0,-31,2.4,2.4,ivory);ctx.restore();
-  return flagBounds(x,y,dx,dy,scale,side,drop);
 }
 // Clip a leader at its first contact with a projected truck rectangle.
 // If the anchor is under the cab the line ends at the visible edge.
@@ -3656,6 +3393,25 @@ function pathFrom(start){
   }
   return {line:add,turn:angle=>add(Math.abs(angle)*turnRadius,Math.sign(angle)/turnRadius),
     get length(){return length},
+    // Для отъезда та же геометрия. На прямой скорость плавно растёт
+    // от скорости поворота до 3,4 её величины и снова падает перед дугой.
+    cruise(){
+      let distance=0;
+      const route=legs.map(({pose,k,length:start,rate},i)=>{
+        const span=((legs[i+1]?.length??length)-start)*rate;
+        const part={pose,k,span,start:distance};
+        distance+=span/(k?1:3.16);
+        return {...part,end:distance};
+      });
+      return {length:distance,at(t){
+        const d=distance*clamp(t),leg=route.findLast(l=>l.start<=d);
+        if(!leg)return start;
+        const u=d-leg.start;
+        if(leg.k)return sample(leg.pose,u,leg.k);
+        const f=u/(leg.end-leg.start);
+        return sample(leg.pose,u+2.16*(leg.end-leg.start)*ramp(f,.1),0);
+      }};
+    },
     at(t){
       const d=length*clamp(t),leg=legs.findLast(l=>l.length<=d);
       return leg?sample(leg.pose,(d-leg.length)*leg.rate,leg.k):start;
@@ -3738,14 +3494,14 @@ function fieldCrossing(low,high){
   // На дуге скорость центра равна scale, на прямой раньше сразу
   // становилась 7.5. У почти горизонтального переезда один кадр
   // мог вместить и поворот на месте, и весь видимый сдвиг вбок.
-  const arc=Math.abs(turn)*turnRadius,straight=length/7.5*1.5,total=2*arc+straight;
+  const arc=Math.abs(turn)*turnRadius,straight=length/3.4*1.5,total=2*arc+straight;
   // Чем меньше радиус, тем медленнее поворот. При радиусе около
   // нуля за 16 мс машина повернётся максимум на 9.6° вместо 12°.
   return {length:total*mix(1.25,1,scale),at(t){
     const d=t*total,inside=clamp(d-arc,0,straight);
     const u=straight?inside/straight:0;
     // На обоих концах скорость равна скорости дуги. Пиковая
-    // производная smooth равна 1.5, поэтому предел 7.5 сохраняется.
+    // производная smooth равна 1.5, поэтому предел 3.4 сохраняется.
     const along=inside*scale+(length-straight*scale)*smooth(u);
     const p=path.at((d-inside+along/7.5/scale)/path.length);
     return {x:mix(low.x,p.x,scale),y:mix(low.y,p.y,scale),a:p.a};
@@ -3785,12 +3541,27 @@ function connectPours(from,to){
   return best;
 }
 
+// Постоянная скорость между симметричными разгоном и торможением.
+function ramp(u,r){
+  return (u<r?u*u/(2*r):u>1-r?1-r-(1-u)**2/(2*r):u-r/2)/(1-r);
+}
+function cruiseLeg(path,start,reverse,minimum){
+  path=path.cruise?.()??path;
+  const travel=path.length*6.55*.9;
+  const ms=Math.ceil(Math.max(minimum,travel+140,travel/.9));
+  return {path,start,end:start+ms,reverse,pouring:false,ramp:Math.min(.45,Math.max(.1,140/ms))};
+}
 function approach(a){
   a.origin=a.from<0?stage(+a.m):stall(a.from);
   a.moves=[];
-  let time=0,p={...a.origin,a:Math.PI};
+  let time=0,p={...a.origin,a:Math.PI},cruise=a.from>=0;
   function travel(path,reverse=false,ms=0,pouring=false){
     if(a.moves.length&&!pouring&&a.moves.at(-1).reverse!==reverse)time+=40;
+    if(cruise&&!pouring){
+      const leg=cruiseLeg(path,time,reverse,ms||100);
+      a.moves.push(leg);time=leg.end;
+      return;
+    }
     const start=time;
     time+=Math.ceil(Math.max(ms||100,path.length*6.55));
     a.moves.push({path,start,end:time,reverse,pouring});
@@ -3835,14 +3606,14 @@ function approach(a){
     }};
     travel(path,false,Math.ceil(ms),true);
     for(let i=0;i<count;i++)a.steps[first+i].end=time-Math.ceil(ms)+80+(ms-165)*(i+1)/count;
-    pass.end=time-a.arrive;p=finish;
+    pass.end=time-a.arrive;p=finish;cruise=true;
   }
   const bay={...(a.to>=0?stall(a.to):stop(+a.m)),a:Math.PI};
   if(!a.passes.length){
     p={...bay,x:a.origin.x,y:road.y+road.h-68};
     travel(uphill({...a.origin,a:Math.PI},p),false,500);a.arrive=time;
   }
-  a.leave=time;
+  a.leave=time;cruise=true;
   if(p.a!==Math.PI){
     const turn=pourTurn(p);
     travel(turn,true);
@@ -3870,7 +3641,7 @@ function approach(a){
 function position(a,ms){
   const leg=a.moves.find(l=>ms<=l.end)||a.moves.at(-1);
   const u=clamp((ms-leg.start)/(leg.end-leg.start));
-  const t=leg.pouring?u:u<.1?u*u/.18:u>.9?1-(1-u)**2/.18:(u-.05)/.9;
+  const t=leg.pouring?u:ramp(u,leg.ramp??.1);
   const p=leg.path.at(leg.reverse?1-t:t);
   return p;
 }
@@ -5615,10 +5386,10 @@ function returnToBay(first,to){
   const path=pathFrom({...exit,a:-side*Math.PI/2});
   path.line(Math.abs(exit.x-bay.x)-turnRadius);
   path.turn(side*Math.PI/2);path.line(bay.y-exit.y-turnRadius);
-  const duration=Math.ceil(path.length*6.55);
+  const leg=cruiseLeg(path,0,false,100),duration=leg.end;
   return {pack:{c:first.pack.c,n:first.left},left:first.left,from:to,to,waitingFor:first,
     m:first.m,origin:exit,pixels:[],passes:[],steps:[],stops:[],settled:0,
-    arrive:duration,leave:0,duration,moves:[{path,start:0,end:duration,reverse:false}]};
+    arrive:duration,leave:0,duration,moves:[leg]};
 }
 function stage(i){return {...lane(i),y:yardBox.y-15}}
 function tail(i){
@@ -5932,14 +5703,13 @@ function frame(time){
   zoneReveal.update();
   const ticking=st.address&&sandSettings.ticking;
   const plates=ticking?numberPlates():groups.filter(zoneReveal.visible);
-  parkingLocks.update(true,plates);
-  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,sandSettings.outline,parkingLocks.obstacles(),plates,ticking);
+  hints(grid(),sandSettings.calm,sandSettings.zoneRim,sandSettings.outline,plates,ticking);
   askPicture.backdrop();
   scene.ground(guide);
   for(const a of fleet)sandFeel.ground(a);
   life.pop();
   life.wind();
-  parkingLocks.draw(flags);
+  askPicture.obstacle();
   regionNumbers(plates);askPicture.number();zoneReveal.splash();ctx=overlay;
   drawAmounts();
   scene.finish();
