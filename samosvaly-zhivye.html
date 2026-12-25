@@ -1068,13 +1068,15 @@ const askPicture=(()=>{
     answer=null;
     let best=Infinity,zone;
     for(const q of groups){
-      if(st.address?st.address[q.c]!==q.id:q.reveal?.t<550)continue;
+      if(!st.address&&q.reveal?.t<550)continue;
       const x=p.x-q.label.x,y=p.y-q.label.y-(st.address?0:q.reveal?.dy??0),d=x*x+y*y;
       if(Math.abs(x)<=22&&Math.abs(y)<=22&&d<best){zone=q;best=d}
     }
     if(!zone)return false;
     delete zone.reveal;
-    answer={zone,pack:responder(game,st,zone),at:clock};
+    // Ждущая зона откликается числом, но не зовёт машины своего цвета.
+    const waiting=st.address&&st.address[zone.c]!==zone.id;
+    answer={zone,waiting,pack:waiting?null:responder(game,st,zone),at:clock};
     return true;
   }
   function update(){
@@ -1086,7 +1088,7 @@ const askPicture=(()=>{
     answer.hop=Math.abs(Math.sin(Math.min(t,1800)*Math.PI/450))*answer.alpha;
   }
   function truck(pack,p){
-    if(!answer||answer.zone.c!==pack.c)return;
+    if(!answer||answer.waiting||answer.zone.c!==pack.c)return;
     if(!answer.pack){p.y-=3*answer.hop;return}
     if(answer.pack!==pack)return;
     answer.frame=yardFeel?.project(p,truckScale)??{x:p.x,y:p.y};
@@ -2941,6 +2943,7 @@ function hints(g,calm=false,zoneRim=true,pulse,locks){
   }
   // Б1. Привязываем флажок к месту падения и обходим таблички.
   const flags=[],rims=calm?new Map():null;
+  let whiteRim;
   function mark(q,p,at,fall=0){
     if(flags.some(b=>b.q===q||Math.hypot(b.p.x-p.x,b.p.y-p.y)<18))return;
     flags.push({q,p,at,fall});
@@ -2954,12 +2957,17 @@ function hints(g,calm=false,zoneRim=true,pulse,locks){
       ctx.shadowColor='#fff19e';ctx.shadowBlur=8;
       edge(path,6,'#ffbf23');ctx.shadowBlur=0;
     }
-    if(calm){
+    // На снегу добавляем по 0,7 точки к тёмной кромке. При удержании
+    // оставляем место золотой подсветке, как у остальных цветов.
+    const white=st.address&&q.c==='W'&&q!==focus;
+    if(calm&&white)whiteRim={path,color:zoneRim?c:'#fffdf2'};
+    else if(calm){
       const color=zoneRim?c:'#fffdf2';
       if(!rims.has(color))rims.set(color,new Path2D());
       rims.get(color).addPath(path);
     }else{
-      edge(path,lip+1.6,'KDG'.includes(q.c)?'#fff6d8':'#1b3849');
+      if(white)edge(path,5.6,'#32566a');
+      else edge(path,lip+1.6,'KDG'.includes(q.c)?'#fff6d8':'#1b3849');
       ctx.setLineDash([small?5:6,3]);edge(path,3,c);
     }
     ctx.restore();
@@ -2971,9 +2979,12 @@ function hints(g,calm=false,zoneRim=true,pulse,locks){
     }
   }
   // Б16. У смежных зон одного цвета общее ребро рисуем один раз.
-  // Под светлым песком оставляем по 0,9 точки тёмной подводки.
   if(calm){
     for(const rim of rims.values())edge(rim,4.2,'#17445acc');
+    if(whiteRim){
+      edge(whiteRim.path,5.6,'#32566a');
+      edge(whiteRim.path,2.4,whiteRim.color);
+    }
     for(const [color,rim] of rims)edge(rim,2.4,color);
   }
   if(pulse?.size){
