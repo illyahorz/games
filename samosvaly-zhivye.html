@@ -51,6 +51,11 @@ button:active{transform:translateY(4px);box-shadow:none}
       <button data-waiting="thread">Замок с нитью</button>
       <button data-waiting="lock">Просто замок</button>
     </div>
+    <header id="amount-label">Число на зоне</header>
+    <div class="sand-switch" role="group" aria-labelledby="amount-label">
+      <button data-amount="fill">Убывает при засыпке</button>
+      <button data-amount="order">Сразу при касании</button>
+    </div>
     <header id="sand-label">Песок</header>
     <div class="sand-switch" role="group" aria-labelledby="sand-label">
       <button data-sand="heap" aria-label="Песок кучей"><canvas width="224" height="152" aria-hidden="true"></canvas>Кучей</button>
@@ -1101,12 +1106,16 @@ const askPicture=(()=>{
   function ask(p){
     answer=null;
     let best=Infinity,zone;
-    for(const q of groups){
+    const plates=st.address&&sandSettings.ticking&&plateOrders===groups?visiblePlates:groups;
+    for(const plate of plates){
+      const q=plate.zone||plate,label=plate.label;
       if(!st.address&&q.reveal?.t<550)continue;
-      const x=p.x-q.label.x,y=p.y-q.label.y-(st.address?0:q.reveal?.dy??0),d=x*x+y*y;
+      const x=p.x-label.x,y=p.y-label.y-(st.address?0:q.reveal?.dy??0),d=x*x+y*y;
       if(Math.abs(x)<=22&&Math.abs(y)<=22&&d<best){zone=q;best=d}
     }
     if(!zone)return false;
+    // Число ещё убывает, но весь остаток уже в пути. Не зовём вторую машину.
+    if(st.address&&!st.remaining[zone.id])return true;
     delete zone.reveal;
     // Ждущая зона откликается на касание, но не зовёт машины своего цвета.
     const waiting=st.address&&st.address[zone.c]!==zone.id;
@@ -1150,10 +1159,10 @@ const askPicture=(()=>{
   }
   function number(){
     if(!answer||answer.waiting&&sandSettings.waiting!=='number')return;
-    const {x,y}=answer.zone.label,k=1+.12*Math.sin((clock-answer.at)*.007);
+    const {x,y}=st.address&&sandSettings.ticking&&answer.zone.countLabel||answer.zone.label,k=1+.12*Math.sin((clock-answer.at)*.007);
     ctx.save();ctx.globalAlpha*=answer.alpha;
     ctx.shadowColor='#ffd766';ctx.shadowBlur=14;
-    const w=plateWidth(st.address?st.remaining[answer.zone.id]:answer.zone.n)/2+4*k,h=14+4*k;
+    const w=plateWidth(st.address&&!sandSettings.ticking?st.remaining[answer.zone.id]:answer.zone.n)/2+4*k,h=14+4*k;
     round(x-w,y-h,w*2,h*2,10,null,'#ffbf23',4);
     ctx.restore();
   }
@@ -1325,13 +1334,13 @@ function paintLock(x,y,k,open,fade=0,flip=false){
 const parkingLocks=(()=>{
   let board,previous,visible,parked=[],badges=new Map();
   const pulse=new Set();
-  let pending=false,showWaiting=false;
-  function update(waitingLocks=false){
+  let pending=false,showWaiting=false,plates;
+  function update(waitingLocks=false,numbers=groups){
     if(board!==field){
       board=field;previous=null;badges.clear();
     }
-    if(showWaiting===waitingLocks&&previous===groups&&visible===targets.groups&&bays.every((p,i)=>p===parked[i]))return pulse;
-    showWaiting=waitingLocks;
+    if(plates===numbers&&showWaiting===waitingLocks&&previous===groups&&visible===targets.groups&&bays.every((p,i)=>p===parked[i]))return pulse;
+    showWaiting=waitingLocks;plates=numbers;
     previous=groups;visible=targets.groups;parked=bays.slice();pulse.clear();
     const next=new Map();
     function add(key,points,zone){
@@ -1372,9 +1381,9 @@ const parkingLocks=(()=>{
       if(st.address[q.c]!==q.id||q.unlockAt!==undefined)next.delete(q);
     // После нового заказа табличка может занять запасное место, выбранное
     // раньше на тесной карте. Только тогда ищем место для выноски ещё раз.
-    if(showWaiting)for(const b of next.values())if(b.zone&&b.spot){
+    if(showWaiting||plates!==groups)for(const b of next.values())if(b.zone&&b.spot){
       const p=b.spot;
-      if(groups.some(({label:l})=>Math.abs(l.x-p.x)<l.w/2+14&&Math.abs(l.y-p.y)<28)){
+      if(plates.some(({label:l})=>Math.abs(l.x-p.x)<l.w/2+14&&Math.abs(l.y-p.y)<28)){
         b.points=zoneLockPoints(b.zone,grid(),game.w);
         delete b.spot;pending=true;
       }
@@ -1398,6 +1407,10 @@ const parkingLocks=(()=>{
         // Один заказ может пройти сразу несколько зон. Обходим даже
         // те будущие числа, которые ещё не видны над запертой зоной.
         const fixed=[],later=[];
+        for(const plate of plates)if(plate.zone||!groups.includes(plate)){
+          const l=plate.label;
+          fixed.push({x:l.x-l.w/2-1,y:l.y-15,w:l.w+2,h:30});
+        }
         for(const q of targets.all)if(q.n&&(st.address||!q.windows.every(w=>w.below.includes(b.zone.id)))){
           const l=q.label;
           const boxes=q===b.zone||groups.includes(q)?fixed:later;
@@ -1478,6 +1491,7 @@ const sandSettings=(()=>{
   // Страницы сравнения делят хранилище. Вид в ссылке действует только в этой вкладке.
   const compare=new Map([['chislo','number'],['kolco','ring'],['nit','thread'],['zamok','lock']]);
   const waiting=choice('waiting','ring',null,compare.get(new URLSearchParams(location.search).get('zhdut')));
+  const amount=choice('amount','fill');
   const vibration=choice('vibration','off',()=>{
     if(vibration()==='on')try{navigator.vibrate?.(10)}catch{}
   });
@@ -1502,6 +1516,7 @@ const sandSettings=(()=>{
   return {
     get working(){return address()==='working'},
     get waiting(){return waiting()},
+    get ticking(){return amount()==='fill'},
     get flourish(){return flourish()==='on'},
     get marks(){return marks()==='on'},
     get vibration(){return vibration()==='on'},
@@ -2739,6 +2754,26 @@ function plateSize(q,now){
   const k=t<90?1+(q.n<=5?mix(.05,.17,(5-q.n)/4):.05*Math.abs(Math.sin(now/110)))*(1-smooth(clamp((t-45)/45))):1;
   return {w:Math.min(w*k,w+2),h:Math.min(28*k,30)};
 }
+function freeLabel(x,y,width,g,boxes){
+  const left=g.x+width/2+1.01,right=g.x+g.w-width/2-1.01,top=g.y+15.01,bottom=g.y+g.h-15.01;
+  const px=Math.max(left,Math.min(right,x)),py=Math.max(top,Math.min(bottom,y));
+  const fits=(x,y)=>boxes.every(b=>Math.abs(b.x-x)>=(b.w+width)/2+3||Math.abs(b.y-y)>=b.h/2+17);
+  let best=Infinity,bx=px,by=py;
+  if(!fits(px,py)){
+    const xs=[px],ys=[py];
+    for(const b of boxes){
+      const d=(b.w+width)/2+3.01;
+      xs.push(b.x-d,b.x+d);ys.push(b.y-b.h/2-17.01,b.y+b.h/2+17.01);
+    }
+    for(const u of xs)for(const v of ys){
+      const d=(u-px)**2+(v-py)**2;
+      if(d<best&&u>=left&&u<=right&&v>=top&&v<=bottom&&fits(u,v)){
+        best=d;bx=u;by=v;
+      }
+    }
+  }
+  return {x:bx,y:by};
+}
 function placeLabels(groups,g,layouts){
   if(groups.every(q=>q.label))return;
   const w=g.w??g.cw*48,h=g.h??g.ch*56;
@@ -2757,24 +2792,8 @@ function placeLabels(groups,g,layouts){
     const {x,y,dx=0,dy=0,r}=layout.items[q.id];
     const ax=g.x+x*w/layout.w,ay=g.y+y*h/layout.h;
     const width=plateWidth(q.cells.length);
-    const left=g.x+width/2+1.01,right=g.x+w-width/2-1.01,top=g.y+15.01,bottom=g.y+h-15.01;
-    const px=Math.max(left,Math.min(right,ax+dx)),py=Math.max(top,Math.min(bottom,ay+dy));
     const boxes=placed.filter(b=>!near||near[q.id][b.id]).map(b=>b.label);
-    const fits=(x,y)=>boxes.every(b=>Math.abs(b.x-x)>=(b.w+width)/2+3||Math.abs(b.y-y)>=31);
-    let best=Infinity,bx=px,by=py;
-    if(!fits(px,py)){
-      const xs=[px],ys=[py];
-      for(const b of boxes){
-        const d=(b.w+width)/2+3.01;
-        xs.push(b.x-d,b.x+d);ys.push(b.y-31.01,b.y+31.01);
-      }
-      for(const u of xs)for(const v of ys){
-        const d=(u-px)**2+(v-py)**2;
-        if(d<best&&u>=left&&u<=right&&v>=top&&v<=bottom&&fits(u,v)){
-          best=d;bx=u;by=v;
-        }
-      }
-    }
+    const {x:bx,y:by}=freeLabel(ax+dx,ay+dy,width,{x:g.x,y:g.y,w,h},boxes);
     // Если после разведения табличка не накрывает свою точку, используем
     // ту же линию к ней, что и на маленьких фрагментах пингвина.
     const moved=layout.pointToZone&&(Math.abs(ax-bx)>12||Math.abs(ay-by)>14);
@@ -2829,7 +2848,7 @@ function shoreline(cells,g,soft){
   return path;
 }
 function makeField(g,{game,targets,paint}){
-  for(const q of targets.all){delete q.label;delete q.path}
+  for(const q of targets.all){delete q.label;delete q.countLabel;delete q.path}
   const joined=!game.curves.length;
   const soft=!joined&&sandSettings.soft?softDrawing(game,g):null;
   const byColor={},textures={};
@@ -2980,8 +2999,7 @@ function makeField(g,{game,targets,paint}){
   const stages=[],fade=200;
   let blend,orders;
   function surface(){
-    // Заказанные грузы определяют подписи и обводку. Реальный песок
-    // продолжает заполнять targets только при разгрузке.
+    // Адрес и обводка зависят от заказов независимо от режима счётчика.
     if(!st.address)groups=targets.groups;
     else if(orders!==st)groups=targets.all.filter(q=>R.open(game,st.remaining,q.id));
     orders=st;arrange();
@@ -3023,7 +3041,7 @@ function makeField(g,{game,targets,paint}){
   }
   return {surface,byColor,sand,paper,lines,project,replay};
 }
-// Обводка и число используют один и тот же видимый остаток.
+// Удержание показывает цель следующего заказа в обоих режимах счётчика.
 function focusZone(game,R,st,targets,held){
   if(held==null||!R.legal(game,st).includes(held))return;
   const id=R.target(game,st,held);
@@ -3053,7 +3071,7 @@ function flagTrips(fleet,queue){
   }
   return coming.sort((a,b)=>a.eta-b.eta);
 }
-function hints(g,calm=false,zoneRim=true,outline='thin',locks){
+function hints(g,calm=false,zoneRim=true,outline='thin',locks,plates=groups,ticking=false){
   const hold=Array.from(holds.values()).at(-1),held=hold?.move;
   const focus=focusZone(game,R,st,targets,held);
   // Прежняя волна у замка за 1,6 с расширяла белую полосу с 3 до 5,5
@@ -3070,7 +3088,7 @@ function hints(g,calm=false,zoneRim=true,outline='thin',locks){
   // Б1. Привязываем флажок к месту падения и обходим таблички.
   const flags=[],rims=calm?new Map():null;
   function mark(q,p,at,fall=0){
-    if(flags.some(b=>b.q===q||Math.hypot(b.p.x-p.x,b.p.y-p.y)<18))return;
+    if(flags.some(b=>b.q===q||!ticking&&Math.hypot(b.p.x-p.x,b.p.y-p.y)<18))return;
     flags.push({q,p,at,fall});
   }
   for(const q of groups){
@@ -3108,9 +3126,18 @@ function hints(g,calm=false,zoneRim=true,outline='thin',locks){
   }
   for(const {pass,eta} of flagTrips(fleet,queue)){
     if(flags.length>=3)break;
-    mark(targets.all[pass.id],passImpact(pass.entry),pass.flagAt??=clock,clamp(-eta/300));
+    const q=targets.all[pass.id];
+    // Флаг, как прежде, принадлежит выехавшей машине и ближайшей
+    // остановке. При счёте по песку ставим его у видимого числа.
+    let point=passImpact(pass.entry);
+    if(ticking){
+      if(!q.n)continue;
+      const l=q.countLabel||q.label,side=l.x+42<g.x+g.w?1:-1;
+      point={x:l.x+side*(l.w/2+3),y:l.y+12};
+    }
+    mark(q,point,pass.flagAt??=clock,clamp(-eta/300));
   }
-  const occupied=flags.map(({q,p,at,fall})=>pourFlag(g,p,q.c,at,fall,locks)).filter(Boolean);
+  const occupied=flags.map(({q,p,at,fall})=>pourFlag(g,p,q.c,at,fall,locks,plates)).filter(Boolean);
   ctx.restore();
   return occupied;
 }
@@ -3224,9 +3251,8 @@ function nextWaiting(zones,address){
   }
   return next;
 }
-function lockProgress(c){
-  const id=st.address[c];
-  return 1-st.remaining[id]/game.zones[id].n;
+function lockProgress(id){
+  return 1-(sandSettings.ticking?targets.all[id].n:st.remaining[id])/game.zones[id].n;
 }
 // Выноска и нить используют один отступ от чисел (3 точки). Идём
 // от замка к числу, чтобы при тесноте сохранить стрелку возле замка.
@@ -3256,12 +3282,13 @@ function threadRoute(from,to,zones,area){
   return short;
 }
 let threadGroups,threads;
-function drawWaitingThreads(){
-  if(threadGroups!==groups){
-    threadGroups=groups;threads=[];
+function drawWaitingThreads(plates){
+  if(threadGroups!==plates){
+    threadGroups=plates;threads=[];
     for(const q of Object.values(nextWaiting(groups,st.address))){
       const source=targets.all[st.address[q.c]];
-      const path=threadRoute(source.label,q.label,groups,picture);
+      const label=sandSettings.ticking&&source.countLabel||source.label;
+      const path=threadRoute(label,q.label,plates,picture);
       if(path)threads.push({c:q.c,path});
     }
   }
@@ -3293,14 +3320,60 @@ function drawWaitingLock(q,age,progress,small){
   }
   ctx.restore();
 }
-function regionNumbers(){
+// Дополнительные числа живут отдельно от открытых зон. Полный заказ
+// сразу отдаёт контур следующей зоне, но старое число ещё дотикивает.
+// На время выгрузки сразу учитываем весь путь кузова. Выноска стоит
+// на одном месте, даже когда машина разворачивается вдоль дуги.
+function pourBounds(pass){
+  const boxes=[];
+  for(let i=0;i<=8;i++){
+    const {x,y,a}=pass.curve?.at(i/8)??(i?pass.finish:pass.entry);
+    const u=Math.abs(Math.sin(a)),v=Math.abs(Math.cos(a));
+    boxes.push({x,y:y-5,w:60*u+36*v,h:60*v+36*u+10});
+    if(!pass.curve&&i)break;
+  }
+  return boxes;
+}
+let plateOrders,plateSurface,visiblePlates,unloading=[];
+function numberPlates(){
+  const passes=fleet.map(a=>a.driving?.stream?.pass).filter(Boolean);
+  if(plateOrders===groups&&plateSurface===targets.groups&&passes.length===unloading.length&&
+    passes.every((p,i)=>p===unloading[i]))return visiblePlates;
+  plateOrders=groups;plateSurface=targets.groups;unloading=passes;
+  const pending=targets.all.filter(q=>q.n&&!st.remaining[q.id]);
+  visiblePlates=pending.length||passes.length?groups.slice():groups;
+  for(const q of groups)delete q.countLabel;
+  // Две зоны по разные стороны одного въезда могли делить место.
+  // Не сдвигаем активную цель, выносим только прежнее число.
+  function place(q,index,obstacles){
+    const l=q.label;
+    const boxes=visiblePlates.filter((_,i)=>i!==index).map(z=>z.label);
+    const {x,y}=freeLabel(l.x,l.y,l.w,picture,boxes.concat(obstacles));
+    if(x!==l.x||y!==l.y){
+      q.countLabel={...l,x,y,anchor:l.anchor||{x:l.x,y:l.y,r:2.5}};
+      visiblePlates[index]={zone:q,label:q.countLabel};
+    }else{
+      delete q.countLabel;
+      visiblePlates[index]=q;
+    }
+  }
+  for(const q of pending)place(q,visiblePlates.length,[]);
+  for(const pass of passes){
+    const q=targets.all[pass.id];
+    if(!q.n)continue;
+    const i=visiblePlates.findIndex(p=>(p.zone||p)===q);
+    if(i>=0)place(q,i,pourBounds(pass));
+  }
+  return visiblePlates;
+}
+function regionNumbers(plates=groups){
   ctx.save();
   const opacity=ctx.globalAlpha,mode=st.address&&sandSettings.waiting;
   const locks=mode&&mode!=='number';
   const next=mode==='ring'?nextWaiting(groups,st.address):null;
-  for(const q of groups){
-    const waiting=waitingZone(q);
-    const label=locks&&waiting&&q.lockLabel||q.label;
+  for(const plate of plates){
+    const q=plate.zone||plate,waiting=waitingZone(q)&&st.remaining[q.id];
+    const label=locks&&waiting&&q.lockLabel||plate.label;
     if(!label.anchor||!st.address&&q.reveal)continue;
     ctx.globalAlpha=waiting?opacity*.65:opacity;
     const end=leader(label,trucks);
@@ -3313,31 +3386,33 @@ function regionNumbers(){
       oval(end.x,end.y,r*.56,r*.56,ivory);
     }
   }
-  for(const q of groups){
-    const waiting=waitingZone(q);
+  for(const plate of plates){
+    const q=plate.zone||plate,booked=st.address&&!st.remaining[q.id],waiting=!booked&&waitingZone(q);
     // Один объект q живёт весь уровень. Только показанный замок может
     // открыться, смена настройки и перезапуск не создают ложных открытий.
     let appear=1;
-    if(!locks){
+    if(!locks||booked){
       if(q.unlockAt!==undefined)delete q.unlockAt;
     }else if(waiting){
       q.unlockAt=null;
       appear=0;
       ctx.globalAlpha=opacity;
       q.firstWaiting=next?.[q.c]===q;
-      drawWaitingLock(q,0,q.firstWaiting?lockProgress(q.c):null,next&&!q.firstWaiting);
+      if(q.firstWaiting)q.ringSource=st.address[q.c];
+      drawWaitingLock(q,0,q.firstWaiting?lockProgress(q.ringSource):null,next&&!q.firstWaiting);
     }else if(q.unlockAt!==undefined){
       q.unlockAt??=clock;
       const age=clock-q.unlockAt;
       if(age<290){
         appear=smooth(clamp((age-150)/140));
         ctx.globalAlpha=opacity*(1-appear);
-        drawWaitingLock(q,age,mode==='ring'&&q.firstWaiting?1:null,false);
+        drawWaitingLock(q,age,mode==='ring'&&q.firstWaiting?lockProgress(q.ringSource):null,false);
       }else delete q.unlockAt;
     }
     ctx.globalAlpha=opacity*(waiting ? .65 : appear);
-    const {c,label:{x,y,font}}=q,n=st.address?st.remaining[q.id]:q.n;
-    const {w,h}=plateSize(st.address?{n}:q,clock);
+    const {x,y,font}=plate.label,{c}=q;
+    const amount=st.address&&!sandSettings.ticking?{n:st.remaining[q.id]}:q;
+    const {n}=amount,{w,h}=plateSize(amount,clock);
     const reveal=!st.address&&q.reveal;
     if(reveal){
       if(reveal.t<550)continue;
@@ -4674,7 +4749,8 @@ const sandFeel=(()=>{
   }
   // Б27. Волну усадки рисуем под нулём, числа соседей поверх зёрен.
   function sink(q){
-    const {label:{x,y,font,anchor},hitAt,c,path}=q;
+    const {hitAt,c,path}=q;
+    const {x,y,font,anchor}=st.address&&sandSettings.ticking&&q.countLabel||q.label;
     const age=clock-hitAt,k=clamp(age/420);
     if(k<1){
       ctx.save();ctx.translate(x,y+7*k);
@@ -5588,16 +5664,17 @@ function frame(time){
   yardFeel?.entryDust();
   life.surface();
   zoneReveal.update();
-  parkingLocks.update(!!st.address&&sandSettings.waiting!=='number');
-  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,sandSettings.outline,parkingLocks.obstacles());
+  const ticking=st.address&&sandSettings.ticking,plates=ticking?numberPlates():groups;
+  parkingLocks.update(!!st.address&&sandSettings.waiting!=='number',plates);
+  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,sandSettings.outline,parkingLocks.obstacles(),plates,ticking);
   askPicture.backdrop();
   scene.ground(guide);
   for(const a of fleet)sandFeel.ground(a);
   life.pop();
   life.wind();
-  if(st.address&&sandSettings.waiting==='thread')drawWaitingThreads();
+  if(st.address&&sandSettings.waiting==='thread')drawWaitingThreads(plates);
   parkingLocks.draw(flags);
-  regionNumbers();askPicture.number();ctx=overlay;
+  regionNumbers(plates);askPicture.number();ctx=overlay;
   drawAmounts();
   scene.finish();
   life.finish();
