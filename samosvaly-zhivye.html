@@ -3375,14 +3375,12 @@ function frontDestinations(game,R,st){
   }
   return {lanes,split};
 }
-function sockets(q,mask,g,plates){
-  const pts=q.cells.map(p=>({x:g.x+(p%game.w+.5)*g.cw,y:g.y+(Math.floor(p/game.w)+.5)*g.ch}));
-  const inside=p=>p.x>=g.x+12&&p.x<=g.x+g.w-12&&p.y>=g.y+5&&p.y<=g.y+g.h-5;
-  const clear=p=>plates.every(({label:b})=>Math.abs(p.x-b.x)>b.w/2+12||Math.abs(p.y-b.y)>b.h/2+5);
-  const pos=pts.filter(p=>inside(p)&&clear(p)).sort((a,b)=>b.y-a.y||Math.abs(a.x-q.label.x)-Math.abs(b.x-q.label.x))[0]
-    ??freeLabel(q.label.x,q.label.y+20,22,g,plates.map(p=>p.label),9);
-  round(pos.x-11,pos.y-4.5,22,9,4.5,'#203e4c',ivory,1);
-  for(let i=0;i<3;i++)oval(pos.x+(i-1)*6.5,pos.y,2.3,2.3,mask&(1<<i)?'#fff7bb':'#617986');
+// Гнёзда сидят на кромке самой таблички, включая вынесенную и
+// увеличенную при засыпке. У нижней границы поля берём верхнюю кромку.
+function sockets(x,y,h,mask){
+  const edge=y+h/2+5>picture.y+picture.h?y-h/2:y+h/2;
+  round(x-11,edge-4,22,8,4,'#203e4c',ivory,1);
+  for(let i=0;i<3;i++)oval(x+(i-1)*6.5,edge,2.3,2.3,mask&(1<<i)?'#fff7bb':'#617986');
 }
 // Дальнюю точку показываем только после последнего зерна предыдущей
 // порции. Исчезновение самого флажка занимает первые 300 мс выгрузки.
@@ -3407,7 +3405,7 @@ function flagTrips(fleet,queue){
   }
   return coming.sort((a,b)=>a.eta-b.eta);
 }
-function hints(g,calm=false,zoneRim=true,outline='thin',locks,plates=groups,ticking=false){
+function hints(g,calm=false,zoneRim=true,outline='thin',locks,plates=groups,ticking=false,front=null){
   const hold=Array.from(holds.values()).at(-1),held=hold?.move;
   const focus=focusZone(game,R,st,targets,held);
   // Прежняя волна у замка за 1,6 с расширяла белую полосу с 3 до 5,5
@@ -3427,7 +3425,6 @@ function hints(g,calm=false,zoneRim=true,outline='thin',locks,plates=groups,tick
     if(flags.some(b=>b.q===q||!ticking&&Math.hypot(b.p.x-p.x,b.p.y-p.y)<18))return;
     flags.push({q,p,at,fall});
   }
-  const front=game.near?frontDestinations(game,R,st):null;
   for(const q of groups){
     if(front?!front.lanes.has(q.id):waitingZone(q))continue;
     if(q===focus&&q.reveal)delete q.reveal;
@@ -3461,8 +3458,6 @@ function hints(g,calm=false,zoneRim=true,outline='thin',locks,plates=groups,tick
     for(const {path,trim} of rims.values())edge(path,width,trim);
     for(const {path,color} of rims.values())edge(path,stripe,color);
   }
-  if(front?.split.size)for(const q of groups)if(front.split.has(q.c)&&front.lanes.has(q.id))
-    sockets(q,front.lanes.get(q.id),g,plates);
   for(const {pass,eta} of flagTrips(fleet,queue)){
     if(flags.length>=3)break;
     const q=targets.all[pass.id];
@@ -3911,7 +3906,7 @@ function numberPlates(){
   if(game.near&&visiblePlates.length>36)compactLocks(visiblePlates,new Set());
   return visiblePlates;
 }
-function regionNumbers(plates=groups){
+function regionNumbers(plates=groups,front=null){
   ctx.save();
   const view=waitingView(plates);
   const locked=q=>view?.closed.has(q);
@@ -3941,6 +3936,7 @@ function regionNumbers(plates=groups){
       ctx.save();ctx.translate(0,reveal.dy);
     }
     drawPlate(n,c,x,y,w,locked(q)||view?.opened.has(q)?plate.label.h:h,font);
+    if(front?.split.has(c)&&front.lanes.has(q.id))sockets(x,y,h,front.lanes.get(q.id));
     if(locked(q)){
       const lock=plate.label.lock||{x:x-w/2+2,y};
       paintLock(lock.x,lock.y,.64,0);
@@ -6427,7 +6423,8 @@ function frame(time){
   if(view)drawTarps(view);
   const placed=view?.placed??plates;
   parkingLocks.update(true,placed);
-  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,sandSettings.outline,parkingLocks.obstacles(),placed,ticking);
+  const front=game.near?frontDestinations(game,R,st):null;
+  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,sandSettings.outline,parkingLocks.obstacles(),placed,ticking,front);
   askPicture.backdrop();
   scene.ground(guide);
   for(const a of fleet)sandFeel.ground(a);
@@ -6435,7 +6432,7 @@ function frame(time){
   life.wind();
   if(view?.mode==='chain')drawChains(view,placed,flags);
   parkingLocks.draw(flags);
-  regionNumbers(plates);askPicture.number();ctx=overlay;
+  regionNumbers(plates,front);askPicture.number();ctx=overlay;
   drawAmounts();
   scene.finish();
   life.finish();
