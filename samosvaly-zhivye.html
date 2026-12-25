@@ -3197,26 +3197,14 @@ function focusZone(game,R,st,targets,held){
   return st.address?targets.all[id]:targets.groups.find(q=>q.id===id);
 }
 function waitingZone(q){return !game.near&&st.address&&st.address[q.c]!==q.id}
-// В маске три бита слева направо. Гнёзда нужны только при разных
-// адресах одного цвета. Сам адрес вычисляют те же правила, что при отправке.
+// Для контура берём те же адреса, что и при отправке.
 function frontDestinations(game,R,st){
-  const lanes=new Map(),first={},split=new Set();
+  const ids=new Set();
   for(const m of R.legal(game,st)){
     const id=R.target(game,st,m);
-    if(id<0)continue;
-    const c=game.zones[id].c;
-    first[c]??=id;
-    if(first[c]!==id)split.add(c);
-    lanes.set(id,(lanes.get(id)||0)|(1<<m));
+    if(id>=0)ids.add(id);
   }
-  return {lanes,split};
-}
-// Гнёзда сидят на кромке самой таблички, включая вынесенную и
-// увеличенную при засыпке. У нижней границы поля берём верхнюю кромку.
-function sockets(x,y,h,mask){
-  const edge=y+h/2+5>picture.y+picture.h?y-h/2:y+h/2;
-  round(x-11,edge-4,22,8,4,'#203e4c',ivory,1);
-  for(let i=0;i<3;i++)oval(x+(i-1)*6.5,edge,2.3,2.3,mask&(1<<i)?'#fff7bb':'#617986');
+  return ids;
 }
 // Дальнюю точку показываем только после последнего зерна предыдущей
 // порции. Исчезновение самого флажка занимает первые 300 мс выгрузки.
@@ -3241,7 +3229,7 @@ function flagTrips(fleet,queue){
   }
   return coming.sort((a,b)=>a.eta-b.eta);
 }
-function hints(g,calm=false,zoneRim=true,outline='thin',locks,plates=groups,ticking=false,front=null){
+function hints(g,calm=false,zoneRim=true,outline='thin',locks,plates=groups,ticking=false){
   const hold=Array.from(holds.values()).at(-1),held=hold?.move;
   const focus=focusZone(game,R,st,targets,held);
   // Прежняя волна у замка за 1,6 с расширяла белую полосу с 3 до 5,5
@@ -3261,8 +3249,9 @@ function hints(g,calm=false,zoneRim=true,outline='thin',locks,plates=groups,tick
     if(flags.some(b=>b.q===q||!ticking&&Math.hypot(b.p.x-p.x,b.p.y-p.y)<18))return;
     flags.push({q,p,at,fall});
   }
+  const front=game.near?frontDestinations(game,R,st):null;
   for(const q of groups){
-    if(front?!front.lanes.has(q.id):waitingZone(q))continue;
+    if(front?!front.has(q.id):waitingZone(q))continue;
     if(q===focus&&q.reveal)delete q.reveal;
     const c=paint[q.c],path=q.reveal?zoneReveal.trace(q):q.path;
     ctx.save();
@@ -3742,7 +3731,7 @@ function numberPlates(){
   if(game.near&&visiblePlates.length>36)compactLocks(visiblePlates,new Set());
   return visiblePlates;
 }
-function regionNumbers(plates=groups,front=null){
+function regionNumbers(plates=groups){
   ctx.save();
   const view=waitingView(plates);
   const locked=q=>view?.closed.has(q);
@@ -3772,7 +3761,6 @@ function regionNumbers(plates=groups,front=null){
       ctx.save();ctx.translate(0,reveal.dy);
     }
     drawPlate(n,c,x,y,w,locked(q)||view?.opened.has(q)?plate.label.h:h,font);
-    if(front?.split.has(c)&&front.lanes.has(q.id))sockets(x,y,h,front.lanes.get(q.id));
     if(locked(q)){
       const lock=plate.label.lock||{x:x-w/2+2,y};
       paintLock(lock.x,lock.y,.64,0);
@@ -6257,8 +6245,7 @@ function frame(time){
   if(view)drawTarps(view);
   const placed=view?.placed??plates;
   parkingLocks.update(true,placed);
-  const front=game.near?frontDestinations(game,R,st):null;
-  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,sandSettings.outline,parkingLocks.obstacles(),placed,ticking,front);
+  const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,sandSettings.outline,parkingLocks.obstacles(),placed,ticking);
   askPicture.backdrop();
   scene.ground(guide);
   for(const a of fleet)sandFeel.ground(a);
@@ -6266,7 +6253,7 @@ function frame(time){
   life.wind();
   if(view?.mode==='chain')drawChains(view,placed,flags);
   parkingLocks.draw(flags);
-  regionNumbers(plates,front);askPicture.number();ctx=overlay;
+  regionNumbers(plates);askPicture.number();ctx=overlay;
   drawAmounts();
   scene.finish();
   life.finish();
