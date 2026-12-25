@@ -4138,12 +4138,18 @@ const sandFeel=(()=>{
       }
       if(portion.curve)strip=pourStrip(portion.curve,free);
       else{
-        const order=portion.keepPoint&&free.tail||pourOrder(free,passImpact(portion.entry));
+        const order=pourOrder(free,passImpact(portion.entry));
         strip=cutPour(free,order,0,portion.count/startN);
-        strip.rest.tail=portion.keepPoint?order.slice(strip.cells.length):null;
       }
     }
-    const available=(x,y)=>!strip||strip.part[(y+1)*strip.stride+x+1];
+    // Физика зёрен остаётся на исходной сетке. В рисунке узкий участок
+    // может занять только часть пикселя, границу задаёт точная маска.
+    const scale=strip?.rest.scale??1;
+    function available(x,y){
+      if(!strip)return true;
+      const {part,stride}=strip,i=(y*scale+1)*stride+x*scale+1;
+      return part[i]||scale===2&&(part[i+1]||part[i+stride]||part[i+stride+1]);
+    }
     const columns=Array.from({length:w},(_,i)=>{
       const col=[];
       let run;
@@ -4169,13 +4175,13 @@ const sandFeel=(()=>{
         if(n!==count){
           while(count<n)shown[strip.cells[count++]]=1;
           shape=new Path2D();
-          for(let y=0;y<h;y++){
+          for(let y=0;y<h*scale;y++){
             const row=(y+1)*strip.stride+1;
-            for(let x=0;x<w;){
+            for(let x=0;x<w*scale;){
               if(!shown[row+x]){x++;continue}
               const x0=x++;
               while(shown[row+x])x++;
-              shape.rect(l+x0,t+y,x-x0,1);
+              shape.rect(l+x0/scale,t+y/scale,(x-x0)/scale,1/scale);
             }
           }
         }
@@ -4188,10 +4194,21 @@ const sandFeel=(()=>{
         grainsDraw?.();
         ctx.restore();
       };
-      pile.freeMask=()=>strip.rest;
+      pile.freeMask=project=>{
+        if(!project||scale===1)return strip.rest;
+        // При переключении с прямой езды на кривую траектория по-прежнему
+        // рассчитывается в экранных точках.
+        const {mask,stride}=strip.rest;
+        const coarse=new Uint8Array((w+2)*(h+2));
+        for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+          const i=(2*y+1)*stride+2*x+1;
+          coarse[(y+1)*(w+2)+x+1]=mask[i]||mask[i+1]||mask[i+stride]||mask[i+stride+1];
+        }
+        return {mask:coarse,stride:w+2,l,t};
+      };
       pile.target=()=>{
         const p=deepestPocket(strip.rest.mask,strip.stride);
-        if(p)return {x:l+p.x+.5,y:t+p.y+.5};
+        if(p)return {x:l+(p.x+.5)/scale,y:t+(p.y+.5)/scale};
       };
       return pile;
     }
@@ -5029,33 +5046,136 @@ function pourSurface(mask,stride,l,t){
   return {mask:domain,domain,stride,l,t};
 }
 
-// Одна последовательность на всю кривую. Вдоль кратчайшего пути к
-// источнику расстояние до него убывает на 1, до конца меняется не
-// больше чем на 1. Значит у каждой точки есть уже засыпанный сосед
-// даже при равной разности расстояний. На прямом рейсе расширяемся
-// от борта во все стороны, пройти сквозь старый песок можно.
-function pourOrder({mask,domain=mask,stride,l,t},entry,end){
-  const steps=[-1,1,-stride,stride];
-  function distance(p){
+// На однопиксельном перешейке по обе стороны могут быть ещё пустые
+// ветви. Делим каждый пиксель на четыре равных части: тогда через шейку
+// можно провести и песок, и остаток, не срезая кончик и не меняя площадь.
+function refineSurface(free){
+  const {mask,stride:w}=free,stride=2*w-2;
+  const domain=new Uint8Array(stride*(2*mask.length/w-2));
+  for(let i=0;i<mask.length;i++)if(mask[i]){
+    const j=(2*Math.floor(i/w)-1)*stride+2*(i%w)-1;
+    domain[j]=domain[j+1]=domain[j+stride]=domain[j+stride+1]=1;
+  }
+  Object.assign(free,{stride,domain,mask:domain,scale:2});
+}
+
+// Один порядок с первого до последнего рейса. В каждой точке с одной
+// стороны должен быть уже засыпанный сосед, с другой — проход к дальней
+// кромке. Сначала пробуем обычный растр. Если он слишком узок, уточняем.
+function pourOrder(free,entry,end){
+  if(free.tail)return free.tail;
+  const order=sweepSand(free,entry,end);
+  if(order)return order;
+  refineSurface(free);
+  return sweepSand(free,entry,end);
+}
+
+function sweepSand({mask,stride,l,t,scale=1},entry,end){
+  const w=stride,steps=[1,w,-1,-w],N=mask.length;
+  function nearest(p){
     let start,best=Infinity;
-    for(let i=0;i<mask.length;i++)if(mask[i]){
-      const d=(i%stride-.5+l-p.x)**2+(Math.floor(i/stride)-.5+t-p.y)**2;
+    for(let i=0;i<N;i++)if(mask[i]){
+      const d=(i%w-.5+(l-p.x)*scale)**2+(Math.floor(i/w)-.5+(t-p.y)*scale)**2;
       if(d<best){best=d;start=i}
     }
-    const dist=new Int32Array(domain.length).fill(-1),queue=[];
-    if(start!==undefined){queue.push(start);dist[start]=0}
-    for(const i of queue)for(const d of steps){
-      const j=i+d;
-      if(domain[j]&&dist[j]<0){dist[j]=dist[i]+1;queue.push(j)}
+    return start;
+  }
+  const queue=new Int32Array(N);
+  function distance(start){
+    const d=new Int32Array(N).fill(-1);
+    let n=1;queue[0]=start;d[start]=0;
+    for(let k=0;k<n;k++){
+      const i=queue[k];
+      for(const offset of steps){
+        const j=i+offset;
+        if(mask[j]&&d[j]<0){d[j]=d[i]+1;queue[n++]=j}
+      }
     }
-    return {dist,queue};
+    return {d,n};
   }
-  const {dist,queue}=distance(entry);
-  const order=queue.filter(i=>mask[i]);
+  const start=nearest(entry);
+  if(start===undefined)return new Int32Array();
+  const {d:from,n}=distance(start);
+  let k=n-1;
+  while(steps.every(d=>mask[queue[k]+d]))k--;
+  let last=queue[k];
+  // На прямых полосах сохраняем поперечное сечение у края.
   if(end){
-    const back=distance(end).dist;
-    order.sort((i,j)=>(dist[i]-back[i])-(dist[j]-back[j])||dist[i]-dist[j]);
+    const finish=nearest(end);
+    if(from[finish]>.75*from[last]&&steps.some(d=>!mask[finish+d]))last=finish;
   }
+  // В вытянутой зоне продвигаемся поперёк длинной оси. Иначе
+  // манхэттенское расстояние оставляет вдоль косого берега тонкую щель.
+  const dx=last%w-start%w,dy=Math.floor(last/w)-Math.floor(start/w);
+  const ax=Math.abs(dx)>1.5*Math.abs(dy)?4*Math.sign(dx):0;
+  const ay=Math.abs(dy)>1.5*Math.abs(dx)?4*Math.sign(dy):0;
+  const offset=(ax<0?4*w:0)+(ay<0?4*N/w:0);
+  const back=distance(last).d,free=mask.slice(),order=new Int32Array(n);
+  let count=0;
+  const buckets=[],queued=new Uint8Array(N);
+  let first=Infinity;
+  function offer(i){
+    if(!free[i]||i===last||queued[i])return;
+    const key=from[i]-back[i]+back[start]+offset+ax*(i%w)+ay*Math.floor(i/w);
+    (buckets[key]??=[]).push(i);queued[i]=1;
+    first=Math.min(first,key);
+  }
+  // Если соседи соединены в кольце 3×3, удаление центра не разорвёт
+  // белую область. В узле с отверстием возможен и более длинный обход.
+  function local(i){
+    let parts=0;
+    for(let k=0;k<4;k++){
+      const a=steps[k],b=steps[(k+1)%4];
+      if(free[i+a]&&(!free[i+b]||!free[i+a+b]))parts++;
+    }
+    return parts<=1;
+  }
+  // Если вокруг центра есть два прохода, они могут соединяться вдали
+  // только до первого касания внешнего края или края отверстия. Помечаем
+  // такой край целиком, чтобы не обходить всю зону вдоль каждого шва.
+  const ring=[1,w,-1,-w,w+1,w-1,-w+1,-w-1],joined=new Uint8Array(N);
+  function touch(i){
+    let count=1;queue[0]=i;
+    for(let k=0;k<count;k++)for(const d of ring){
+      const j=queue[k]+d;
+      if(mask[j]===0&&!joined[j]){joined[j]=1;queue[count++]=j}
+    }
+  }
+  const marked=new Int32Array(N);
+  let stamp=0;
+  function around(i){
+    const mark=++stamp;
+    let left=0,count=0;
+    marked[i]=mark;
+    for(const d of steps)if(free[i+d]){
+      if(!left){queue[count++]=i+d;marked[i+d]=mark}
+      left++;
+    }
+    for(let k=0;k<count;k++){
+      const j=queue[k];
+      if((Math.abs(i-j)===1||Math.abs(i-j)===w)&&!--left)return true;
+      for(const d of steps)if(free[j+d]&&marked[j+d]!==mark){
+        marked[j+d]=mark;queue[count++]=j+d;
+      }
+    }
+    return false;
+  }
+  offer(start);
+  while(count<n-1){
+    let i;
+    while(first<buckets.length){
+      const bucket=buckets[first];
+      if(!bucket?.length){first++;continue}
+      const next=bucket.pop();queued[next]=0;
+      if(local(next)||(!count||ring.some(d=>!mask[next+d]&&!joined[next+d]))&&around(next)){
+        i=next;break;
+      }
+    }
+    if(i===undefined)return;
+    order[count++]=i;free[i]=0;touch(i);
+    for(const d of steps)offer(i+d);
+  }
+  order[count]=last;
   return order;
 }
 
@@ -5064,11 +5184,16 @@ function pourStrip({track,from,to},free=track.surface){
   return cutPour(free,order,from,to);
 }
 
+function pourSlice(order,from,to=1){
+  return order.subarray(Math.round(order.length*from),Math.round(order.length*to));
+}
+
 function cutPour(free,order,from,to){
   const {mask,stride}=free;
   const part=new Uint8Array(mask.length),rest={...free,mask:mask.slice()};
-  const cells=order.slice(Math.round(order.length*from),Math.round(order.length*to));
+  const cells=pourSlice(order,from,to);
   for(const i of cells){part[i]=1;rest.mask[i]=0}
+  rest.tail=pourSlice(order,to);
   return {part,stride,rest,cells};
 }
 
