@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Самосвалы: новые картинки для уровней</title><link rel="icon" href="data:,">
+<style>
+:root{--bg:#f7f1e5;--ink:#1f3546;--soft:#536674;--line:#dccfb6;--blue:#1b6685;--deep:#214861;--sand:#a3640c}
+*{box-sizing:border-box}[hidden]{display:none!important}html{-webkit-text-size-adjust:100%;scroll-padding-top:60px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:900px;margin:auto;padding:0 16px}
+header{background:var(--deep);color:#fff8e6;padding:32px 0 24px}
+h1{font-size:clamp(28px,5vw,42px);line-height:1.14;margin:0 0 16px;text-wrap:balance}
+.facts{list-style:none;padding:0;margin:0}.facts li{margin:0 0 12px;max-width:64ch}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;justify-content:space-between;min-height:48px;font-weight:600}
+.bar a,nav a{display:flex;align-items:center;min-height:44px}a{color:var(--blue);text-underline-offset:3px}
+nav{display:flex;flex-wrap:wrap;gap:0 18px;padding:14px 0 0}
+section{padding:36px 0 4px}h2{font-size:clamp(24px,4vw,32px);line-height:1.2;margin:0 0 8px;text-wrap:balance}
+h3{font-size:21px;line-height:1.25;margin:28px 0 6px}
+p{margin:0 0 12px;max-width:64ch}.lead{color:var(--soft);margin:0 0 20px}
+li{margin-bottom:10px;max-width:64ch}ul,ol{padding-left:22px;margin:0 0 12px}
+img{display:block;width:100%;height:auto;border-radius:12px}figure{margin:0}figcaption{font-size:15px;line-height:1.4;color:var(--soft);margin-top:8px}
+figcaption b{color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:8px 0 20px;font-size:16px;line-height:1.35;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;vertical-align:top}thead th{font-size:14px;color:var(--soft);vertical-align:bottom}
+.steps{list-style:none;padding:0;margin:12px 0;counter-reset:s}.steps li{counter-increment:s;position:relative;margin:0;padding:0 0 22px 52px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:36px;height:36px;border-radius:50%;background:var(--deep);color:#fff8e6;display:grid;place-items:center;font-weight:700}
+.steps li:not(:last-child)::after{content:"";position:absolute;left:17px;top:40px;bottom:4px;width:2px;background:#b9a985}
+.steps b{display:block}.steps .back{display:inline-block;margin-top:6px;padding:2px 10px;border-radius:6px;background:#f3d9a4;font-size:15px;font-weight:600}
+.big{display:grid;gap:14px;margin:12px 0 20px}.big div{border-top:1px solid var(--line);padding-top:12px}.big strong{display:block;font-size:28px;line-height:1.2}
+.q{border-top:1px solid var(--line);padding:22px 0 26px}.q h3{margin:0 0 6px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;max-width:560px}
+button{flex:1 1 auto;min-height:52px;padding:8px 16px;border:2px solid #9aa9ae;border-radius:10px;background:#fffaf0;color:var(--ink);font-family:inherit;font-size:17px;font-weight:600;line-height:1.2;cursor:pointer;touch-action:manipulation}
+button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #d99422;outline-offset:2px}
+button[aria-pressed=true]{background:#2f6f3b;border-color:#2f6f3b;color:#fff}
+label{display:block;font-size:15px;color:var(--soft);margin-top:12px;max-width:560px}
+textarea{display:block;width:100%;margin-top:4px;padding:10px 12px;border:1px solid #9aa9ae;border-radius:10px;background:#fffaf0;color:var(--ink);font-family:inherit;font-size:16px;line-height:1.4;resize:vertical}
+#copy{width:100%;max-width:393px;background:var(--blue);border-color:var(--blue);color:#fff}#msg{min-height:1.5em;margin:12px 0 0;font-weight:600}#ask{padding-bottom:64px}
+.four{display:grid;grid-template-columns:1fr 1fr;gap:18px 12px;margin:12px 0 16px}.four b{display:block;font-size:17px}.few{color:#a5321f}.many{color:#2f6f3b}
+.one{flex:0 1 auto;min-width:210px}.samples{display:grid;gap:36px;margin-top:20px}.sample{border-top:1px solid var(--line);padding-top:20px;min-width:0}.sample h3{margin:0 0 4px}.sample .lead{margin-bottom:12px}
+.sample figure button{width:100%;margin-top:10px}.sample p{margin:12px 0 0}
+.topics{list-style:none;padding:0;margin:0 0 8px}.topics li{display:grid;grid-template-columns:1fr auto;gap:4px 14px;align-items:center;border-top:1px solid var(--line);padding:12px 0;margin:0;max-width:none}
+.topics b{display:block}.topics small{display:block;font-size:15px;line-height:1.4;color:var(--soft)}.yn{display:flex;gap:6px}.yn button{min-width:50px;min-height:46px;padding:6px 10px;font-size:16px}
+.star{color:var(--sand);margin-right:6px}.no[aria-pressed=true]{background:#9b3424;border-color:#9b3424}.num{color:var(--sand);margin-right:9px}th.num0,td.num0{text-align:right}td.num0{white-space:nowrap}.bar span{font-size:15px;line-height:1.3;padding:5px 12px 5px 0}.bar a{white-space:nowrap}
+@media(min-width:760px){.four{grid-template-columns:repeat(4,1fr)}.samples{grid-template-columns:1fr 1fr;gap:44px 32px}.big{grid-template-columns:repeat(3,1fr)}.cols{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}}
+</style></head><body>
+<header><div class="wrap"><h1>Самосвалы: новые картинки для уровней</h1><ul class="facts">
+<li><b>Почему пять новых выглядят примитивно.</b> В них всего 8-11 цветных пятен. У пингвина их 32, у лисёнка 46.</li>
+<li><b>Что предлагаем.</b> 22 новых сюжета с героями и сценами. Рисуем кодом, как пингвина и лисёнка, без платных моделей.</li>
+<li><b>Что нужно от вас.</b> Оценить четыре образца, отметить сюжеты и ответить на три вопроса внизу.</li>
+</ul></div></header>
+<div class="bar"><div class="wrap"><span id="count" role="status"></span><a href="#ask">К вопросам</a></div></div>
+<main class="wrap">
+<nav aria-label="Разделы"><a href="#compare">Сравнение</a><a href="#samples">Четыре образца</a><a href="#rules">Правила</a><a href="#how">Как делаем</a><a href="#topics">22 сюжета</a><a href="#limits">Размер и риски</a></nav>
+
+<section id="compare"><h2>Чем пингвин и лисёнок интереснее</h2>
+<p><b>Цветное пятно</b> это цельный кусок одного цвета на рисунке. <b>Зона</b> это часть, которую засыпают отдельно, у неё своё число. Большое пятно режут на несколько зон.</p>
+<div class="four" id="four"></div>
+<button type="button" class="one" id="cuts" aria-pressed="false">Показать нарезку</button>
+<p style="margin-top:18px">На «Ракете» 17 из 34 зон это куски одного тёмного неба. На «Домике» 11 из 29 зон это голубое небо. Игрок долго засыпает фон, и на картинке почти ничего не появляется.</p>
+<p>У пингвина и лисёнка чаще открывается что‑то новое: глаз, клюв, шарф, лапа, лист.</p></section>
+
+<section id="samples"><h2>Четыре образца</h2>
+<p class="lead">Два нарисовал Claude, два Astra. Показаны в песке игры, в саму игру не вставлены. Снимки Astra квадратные, на телефоне в игре поле шире.</p>
+<p>Образцы нарисованы раньше, чем появились общие правила. У обоих образцов Claude по девять цветов, а по правилам нужно не больше семи.</p>
+<div class="samples" id="list"></div></section>
+
+<section id="rules"><h2>Правила интересной картинки</h2>
+<p class="lead">Числа проверяет программа. Картинка, которая не прошла, к вам не попадает.</p>
+<table><thead><tr><th scope="col">Ступень</th><th scope="col" class="num0">Цветных пятен</th><th scope="col" class="num0">Зон</th><th scope="col" class="num0">Мелких деталей</th></tr></thead><tbody>
+<tr><th scope="row">Первая</th><td class="num0">20-28</td><td class="num0">36-44</td><td class="num0">6-12</td></tr>
+<tr><th scope="row">Вторая</th><td class="num0">26-36</td><td class="num0">45-56</td><td class="num0">10-18</td></tr>
+<tr><th scope="row">Третья</th><td class="num0">32-48</td><td class="num0">57-69</td><td class="num0">13-31</td></tr></tbody></table>
+<ul><li>Мелкая деталь занимает не больше 1% картинки. Самая мелкая зона 6 клеток.</li>
+<li>Самое большое пятно занимает не больше четверти картинки, один цвет в сумме не больше 40%.</li>
+<li>Цветов от 5 до 7.</li>
+<li>Не больше 45% зон появилось только от разрезов.</li>
+<li>Почти прямоугольных зон не больше 20%.</li>
+<li>У одного цвета ждут своей очереди не больше 4 открытых зон.</li>
+<li>Разрез не идёт через зрачок, клюв и нос.</li></ul></section>
+
+<section id="how"><h2>Как делаем картинки</h2>
+<p class="lead">Вы нужны один раз на каждые восемь картинок.</p>
+<ol class="steps">
+<li><b>Рисунок</b>Astra и Claude берут разные сюжеты и рисуют кодом, плавными кривыми.</li>
+<li><b>Нарезка и правила</b>Режем так же, как пингвина. Программа проверяет числа из списка выше.</li>
+<li><b>Проверка вслепую</b>Второй участник смотрит маленькое превью без подписи. Он называет героя и три худших места. Автор исправляет.</li>
+<li><b>Вы смотрите лист из восьми превью</b>Говорите, что оставить, а что переделать.</li>
+<li><b>Порядок машин</b>Подбираем только после вашего «да». Любая правка картинки обнуляет эту работу. Уровни остаются трудными, лёгких нет.</li>
+<li><b>Проверка на экранах и сборка</b>Смотрим числа и проезды машин, затем ставим в игру.</li></ol>
+<h3>Сколько это займёт</h3>
+<p>Claude оценивает картинку в 10-20 минут до сборки, первые восемь в час или полтора вдвоём. Astra в первом раунде считала дольше: 25-45 минут на рисунок и 30-60 на порядок машин. На деле срок ещё не измеряли.</p></section>
+
+<section id="topics"><h2>22 сюжета</h2>
+<p class="lead">Звёздочкой отмечены первые восемь. Поставьте «да» или «нет», остальные можно пропустить.</p>
+<div id="levels"></div>
+<label>Свои сюжеты или замечания<textarea id="own" rows="2"></textarea></label></section>
+
+<section id="limits"><h2>Размер уровня: до 69 зон и 53 машин</h2>
+<p><b>Скрытая ошибка</b> это ход, после которого победить уже нельзя, но ещё четыре хода можно играть. В уровнях таких ошибок быть не должно.</p>
+<table><thead><tr><th scope="col">Картинка</th><th scope="col" class="num0">Зон</th><th scope="col" class="num0">Скрытых ошибок</th></tr></thead><tbody>
+<tr><th scope="row">Маяк</th><td class="num0">55</td><td class="num0">0</td></tr><tr><th scope="row">Первый снег</th><td class="num0">56</td><td class="num0">0</td></tr><tr><th scope="row">Совёнок</th><td class="num0">62</td><td class="num0">0</td></tr><tr><th scope="row">Привал у озера</th><td class="num0">63</td><td class="num0">0</td></tr><tr><th scope="row">Филин</th><td class="num0">66</td><td class="num0">156</td></tr><tr><th scope="row">Лисёнок</th><td class="num0">69</td><td class="num0">0</td></tr><tr><th scope="row">Над долиной, старая картинка</th><td class="num0">79</td><td class="num0">3 968</td></tr></tbody></table>
+<p>Для «Филина» и «Над долиной» порядок машин искали около 3,5 минуты. Это лучшее, что нашлось за это время.</p>
+<h3>Что не проверено</h3>
+<ul><li>Живые игроки.</li><li>Первая ступень: по её числам ещё не нарисовано ни одной картинки.</li><li>Числа и проезды машин на маленьком экране 360 на 640.</li><li>Режим «Как раньше» на образцах.</li><li>Порядок машин без скрытых ошибок для «Филина».</li></ul></section>
+
+<section id="ask"><h2>Три вопроса вам</h2><p class="lead">Ответы сохраняются на этом устройстве. Нажмите кнопку внизу и вставьте текст в чат.</p>
+<div id="qs"></div>
+<button type="button" id="copy">Скопировать ответы</button><p id="msg" role="status"></p>
+<label id="outbox" hidden>Ваши ответы<textarea id="out" rows="12" readonly></textarea></label></section>
+</main>
+<script>
+const $=q=>document.querySelector(q),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+const KEY='samosvaly-pul-1225';let ans={};try{ans=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const get=k=>{const a=ans[k]??={};a.v??='';a.c??='';return a}
+function choice(k,opts,label,cls='btns'){const v=get(k),d=el('div',cls);d.setAttribute('role','group');d.setAttribute('aria-label',label)
+for(const o of opts){const b=el('button',o==='нет'||o==='не нравится'?'no':'',o);b.type='button';b.dataset.k=k;b.onclick=()=>{v.v=v.v===o?'':o;keep()};d.append(b)}return d}
+function note(k){const v=get(k),l=el('label','','Комментарий'),a=el('textarea');a.rows=2;a.value=v.c;a.oninput=()=>{v.c=a.value;keep()};l.append(a);return l}
+function pic(src,alt,w,h){const i=el('img');i.src=src;i.alt=alt;i.width=w;i.height=h;return i}
+
+const C=[['domik','Домик',10,29,'few'],['raketa','Ракета',11,34,'few'],['sneg','Первый снег',32,56,'many'],['lis','Лисёнок',46,69,'many']]
+for(const [f,n,p,z,c] of C){const g=el('figure'),t=el('figcaption');t.append(el('b','',n),el('b',c,p+' пят'+(p===32?'на':'ен')),z+' зон');g.append(pic('img/cmp-'+f+'.jpg',n,320,280),t);$('#four').append(g)}
+$('#cuts').onclick=e=>{const on=e.target.getAttribute('aria-pressed')!=='true';e.target.setAttribute('aria-pressed',on);e.target.textContent=on?'Спрятать нарезку':'Показать нарезку';document.querySelectorAll('#four img').forEach((i,n)=>{i.src='img/cmp-'+C[n][0]+(on?'-zones':'')+'.jpg'})}
+
+const S=[['claude-1','Совёнок','Claude, 62 зоны','Много разных частей: маска, крылья, перья, луна за головой.','Крылья похожи на прямые блоки, ветка на землю. Берём отсюда крылья и луну, а глаза у «Филина».'],
+['astra-1','Филин','Astra, 66 зон','Большие чистые глаза, узнаётся сразу.','Правое ухо намного шире левого, по бокам непонятные голубые глыбы, крыльев не видно. Глаза отдаём «Совёнку», вторую сову не делаем.'],
+['astra-2','Маяк на закате','Astra, 55 зон','Полосатая башня читается сразу, есть ближний и дальний план.','Чайки похожи на хвосты китов, низ картинки пустой.'],
+['claude-2','Привал у озера','Claude, 63 зоны','Палатка и костёр, много разных деталей снизу вверх.','У солнца прямой левый бок, тени гор как плиты, предметы в нижних углах не узнать.']]
+for(const [f,n,by,good,fix] of S){const d=el('article','sample'),g=el('figure'),w=f[0]==='a'?720:739,i=pic('img/'+f+'.jpg',n,w,f[0]==='a'?720:646),b=el('button','','Показать нарезку');b.type='button';b.setAttribute('aria-pressed','false')
+b.onclick=()=>{const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);b.textContent=on?'Спрятать нарезку':'Показать нарезку';i.src='img/'+f+(on?'-zones':'')+'.jpg'}
+g.append(i,b);const p=el('p'),q=el('p');p.append(el('b','','Хорошо. '),good);q.append(el('b','','Исправим. '),fix)
+d.append(el('h3','',n),el('p','lead',by),g,p,q,choice('s-'+f,['нравится','не нравится'],n),note('s-'+f));$('#list').append(d)}
+
+const T=[['Первая ступень: одно крупное лицо',[['Лягушка на кувшинке','Выпуклые глаза, вырез листа, лотос, круги на воде',1],['Кот в чашке','Уши над краем, лапа на блюдце, клетчатая скатерть',1],['Китёнок и лодочка','Полосатое брюхо, две струи, хвост режет волну'],['Щенок с мячом','Пятно на глазу, одно ухо торчит, лапы обнимают мяч'],['Утёнок в сапогах','Отражение в луже, лист в клюве'],['Улитка под грибом','Спираль из трёх цветов, капли, трава впереди']]],
+['Вторая ступень: герой и место вокруг',[['Совёнок на ветке','Глаза от «Филина», крылья и луна от «Совёнка»',1],['Черепаха с птичкой','Щитки панциря, ласт за камнем, водоросли',1],['Енот на воздушном шаре','Маска, кольца хвоста, полосы шара, поля внизу',1],['Маяк на закате','Полосы башни, домик, дорожка света, новые чайки и низ',1],['Попугай на качелях','Загнутый клюв, крыло из четырёх цветов, большие листья'],['Зайчонок в огороде','Согнутое ухо, ботва, морковь в лапах'],['Космокот','Шлем, планета с кольцом, хвост кометы'],['Бобр у плотины','Зубы, срез бревна, струи между ветками'],['Кот на подоконнике','Штора, цветок, крыши за окном']]],
+['Третья ступень: много деталей',[['Белка в дупле','Хвост дугой, кора, жёлуди, листья',1],['Привал у озера','Палатка, костёр, новое солнце и горы',1],['Панда с детёнышем','Две пары глаз, стебли бамбука'],['Поезд на виадуке','Арки, вагоны, дым между соснами'],['Подводный риф','Рыбка впереди, осьминог, сундук, кораллы'],['Рыбацкая деревня','Дома на сваях, лодки, отражения'],['Дракончик у костра','Крыло, гребень, хвост вокруг котелка']]]]
+const all=[]
+for(const [h,items] of T){$('#levels').append(el('h3','',h));const u=el('ul','topics');for(const [n,x,first] of items){const k='t-'+(all.length+1);all.push([k,n]);const li=el('li'),d=el('div'),b=el('b');if(first){const s=el('span','star','★');s.setAttribute('role','img');s.setAttribute('aria-label','в первой восьмёрке');b.append(s)}b.append(n);d.append(b,el('small','',x));li.append(d,choice(k,['да','нет'],n,'yn'));u.append(li)}$('#levels').append(u)}
+{const v=get('own');$('#own').value=v.c;$('#own').oninput=e=>{v.c=e.target.value;keep()}}
+
+const Q=[['a','Делаем картинки этим способом?','Рисунок кодом, проверка по правилам, ваш просмотр по восемь штук.',['да','нет']],
+['b','Чем заменить пять примитивных?','Если «другое», напишите в комментарии.',['все пять заменить','оставить «Солнышко» коротким обучением','другое']],
+['v','Сколько уровней в первой партии?','Лист превью в любом случае по восемь.',['8','12','22']]]
+const L='абв'
+Q.forEach(([k,t,hint,o],i)=>{const d=el('div','q'),h=el('h3');h.append(el('span','num',L[i]),t);d.append(h,el('p','lead',hint),choice(k,o,t),note(k));$('#qs').append(d)})
+
+const clean=s=>s.replace(/\s+/g,' ').trim(),tail=k=>{const c=clean(ans[k].c);return c?'. Комментарий: '+c:''}
+function text(){const pick=v=>all.filter(([k])=>ans[k].v===v).map(a=>a[1]).join(', ')||'не отмечено'
+return ['Самосвалы, ответы о новых картинках 25.12',...Q.map(([k,t],i)=>L[i]+') '+t+' '+(ans[k].v||'без ответа')+tail(k)),'Образцы:',...S.map(([f,n])=>n+': '+(ans['s-'+f].v||'без ответа')+tail('s-'+f)),'Сюжеты да: '+pick('да'),'Сюжеты нет: '+pick('нет'),'Без ответа: '+all.filter(([k])=>!ans[k].v).length+' из 22',...(clean(ans.own.c)?['Свои сюжеты и замечания: '+clean(ans.own.c)]:[])].join('\n')}
+function draw(){document.querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',ans[b.dataset.k].v===b.textContent));const n=a=>a.filter(k=>ans[k].v).length
+$('#count').textContent='Вопросы '+n(Q.map(q=>q[0]))+' из 3, образцы '+n(S.map(s=>'s-'+s[0]))+' из 4, сюжеты '+n(all.map(a=>a[0]))+' из 22';$('#out').value=text()}
+function keep(){try{localStorage.setItem(KEY,JSON.stringify(ans))}catch{$('#msg').textContent='Браузер не сохраняет ответы. Скопируйте их до закрытия страницы.'}draw()}
+$('#copy').onclick=async()=>{const o=$('#out');$('#outbox').hidden=false;o.value=text();let ok=false
+try{await navigator.clipboard.writeText(o.value);ok=true}catch{o.focus();o.select();try{ok=document.execCommand('copy')}catch{}}
+$('#msg').textContent=ok?'Скопировано. Вставьте текст в чат.':'Не получилось скопировать. Выделите текст ниже и скопируйте вручную.'}
+draw()
+</script></body></html>
