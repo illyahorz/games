@@ -2722,7 +2722,8 @@ function shoreline(cells,g,soft){
 }
 function makeField(g,{game,targets,paint}){
   for(const q of targets.all){delete q.label;delete q.path}
-  const soft=sandSettings.soft?softDrawing(game,g):null;
+  const joined=!game.curves.length;
+  const soft=!joined&&sandSettings.soft?softDrawing(game,g):null;
   const byColor={},textures={};
   let seed=13651;
   function grain(){
@@ -2733,8 +2734,11 @@ function makeField(g,{game,targets,paint}){
   const art=game.art.join('');
   const colors=soft?.colors??art;
   for(const c of new Set(art)){
-    const all=Array.from(colors,(_,i)=>i).filter(i=>colors[i]===c);
-    byColor[c]=shoreline(all,g,soft);
+    if(joined)byColor[c]=new Path2D();
+    else{
+      const all=Array.from(colors,(_,i)=>i).filter(i=>colors[i]===c);
+      byColor[c]=shoreline(all,g,soft);
+    }
     const tile=document.createElement('canvas');
     tile.width=game.w*5;tile.height=game.h*5;
     const pen=tile.getContext('2d'),img=pen.createImageData(tile.width,tile.height);
@@ -2751,7 +2755,7 @@ function makeField(g,{game,targets,paint}){
   }
   const cuts=new Path2D();
   const original=([x,y,j=0,k=0])=>[g.x+x*g.cw+j,g.y+y*g.ch+k];
-  const project=soft?.project??original;
+  const project=joined?joinedDrawing(game,g,sandSettings.soft):soft?.project??original;
   const masks=game.curves.map(({path})=>path.map(original));
   const curves=soft?game.curves.map(({path})=>path.map(project)):masks;
   function arc(p,points){
@@ -2779,7 +2783,10 @@ function makeField(g,{game,targets,paint}){
   }
   for(const q of targets.all){
     q.maskPath=outline(q,original,masks);
-    q.path=soft?outline(q,project,curves):q.maskPath;
+    q.path=joined||soft?outline(q,project,curves):q.maskPath;
+    // На общем ребре два противоположных обхода. Заливка их объединяет,
+    // а тонкая линия разреза остаётся только на незасыпанной бумаге.
+    if(joined)byColor[q.c].addPath(q.path);
   }
   function layer(fixed=false){
     const c=document.createElement('canvas');
@@ -2811,10 +2818,11 @@ function makeField(g,{game,targets,paint}){
       p.addPath(soft.sun);
     }
     paper.fillStyle=paper.strokeStyle=c==='W'?'#a9c5db':paint[c];
-    paper.lineWidth=1.6;paper.stroke(p);paper.fill(p);
+    paper.lineWidth=1.6;paper.stroke(p);if(!joined)paper.fill(p);
     sand.strokeStyle=textures[c];sand.lineWidth=1.6;sand.stroke(p);
   }
   for(const [c,p] of Object.entries(byColor)){
+    if(joined){paper.fillStyle=c==='W'?'#a9c5db':paint[c];paper.fill(p)}
     sand.fillStyle=textures[c];sand.fill(p);
   }
   if(soft?.sun){
@@ -3148,6 +3156,76 @@ function drawAmounts(){
   }
   truckLabels.length=0;
 }
+// На пяти клеточных рисунках сегмент идёт от середины одного ребра
+// к следующему. В узле трёх зон эти пары разные. Скругляя каждую пару
+// отдельно, мы вырезали из всех трёх зон маленький треугольник.
+function joinedDrawing(game,g,soft){
+  const vertices=new Map(),edges=new Map(),key=(x,y)=>4*x+4*y*(4*game.w+1);
+  function vertex(x,y){
+    const k=key(x,y);
+    if(!vertices.has(k))vertices.set(k,{x,y,arms:[]});
+    return vertices.get(k);
+  }
+  for(const zone of game.zones)for(const ring of zone.rings)for(const [[x,y]] of ring){
+    const k=key(x,y),prev=edges.get(k);
+    if(prev){
+      prev.cut=prev.color===zone.c;
+      continue;
+    }
+    const a=vertex(Math.floor(x),Math.floor(y)),b=vertex(Math.ceil(x),Math.ceil(y));
+    const edge={x,y,a,b,color:zone.c};
+    a.arms.push(edge);b.arms.push(edge);edges.set(k,edge);
+  }
+  // Сквозная линия в Т-образном стыке проходит по границе цветов
+  // или по рамке. Внутренний разрез доходит до неё, не оттягивая её.
+  for(const v of vertices.values()){
+    const frame=v.arms.filter(e=>e.cut===undefined);
+    const pair=frame.length?frame:v.arms.filter(e=>!e.cut);
+    if(pair.length!==2||frame.length&&pair[0].x!==pair[1].x&&pair[0].y!==pair[1].y)continue;
+    v.pair=pair;
+    for(const e of pair)(e.links??=[]).push(e===pair[0]?pair[1]:pair[0]);
+  }
+  if(soft)for(let step=0;step<5;step++){
+    for(const e of edges.values())if(e.links?.length===2){
+      const [a,b]=e.links;
+      e.u=(2*e.x+a.x+b.x)/4;e.v=(2*e.y+a.y+b.y)/4;
+    }
+    for(const e of edges.values())if(e.u!=null){e.x=e.u;e.y=e.v}
+  }
+  for(const v of vertices.values())if(v.pair){
+    const [a,b]=v.pair;
+    v.x=(a.x+b.x)/2;v.y=(a.y+b.y)/2;
+  }
+  // Прямые швы между частями одного цвета тянем от узла до узла.
+  // Совпадают и концы кривых, и их контрольные точки у обоих соседей.
+  for(const start of vertices.values())if(start.arms.length>2){
+    for(let e of start.arms)if(e.cut&&!e.done){
+      let v=start;
+      const chain=[];
+      while(e.cut&&!e.done){
+        e.done=true;chain.push(e);
+        v=e.a===v?e.b:e.a;
+        if(v.arms.length!==2)break;
+        e=v.arms.find(a=>a!==e);
+      }
+      let p=start;
+      for(const [i,edge] of chain.entries()){
+        const t=(i+.5)/chain.length;
+        edge.x=start.x+(v.x-start.x)*t;edge.y=start.y+(v.y-start.y)*t;
+        p=edge.a===p?edge.b:edge.a;
+        if(p!==v){
+          p.x=start.x+(v.x-start.x)*(i+1)/chain.length;
+          p.y=start.y+(v.y-start.y)*(i+1)/chain.length;
+        }
+      }
+    }
+  }
+  return ([x,y])=>{
+    const p=edges.get(key(x,y))??vertices.get(key(Math.round(x),Math.round(y)));
+    return [g.x+p.x*g.cw,g.y+p.y*g.ch];
+  };
+}
+
 // Б17. У двух зон на общем крае одна сетка контрольных точек.
 // Меняем её только в слоях рисунка. Маски куч и зёрен остаются исходными.
 function softDrawing(game,g){
