@@ -1,0 +1,322 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Самосвалы · Сравнить звуки</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7edd9;color:#183e4c;font:16px system-ui,sans-serif}
+main{width:min(780px,100%);margin:auto;padding:20px 12px 40px}header{padding:12px 5px}
+small{font-weight:750;letter-spacing:1.2px;color:#845121}h1{font-size:clamp(28px,5vw,40px);margin:4px 0}
+p{margin:6px 0;line-height:1.45}section{background:#fffcf4;border-radius:20px;overflow:hidden;padding:0 16px}
+article{display:grid;grid-template-columns:1.6fr repeat(3,1fr);align-items:center;gap:8px;padding:12px 0;border-top:1px solid #e8dcc3}
+article:first-child{border:0}strong{font-size:16px;line-height:1.3}
+button{cursor:pointer;border:1px solid #dec79d;border-radius:13px;background:#f4ebdb;color:inherit;min-height:46px;font:700 15px system-ui;box-shadow:0 2px #ceb483}
+button[data-set=one]{background:#ffda80;border-color:#ecb340;box-shadow:0 2px #d39a45}
+button[data-set=two]{background:#c5eddf;border-color:#86cabb;box-shadow:0 2px #71ab9e}
+button[aria-pressed=true]{background:#174659;color:white;box-shadow:none;transform:translateY(2px)}
+button:disabled{cursor:default;opacity:.64;box-shadow:none}button:focus-visible{outline:3px solid #056782}
+h2{font-size:19px;margin:26px 6px 10px}footer{padding:12px 5px;font-size:14px}
+@media(max-width:620px){article{grid-template-columns:repeat(3,1fr);gap:7px}strong{grid-column:1/-1}section{padding:0 12px}button{font-size:14px}}
+</style><main>
+<header><small>САМОСВАЛЫ НА ПОЛЕ</small><h1>Сравнить звуки</h1>
+<p>Нажмите на вариант, чтобы его услышать. Следующее нажатие остановит предыдущий звук.</p></header>
+<section id="sounds"></section>
+<h2>Песок · одинаковый во всех наборах</h2>
+<section id="sand"></section>
+<footer>В наборе 2 у выезда из кармана оставлен глухой тембр. Для сравнения в строке «Двойной звук» воспроизведена прежняя ошибка.</footer>
+<p role="status"></p></main>
+<script>
+// Набор 2 (Claude): «Дерево и мягкий мотор». Слой: w волна, f→to за glide, at сдвиг, a атака, d длина, g уровень, lp срез, trem [Гц, глубина]
+const bar=(f,g,d,at=0)=>[{w:'sine',f,g,a:.008,d,at},{w:'sine',f:f*3.93,g:g*.11,a:.006,d:Math.min(.09,d*.3),at}];
+const SET2={
+  pick:[...bar(392,.030,.12)],
+  start:[{w:'triangle',f:196,to:261.63,glide:.30,a:.045,d:.42,g:.070,lp:900,trem:[13,.35]},{w:'sine',f:392,to:523.25,glide:.30,a:.045,d:.34,g:.022}],
+  startBay:[{w:'triangle',f:130.81,to:196,glide:.45,a:.03,d:.52,g:.070,lp:500},{w:'triangle',f:523.25,g:.042,a:.02,d:.20,lp:500}],
+  thud:[{w:'sine',f:196,to:130.81,glide:.07,a:.008,d:.17,g:.060},{w:'sine',f:392,to:261.63,glide:.07,a:.008,d:.09,g:.019}],
+  park:[...bar(261.63,.040,.20),...bar(196,.034,.24,.09)],
+  open:[...bar(392,.050,.26),...bar(523.25,.045,.34,.08)],
+  zone:n=>[...bar(n,.085,.70),{w:'triangle',f:n/2,a:.02,d:.45,g:.030,lp:900}],
+  sign:[...bar(329.63,.075,.24),...bar(392,.080,.40,.09)],
+  button:[...bar(329.63,.034,.12)],
+  error:[{w:'sine',f:220,to:196,glide:.09,a:.012,d:.16,g:.040},{w:'sine',f:440,to:392,glide:.09,a:.012,d:.09,g:.010}],
+  horn:[.15,.40].flatMap(at=>[{w:'triangle',f:392,a:.02,d:.15,g:.050,lp:1100,at},{w:'triangle',f:523.25,a:.02,d:.15,g:.036,lp:1100,at}]),
+  lose:[...bar(329.63,.080,.38),...bar(293.66,.075,.38,.14),...bar(220,.085,.62,.28),{w:'triangle',f:110,a:.05,d:.60,g:.030,lp:700,at:.28}],
+  win:[...[261.63,329.63,392,523.25].flatMap((f,i)=>bar(f,.080,1.12-i*.09,.45+i*.09)),
+    {w:'triangle',f:130.81,a:.08,d:1.05,g:.034,lp:700,at:.45},{w:'triangle',f:196,a:.08,d:1.05,g:.026,lp:700,at:.45},...bar(659.26,.050,.70,.87)]
+};
+const CENTS=[0,-18,14,-9,20,-14];
+function voice(ac,out,layers,{cents=0,when=0}={}){
+  const bus=ac.createGain(),t0=ac.currentTime+when;bus.connect(out);
+  for(const l of layers){
+    const o=ac.createOscillator(),e=ac.createGain(),t=t0+(l.at||0);
+    o.type=l.w;o.detune.value=cents;o.frequency.setValueAtTime(l.f,t);
+    if(l.to)o.frequency.exponentialRampToValueAtTime(l.to,t+l.glide);
+    e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(l.g,t+l.a);
+    e.gain.exponentialRampToValueAtTime(l.g*.01,t+l.d-.012);e.gain.linearRampToValueAtTime(0,t+l.d);
+    let node=o;
+    if(l.lp){const f=ac.createBiquadFilter();f.type='lowpass';f.Q.value=-3;f.frequency.value=l.lp;node.connect(f);node=f}
+    if(l.trem){const v=ac.createGain(),m=ac.createOscillator(),k=ac.createGain();m.frequency.value=l.trem[0];k.gain.value=l.trem[1]/2;v.gain.value=1-l.trem[1]/2;m.connect(k).connect(v.gain);m.start(t);m.stop(t+l.d);node.connect(v);node=v}
+    node.connect(e).connect(bus);o.start(t);o.stop(t+l.d+.005);
+  }
+  return {bus,release(at){bus.gain.setValueAtTime(1,at);bus.gain.linearRampToValueAtTime(0,at+.03)}};
+}
+
+// Все огибающие и блокировки повторов живут на часах Web Audio.
+// Разные события могут звучать вместе. Одно событие играет до конца один раз.
+function soundBank(ac,master,legacy){
+  const until=new Map(),counts=new Map();
+  const lengths={pick:.11,tap:.11,error:.17,lose:.51,sign:.13,start:.55,thud:.18,startBay:.15,horn:.55,zone:.9,win:1.62};
+  const steps=[262,294,330,392,440,523,587,659];
+  function old(id,n,i){
+    if(id==='zone')legacy.note(steps[7-Math.abs(7-i%14)]);
+    else if(id==='win')[262,330,392,523].forEach((hz,j)=>legacy.note(hz,.45+j*.09));
+    else if(['start','thud','startBay','horn'].includes(id))legacy.truck(id==='startBay'?'reverse':id,n);
+    else if(lengths[id]&&id!=='button')legacy.play(id==='sign'?'place':id);
+    return lengths[id]||0;
+  }
+
+  // Набор 1. Дерево и струны. Основной тон и тихие обертоны с более коротким хвостом.
+  function wood(id,n,i){
+    const layers=[];
+    function tone(f,to,ms,g,delay=0,attack=15){
+      layers.push({w:'sine',f,to,glide:ms*.0007,d:ms/1000,g,at:delay/1000,a:attack/1000});
+    }
+    function pluck(hz,ms,gain,delay=0){
+      tone(hz*1.016,hz,ms,gain,delay,12);
+      tone(hz*2.01,hz*2,ms*.57,gain*.22,delay,9);
+      tone(hz*3,hz*3,ms*.36,gain*.067,delay,8);
+    }
+    const big=n>=50;
+    switch(id){
+      case 'pick':pluck(329.63,115,.032);break;
+      case 'button':case 'tap':pluck(261.63,125,.036);break;
+      case 'error':tone(196,130.81,165,.044,0,18);break;
+      case 'start':
+        // Единый мотор, плавный разгон и тихий накат. У тяжёлого ниже основной тон.
+        tone(big?73.42:98,big?110:146.83,535,.052,0,55);
+        tone(big?146.83:196,big?220:293.66,425,.017,0,64);
+        break;
+      case 'startBay':
+        tone(130.81,98,330,.048,0,42);
+        tone(392,261.63,210,.018,0,32);
+        break;
+      case 'thud':tone(big?130.81:146.83,65.41,160,.048,0,11);break;
+      case 'park':pluck(196,185,.043);break;
+      case 'open':pluck(392,210,.042);break;
+      case 'zone':pluck([261.63,329.63,392,440,523.25,440,392,329.63][i%8],360,.086);break;
+      case 'horn':pluck(196,180,.069,150);pluck(261.63,175,.068,400);break;
+      case 'sign':pluck(261.63,250,.065);pluck(392,275,.055,92);break;
+      case 'lose':pluck(293.66,365,.083);pluck(196,540,.09,170);break;
+      case 'win':
+        [261.63,329.63,392,523.25].forEach((hz,j)=>pluck(hz,810,.081-j*.007,450+j*90));
+        break;
+    }
+    return layers;
+  }
+  return function play(set,id,{n=0,i=0}={}){
+    const now=ac.currentTime;
+    const key=id==='startBay'?'start':id==='tap'?'button':id;
+    const previous=until.get(key);
+    if(previous?.end>now&&(set==='old'||!previous.handle||now<previous.at+.03))return false;
+    if(set==='old'){
+      const length=old(id,n,i);
+      if(!length)return false;
+      until.set(key,{end:now+length});
+      return true;
+    }
+    if(id==='tap')id='button';
+    const count=counts.get(key)??0;
+    let cents=['pick','start','startBay','thud','button','park','error'].includes(id)?CENTS[count%CENTS.length]:0;
+    if(set==='two'&&n>=50&&['start','startBay','thud'].includes(id))cents-=200;
+    const layers=set==='one'?wood(id,n,i):
+      id==='zone'?SET2.zone(steps[7-Math.abs(7-i%14)]):SET2[id];
+    if(!layers?.length)return false;
+    // Сначала плавно закрываем предыдущий голос. Новый начнёт звучать после него.
+    let when=id==='open'?.22:0;
+    if(previous?.end>now){
+      previous.handle.release(now);
+      when=Math.max(when,.03);
+    }
+    const handle=voice(ac,master,layers,{cents,when});
+    const at=now+when,end=at+Math.max(...layers.map(l=>(l.at||0)+l.d));
+    until.set(key,{at,end,handle});counts.set(key,count+1);
+    return true;
+  };
+}
+if(typeof module!=='undefined')module.exports=soundBank;
+
+
+function laboratory(ctx){
+  const master=ctx.createGain(),muted=false;let noise;
+  master.connect(ctx.destination);
+    const voices = new Set();
+  function note(hz, end, duration, peak, delay = 0) {
+    if (voices.size >= 14) return;
+    const t = ctx.currentTime + delay;
+    const env = ctx.createGain();
+    let source;
+    if (hz) {
+      source = ctx.createOscillator();
+      source.frequency.setValueAtTime(hz, t);
+      source.frequency.exponentialRampToValueAtTime(end, t + duration * .55);
+      source.connect(env);
+    } else {
+      if (!noise) {
+        noise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * duration), ctx.sampleRate);
+        const data = noise.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      }
+      source = ctx.createBufferSource();
+      source.buffer = noise;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.Q.value = -6;
+      filter.frequency.setValueAtTime(1600, t);
+      filter.frequency.exponentialRampToValueAtTime(380, t + duration);
+      source.connect(filter);
+      filter.connect(env);
+    }
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(peak, t + (hz ? .006 : .045));
+    env.gain.exponentialRampToValueAtTime(.0001, t + duration);
+    env.connect(master);
+    source.onended = () => voices.delete(source);
+    voices.add(source);
+    source.start(t);
+    source.stop(t + duration);
+  }
+  const tunes = {success: [659, 988], win: [523, 659, 784, 1047], lose: [440, 330, 262]};
+  function play(name, {combo = 0} = {}) {
+    if (muted || !master || ctx.state === 'closed') return;
+    if (Object.hasOwn(tunes, name)) {
+      tunes[name].forEach((hz, i) => note(hz, hz, .27, .048, i * (name === 'lose' ? .12 : .075)));
+    } else if (voices.size < 8) { // reserve room for the chimes
+      switch (name) {
+        case 'tap': case 'pick': note(740, 620, .11, .045); break;
+        case 'move': case 'whoosh': note(0, 0, .18, .06); break;
+        case 'place': case 'pop': {
+          const pitch = 2 ** (Math.min(6, Math.max(0, combo || 0)) / 12);
+          note(335 * pitch, 790 * pitch, .13, .06);
+          break;
+        }
+        case 'bump': case 'error': note(225, 98, .17, .065); break;
+      }
+    }
+  }
+
+
+  const truckSignalMs=[150,400];
+  function truckVoice(audio,master,voices,type,n){
+  if(!master||audio.state==='closed')return false;
+  const big=n>=50;
+  function tone(from,to,len,wave,delay=0){
+    if(voices.size>=14)return;
+    const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+delay;
+    o.type=wave;o.frequency.setValueAtTime(from,t);o.frequency.exponentialRampToValueAtTime(to,t+len);
+    g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(.16,t+.018);
+    g.gain.exponentialRampToValueAtTime(.001,t+len);
+    o.connect(g).connect(master);voices.add(o);o.onended=()=>voices.delete(o);
+    o.start(t);o.stop(t+len);
+  }
+  if(type==='start')tone(big?72:116,big?128:205,.55,'triangle');
+  if(type==='thud')tone(big?145:205,55,.18,'sine');
+  if(type==='reverse')tone(520,525,.15,'triangle');
+  if(type==='horn')for(const delay of truckSignalMs)tone(520,525,.15,'triangle',delay/1000);
+  return true;
+}
+
+    function sound(output){
+    const ac=output.context,filter=ac.createBiquadFilter(),env=ac.createGain();
+    filter.type='lowpass';filter.Q.value=.5;
+    const volume=ac.createGain();
+    output.disconnect();output.connect(filter).connect(volume).connect(ac.destination);
+    const source=ac.createBufferSource(),band=ac.createBiquadFilter();
+    source.buffer=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);
+    const samples=source.buffer.getChannelData(0);
+    for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+    band.type='bandpass';band.frequency.value=2200;band.Q.value=.6;
+    env.gain.value=0;source.loop=true;source.connect(band).connect(env).connect(output);source.start();
+    let flowing=false,tight;
+    return {
+      pour(on){
+        if(flowing===on)return;
+        flowing=on;env.gain.setTargetAtTime(on?.035:0,ac.currentTime,.05);
+      },
+      muffle(on){
+        if(tight===on)return;
+        tight=on;filter.frequency.setTargetAtTime(on?500:18000,ac.currentTime,.065);
+        volume.gain.setTargetAtTime(on?.7:1,ac.currentTime,.065);
+      },
+      note(hz,delay=0){
+        const tone=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+delay;
+        tone.type='triangle';tone.frequency.value=hz;
+        g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.12,t+.01);
+        g.gain.exponentialRampToValueAtTime(.0001,t+.9);
+        tone.connect(g).connect(output);tone.start(t);tone.stop(t+.9);
+      }
+    };
+  }
+
+  const sand=sound(master);sand.muffle(false);
+  const bank=soundBank(ctx,ctx.destination,{play,truck:(id,n)=>truckVoice(ctx,master,voices,id,n),note:sand.note});
+  return {bank,sand,play,double(){
+    sand.muffle(true);
+    truckVoice(ctx,master,voices,'start',20);truckVoice(ctx,master,voices,'reverse',20);
+  }};
+}
+const rows=[
+  ['pick','Касание машины'],['start','Выезд и ход · лёгкая машина'],['big','Выезд и ход · тяжёлая машина'],
+  ['park','Остановка на стоянке'],['startBay','Выезд из кармана'],['double','Двойной звук (ошибка)'],['thud','Кузов опустился'],
+  ['open','Открылась зона'],['zone','Зона засыпана'],['horn','Сигнал последнего самосвала'],
+  ['win','Победа'],['sign','Выбор дороги'],['lose','Поражение'],['error','Касание мимо'],
+  ['button','Кнопки и настройки'],['tap','Включение звука'],
+  ['place','Первая порция песка'],['pour','Шорох струи']
+];
+async function render(set,id,options={}){
+  const ctx=new OfflineAudioContext(1,48000*2,48000),{bank,sand,play,double}=laboratory(ctx);
+  const later=(t,run)=>ctx.suspend(t).then(()=>{run();return ctx.resume()});
+  if(id==='pour'){
+    sand.pour(true);
+    later(.68,()=>sand.pour(false));
+  }else if(id==='place')play('place');
+  else if(id==='double')double();
+  else if(id==='big')bank(set,'start',{n:65});
+  else bank(set,id,options);
+  return ctx.startRendering();
+}
+
+let audio,last,token=0;
+async function listen(button,set,id){
+  const order=++token;
+  const status=document.querySelector('[role=status]');
+  status.textContent='';
+  try{
+    audio??=new (window.AudioContext||window.webkitAudioContext)();
+    if(last){
+      const t=audio.currentTime;
+      last.g.gain.setTargetAtTime(0,t,.003);last.s.stop(t+.02);
+      last.button.setAttribute('aria-pressed','false');last=null;
+    }
+    await audio.resume();
+    const data=await render(set,id);
+    if(order!==token)return;
+    const s=audio.createBufferSource(),g=audio.createGain();
+    s.buffer=data;s.connect(g).connect(audio.destination);
+    last={s,g,button};button.setAttribute('aria-pressed','true');
+    s.onended=()=>{if(last?.s===s){last=null;button.setAttribute('aria-pressed','false')}};
+    s.start(audio.currentTime+.021);
+  }catch{status.textContent='Не удалось включить звук в этом браузере.'}
+}
+for(const [id,title] of rows){
+  const row=document.createElement('article'),label=document.createElement('strong');
+  label.textContent=title;row.append(label);
+  for(const [set,name] of [['old','Как было'],['one','Набор 1'],['two','Набор 2']]){
+    const b=document.createElement('button');
+    b.dataset.set=set;b.dataset.id=id;
+    b.disabled=id==='double'&&set!=='old'||set==='old'&&['open','park','button'].includes(id);
+    b.textContent=b.disabled?(id==='double'?'Убрано':'Тишина'):name;
+    b.setAttribute('aria-label',title+' · '+b.textContent);
+    b.setAttribute('aria-pressed','false');
+    b.onclick=()=>listen(b,set,id);row.append(b);
+  }
+  document.querySelector(['place','pour'].includes(id)?'#sand':'#sounds').append(row);
+}
+</script></html>
