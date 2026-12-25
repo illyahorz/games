@@ -10,14 +10,14 @@ fit();window.addEventListener('resize',fit);
 
 const Sfx={muted:true,play(){},truck(){return false},button(){}};
 function trialMap(R,base,mode){
-  const before='0211011102211111221001111221';
+  const before='02110111112220221210000010022';
   const s=[...before].reduce((state,m)=>R.apply(base,state,m),R.initial(base));
   const game={...base,yard:s.yard,pool:base.pool.slice(s.cursor),initialRemaining:s.remaining,parked:s.bays};
   const {w,h,zones}=game,owner=[];
   zones.forEach((z,i)=>z.cells.forEach(p=>owner[p]=i));
   if(!['b','c','d','e','f'].includes(mode))return game;
   game.zones=zones.map((z,id)=>{
-    const windows=[],seen=new Set(),side=mode==='e',width=mode==='b'?6:mode==='f'?4:2;
+    const windows=[],seen=new Set(),side=mode==='e',width=mode==='f'?4:2;
     for(const p of z.cells){
       const col=p%w,bottom=Math.floor(p/w)+1;
       let stop=bottom-1;
@@ -35,14 +35,16 @@ function trialMap(R,base,mode){
         if(seen.has(col)||mode==='c'&&bottom!==z.bottom)continue;
         seen.add(col);
         const left=Math.max(0,col-width+1),right=Math.min(col,w-width);
+        const axis=Math.max(3,Math.min(w-3,col+1));
         // В широкой полосе сохраняем ось игры. Узкую полосу можно
         // сдвинуть, если под местом въезда остаётся засыпанная клетка.
-        const starts=mode==='b'?[Math.max(0,Math.min(w-width,col-2))]:
+        const starts=mode==='b'?[Math.min(axis-3,Math.max(0,col-3))]:
           Array.from({length:right-left+1},(_,j)=>left+j);
         for(const start of starts){
           const below=new Set();
-          for(let y=bottom;y<h;y++)for(let j=start;j<start+width;j++)below.add(owner[y*w+j]);
-          if(!below.has(id))windows.push({x:col+.5,axis:start+width/2,stop,below:[...below]});
+          const end=mode==='b'?axis+3:start+width;
+          for(let y=bottom;y<h;y++)for(let j=start;j<end;j++)below.add(owner[y*w+j]);
+          if(!below.has(id))windows.push({x:col+.5,axis:mode==='b'?axis:start+width/2,stop,below:[...below]});
         }
       }
     }
@@ -5587,14 +5589,15 @@ function animate(now){
   if(!document.hidden){
     time+=dt;
     if(ready&&time>=ready){
-      if(n===2){rounds++;startClip()}
-      else{move('2');life.sent('2');n++;ready=0}
+      if(n===3){rounds++;startClip()}
+      else{const m='002'[n++];move(m);life.sent(m);ready=0}
     }
     frame(time);
-    if(!ready&&!fleet.length&&!queue.length)ready=time+(n===2?2400:600);
+    if(!ready&&!fleet.length&&!queue.length)ready=time+(n===3?2200:400);
     say.textContent=!n?'Жёлтая полоса справа от башни':
-      n===1?'Первый ход · красная 49':'Второй ход · красная 35';
-    veil.style.opacity=1-clamp(Math.min(time,n===2&&ready?ready-time:300)/260);
+      n===1?'Первый ход · красная 49':n===2?'Второй ход · красная 35':
+      'ab'.includes(mode)?'Жёлтая едет влево, к 70':'Жёлтая едет к 75 над засыпанной зоной';
+    veil.style.opacity=1-clamp(Math.min(time,n===3&&ready?ready-time:300)/260);
   }
   requestAnimationFrame(animate);
 }
