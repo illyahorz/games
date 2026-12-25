@@ -29,8 +29,6 @@ main.dunes #sand-options{top:calc(var(--controls-y) + 56px)}
 .sand-switch{display:grid;grid-template-columns:1fr 1fr;padding:4px;background:#d8e9e7;border-radius:16px}
 .sand-switch button{width:100%;padding:0}
 .sand-switch[aria-labelledby="zones-label"],.sand-switch[aria-labelledby="outline-label"]{grid-template-columns:1fr}
-.sand-switch[aria-labelledby="sounds-label"]{grid-template-columns:repeat(3,1fr)}
-.sand-switch [data-sounds="critic"],.sand-switch [data-sounds="old"]{grid-column:1/-1}
 .sand-switch button[data-sand]{height:110px;padding:4px}
 .chooser canvas{width:100%;height:76px;border-radius:9px;pointer-events:none}
 .sand-switch button[aria-pressed=true]{background:#ffcf54;box-shadow:0 2px #d79424,inset 0 2px #ffe897;color:#163e50}
@@ -70,7 +68,7 @@ button:active{transform:translateY(4px);box-shadow:none}
     <header id="marks-label">Знаки для дальтоников</header><div class="sand-switch" role="group" aria-labelledby="marks-label"><button data-marks="off">Выкл</button><button data-marks="on">Вкл</button></div>
     <header id="yard-label">Двор</header><div class="sand-switch" role="group" aria-labelledby="yard-label"><button data-yard="classic">Как раньше</button><button data-yard="warm">Тёплый</button></div>
     <header id="shapes-label">Рисунок</header><div class="sand-switch" role="group" aria-labelledby="shapes-label"><button data-shapes="classic">Как раньше</button><button data-shapes="soft">Мягкий</button></div>
-    <header id="sounds-label">Звуки</header><div class="sand-switch" role="group" aria-labelledby="sounds-label"><button data-sounds="critic">Набор критика</button><button data-sounds="one">Дерево</button><button data-sounds="two">Стекло</button><button data-sounds="three">Игрушка</button><button data-sounds="old">Как было</button></div>
+    <header id="pour-label">Звук песка</header><div class="sand-switch" role="group" aria-labelledby="pour-label"><button data-pour="usual">Обычный</button><button data-pour="dull">Глухой</button></div>
   </div>
 </dialog>
 </main>
@@ -187,7 +185,7 @@ button:active{transform:translateY(4px);box-shadow:none}
     el.className = 'sfx';
     el.type = 'button';
     el.style.minWidth = el.style.minHeight = '44px';
-    el.onclick = () => { if (!toggle()) api.play('tap'); };
+    el.onclick = () => { if (!toggle()) play('tap'); };
     buttons.add(el);
     render(el);
     parent.appendChild(el);
@@ -490,10 +488,9 @@ function toyScene(canvas){
     dust.length=puffs.length=bits.length=prints.length=flecks.length=arrivals.length=0;
   }
   function sound(type,pack){
-    const key=type==='startBay'?'start':type;
-    if(clock-lastSound[key]<400||Sfx.muted||horn)return;
-    lastSound[key]=clock;
-    if(!Sfx.truck(type,pack.n)&&key==='start')cold={type,n:pack.n};
+    if(clock-lastSound[type]<(type==='start'?550:400)||Sfx.muted||horn)return;
+    lastSound[type]=clock;
+    if(!Sfx.truck(type,pack.n)&&type==='start')cold=pack;
   }
   // Б28. Один шлейф вдоль движения задней оси. При редких кадрах
   // восстанавливаем место каждого клуба между двумя позами машины.
@@ -696,8 +693,7 @@ function toyScene(canvas){
     q.press=clamp(q.press+dt*(held?1/80:trip?-1/40:-1/115));
     if(trip&&!q.sent&&!trip.waitingFor){
       q.sent=true;q.nextDust=0;q.kick=clock;
-      spillAtStart(p,s,paint[pack.c]);
-      sound(trip.from<0?'start':'startBay',pack);
+      spillAtStart(p,s,paint[pack.c]);sound('start',pack);
     }
     if(trip)plume(q,p,s,dt,da);
     if(!trip&&q.y>p.y&&p.y===lane(0).y)q.settle=clock;
@@ -884,7 +880,7 @@ function toyScene(canvas){
     for(const m of pools)m.count=0;
     shadows.length=0;
     if(cold&&(Sfx.muted||clock-lastSound.start>600))cold=null;
-    if(cold&&Sfx.truck(cold.type,cold.n)){lastSound.start=clock;cold=null}
+    if(cold&&Sfx.truck('start',cold.n)){lastSound.start=clock;cold=null}
   }
   function finish(){
     particles();
@@ -897,6 +893,7 @@ function toyScene(canvas){
 }
 
 // Используем общий контекст, выключатель и лимит голосов Sfx.
+let motorUntil=0;
 function truckVoice(audio,master,voices,type,n){
   if(!master||audio.state==='closed')return false;
   const big=n>=50;
@@ -909,9 +906,13 @@ function truckVoice(audio,master,voices,type,n){
     o.connect(g).connect(master);voices.add(o);o.onended=()=>voices.delete(o);
     o.start(t);o.stop(t+len);
   }
-  if(type==='start')tone(big?72:116,big?128:205,.55,'triangle');
+  if(type==='start'){
+    // После паузы часы Web Audio могут отставать от игрового кадра.
+    if(audio.currentTime<motorUntil)return true;
+    motorUntil=audio.currentTime+.55;
+    tone(big?72:116,big?128:205,.55,'triangle');
+  }
   if(type==='thud')tone(big?145:205,55,.18,'sine');
-  if(type==='reverse')tone(520,525,.15,'triangle');
   if(type==='horn')for(const delay of truckSignalMs)tone(520,525,.15,'triangle',delay/1000);
   return true;
 }
@@ -1611,8 +1612,7 @@ const sandSettings=(()=>{
   const flourish=choice('flourish',defaults.flourish);
   const marks=choice('marks','off');
   const zones=choice('zones','near',changeZones);
-  // У старых наборов one и two было другое звучание. Новый выбор храним отдельно.
-  const sounds=choice('sounds','critic',null,'soundPalette');
+  const sandSound=choice('pour','usual',()=>life.selectSand(sandSound()),'sandSound');
   const amount=choice('amount','fill');
   const vibration=choice('vibration','off',()=>{
     if(vibration()==='on')try{navigator.vibrate?.(10)}catch{}
@@ -1636,7 +1636,7 @@ const sandSettings=(()=>{
   document.querySelector('#close-settings').onclick=()=>panel.close();
   panel.onclick=e=>{if(e.target===panel)panel.close()};
   return {
-    get sounds(){return sounds()},
+    get sandSound(){return sandSound()},
     get zones(){return zones()},
     get ticking(){return amount()==='fill'},
     get flourish(){return flourish()==='on'},
@@ -1810,205 +1810,15 @@ function boxes(){
       const r=b.getBoundingClientRect();return rect(r.x,r.y,r.width,r.height);
     })};
 }
-// Источник выбора и пояснения в docs/reviews/samosvaly-v30/zvuki/choice.json.
-const criticSounds={
-  pick: 'one',
-  start: 'one',
-  park: 'three',
-  startBay: 'three',
-  thud: 'three',
-  open: 'one',
-  zone: 'one',
-  horn: 'two',
-  win: 'two',
-  sign: 'one',
-  lose: 'one',
-  error: 'two',
-  button: 'two'
-};
-// Три семейства в до мажоре. Длины, атаки и сдвиги в секундах.
-// Каждый голос описан слоями, пределы повтора общие у всех тембров.
-const pitches=[261.63,293.66,329.63,392,440,523.25,587.33,659.26];
-function timbre(set,id,n,i){
-  const layers=[],big=n>=50,note=pitches[7-Math.abs(7-i%14)];
-  function ring(f,g,d,a,at=0,extra={}){
-    layers.push({w:'sine',f,g,d,a,at,...extra});
-  }
-  // Дерево. Короткий удар по бруску, дуплистый резонанс и тихий стук отскока.
-  function block(f,g,d,at=0){
-    ring(f,g,d,.006,at);
-    ring(f*2.74,g*.32,d*.54,.005,at);
-    ring(f*4.07,g*.12,.047,.004,at);
-  }
-  // Стекло. Независимые затухающие моды, медленное биение двух близких частот.
-  function bell(f,g,d,at=0){
-    ring(f,g,d,.026,at);
-    ring(f+2.8,g*.18,d*.88,.041,at);
-    ring(f*2.38,g*.17,d*.55,.021,at);
-    ring(f*3.21,g*.06,d*.39,.016,at);
-  }
-  // Игрушка. Гнутый тон, низкая мягкая основа и короткий поп в конце скольжения.
-  function bubble(from,to,g,d,a,at=0){
-    ring(from,g,d,a,at,{to,glide:a*1.85});
-    ring(from*2,g*.32,d*.78,a*.85,at,{to:to*2,glide:a*1.6,lp:680});
-  }
-  if(set==='one')switch(id){
-    case 'pick':block(392,.029,.091);break;
-    case 'button':ring(329.63,.046,.088,.007);ring(988,.012,.048,.005);break;
-    case 'error':block(246.94,.041,.145);block(196,.019,.092,.064);break;
-    case 'start':
-      // Гул колёс и три негромких удара осей, сближающихся при разгоне.
-      ring(big?164.81:196,.049,.33,.018,0,{w:'triangle',to:big?220:261.63,glide:.255,lp:850,trem:[16,.32]});
-      for(const [k,at] of [0,.103,.184].entries())block((big?329.63:392)+k*22,.018-k*.003,.104,at);
-      break;
-    case 'startBay':ring(293.66,.058,.36,.045,0,{w:'triangle',to:220,glide:.28,lp:900,trem:[9,.45]});ring(587.33,.015,.3,.05,0,{to:440,glide:.28});break;
-    case 'thud':ring(big?261.63:293.66,.044,.13,.007,0,{to:164.81,glide:.071});block(440,.019,.079);break;
-    case 'park':block(392,.038,.106);ring(261.63,.040,.175,.009,.09);break;
-    case 'open':block(440,.042,.162);block(659.26,.028,.123,.054);break;
-    case 'zone':block(note,.078,.31);ring(note/2,.027,.23,.019);break;
-    case 'horn':for(const at of [.15,.4])block(329.63,.055,.14,at);break;
-    case 'sign':block(329.63,.062,.188);block(392,.056,.2,.115);block(523.25,.046,.26,.23);break;
-    case 'lose':block(392,.085,.193);block(293.66,.071,.23,.11);block(196,.082,.296,.23);break;
-    case 'win':[261.63,329.63,392,523.25].forEach((f,j)=>block(f,.097-j*.004,.52,.45+j*.09));
-      ring(196,.055,.59,.035,.45);break;
-  }
-  if(set==='two')switch(id){
-    case 'pick':bell(659.26,.021,.32);break;
-    case 'button':ring(880,.022,.13,.012);ring(1760,.003,.07,.01);break;
-    case 'error':ring(523.25,.039,.43,.032,0,{to:392,glide:.22});ring(932,.008,.27,.019);break;
-    case 'start':
-      ring(big?329.63:392,.045,.64,.065,0,{to:big?440:523.25,glide:.36,trem:[9,.16]});
-      ring(big?659.26:784,.013,.51,.079,0,{to:big?880:1046.5,glide:.36});
-      bell(big?587.33:659.26,.014,.31,.13);break;
-    case 'startBay':bell(523.25,.039,.58);ring(392,.023,.43,.073,.045);break;
-    case 'thud':ring(big?587.33:659.26,.036,.27,.014,0,{to:big?349.23:392,glide:.11});ring(1318.5,.008,.12,.012);break;
-    case 'park':bell(659.26,.034,.46);ring(523.25,.021,.48,.055,.115);break;
-    case 'open':ring(784,.032,.67,.095);bell(1046.5,.021,.56,.157);break;
-    case 'zone':bell(note*2,.052,.66);ring(note*3,.010,.42,.047,.04);break;
-    case 'horn':for(const at of [.15,.4])ring(659.26,.043,.218,.037,at,{trem:[7,.12]});break;
-    case 'sign':bell(659.26,.051,.59);bell(784,.041,.56,.144);break;
-    case 'lose':bell(659.26,.062,.62);bell(523.25,.063,.63,.23);bell(440,.065,.71,.43);break;
-    case 'win':[523.25,659.26,784,1046.5].forEach((f,j)=>bell(f,.064-j*.004,1.18-j*.09,.45+j*.09));
-      ring(392,.046,1.12,.09,.5);break;
-  }
-  if(set==='three')switch(id){
-    case 'pick':bubble(164.81,329.63,.036,.15,.02);break;
-    case 'button':bubble(220,146.83,.037,.148,.036);ring(440,.017,.1,.03,0,{to:293.66,glide:.06});break;
-    case 'error':bubble(174.61,98,.043,.292,.053);ring(392,.022,.22,.05,0,{to:220,glide:.14});break;
-    case 'start':
-      ring(big?73.42:87.31,.058,.49,.089,0,{w:'triangle',to:big?98:130.81,glide:.274,lp:460,trem:[12,.32]});
-      ring(big?293.66:349.23,.034,.394,.097,0,{to:big?392:523.25,glide:.3,lp:700});break;
-    case 'startBay':
-      // Глухой выезд из кармана — один голос с постоянным срезом 500 Гц.
-      ring(130.81,.062,.416,.056,0,{w:'triangle',to:196,glide:.36,lp:500});
-      ring(523.25,.03,.195,.049,0,{w:'triangle',lp:500});break;
-    case 'thud':bubble(big?130.81:164.81,65.41,.049,.207,.033);ring(big?392:440,.028,.13,.02,0,{to:220,glide:.08});break;
-    case 'park':bubble(196,98,.047,.32,.042);ring(392,.034,.12,.02,.16,{to:523.25,glide:.05});break;
-    case 'open':bubble(130.81,261.63,.044,.226,.03);bubble(196,329.63,.031,.204,.031,.128);break;
-    case 'zone':bubble(note*.31,note*.5,.082,.462,.067);ring(note*2,.032,.26,.061,.082);break;
-    case 'horn':for(const at of [.15,.4]){bubble(146.83,220,.061,.201,.043,at);ring(440,.03,.17,.045,at)}break;
-    case 'sign':bubble(98,196,.065,.38,.055);bubble(164.81,261.63,.051,.346,.061,.122);ring(392,.032,.3,.06,.0);ring(523.25,.034,.3,.06,.122);break;
-    case 'lose':bubble(196,98,.084,.435,.086);bubble(130.81,65.41,.089,.471,.066,.265);ring(440,.036,.36,.08,0,{to:392,glide:.2});ring(329.63,.05,.42,.07,.265,{to:293.66,glide:.2});break;
-    case 'win':[130.81,164.81,196,261.63].forEach((f,j)=>bubble(f*.79,f,.074,.77,.069,.45+j*.09));
-      ring(392,.043,.528,.08,.7);break;
-  }
-  return layers;
-}
-const CENTS=[0,-18,14,-9,20,-14];
-function voice(ac,out,layers,{cents=0,when=0}={}){
-  const bus=ac.createGain(),t0=ac.currentTime+when;bus.connect(out);
-  for(const l of layers){
-    const o=ac.createOscillator(),e=ac.createGain(),t=t0+(l.at||0);
-    o.type=l.w;o.detune.value=cents;o.frequency.setValueAtTime(l.f,t);
-    if(l.to)o.frequency.exponentialRampToValueAtTime(l.to,t+l.glide);
-    e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(l.g,t+l.a);
-    e.gain.exponentialRampToValueAtTime(l.g*.01,t+l.d-.012);e.gain.linearRampToValueAtTime(0,t+l.d);
-    let node=o;
-    if(l.lp){const f=ac.createBiquadFilter();f.type='lowpass';f.Q.value=-3;f.frequency.value=l.lp;node.connect(f);node=f}
-    if(l.trem){const v=ac.createGain(),m=ac.createOscillator(),k=ac.createGain();m.frequency.value=l.trem[0];k.gain.value=l.trem[1]/2;v.gain.value=1-l.trem[1]/2;m.connect(k).connect(v.gain);m.start(t);m.stop(t+l.d);node.connect(v);node=v}
-    node.connect(e).connect(bus);o.start(t);o.stop(t+l.d+.005);
-  }
-  return {bus,release(at){bus.gain.setValueAtTime(1,at);bus.gain.linearRampToValueAtTime(0,at+.03)}};
-}
-
-// Все огибающие и блокировки повторов живут на часах Web Audio.
-// Разные события могут звучать вместе. Одно событие играет до конца один раз.
-function soundBank(ac,master,legacy){
-  const until=new Map(),counts=new Map();
-  const lengths={pick:.11,tap:.11,error:.17,lose:.51,sign:.13,start:.55,thud:.18,startBay:.15,horn:.55,zone:.9,win:1.62};
-  const steps=[262,294,330,392,440,523,587,659];
-  function old(id,n,i){
-    if(id==='zone')legacy.note(steps[7-Math.abs(7-i%14)]);
-    else if(id==='win')[262,330,392,523].forEach((hz,j)=>legacy.note(hz,.45+j*.09));
-    else if(['start','thud','startBay','horn'].includes(id))legacy.truck(id==='startBay'?'reverse':id,n);
-    else if(lengths[id]&&id!=='button')legacy.play(id==='sign'?'place':id);
-    return lengths[id]||0;
-  }
-
-  return function play(set,id,{n=0,i=0}={}){
-    const now=ac.currentTime;
-    const key=id==='startBay'?'start':id==='tap'?'button':id;
-    const previous=until.get(key);
-    if(previous?.end>now&&(set==='old'||!previous.handle||now<previous.at+.03))return false;
-    if(set==='old'){
-      const length=old(id,n,i);
-      if(!length)return false;
-      until.set(key,{end:now+length});
-      return true;
-    }
-    if(id==='tap')id='button';
-    if(set==='critic')set=criticSounds[id];
-    const count=counts.get(key)??0;
-    let cents=['pick','start','startBay','thud','button','park','error'].includes(id)?CENTS[count%CENTS.length]:0;
-    if(set==='three'&&n>=50&&id==='startBay')cents-=200;
-    const layers=timbre(set,id,n,i);
-    if(!layers?.length)return false;
-    // Сначала плавно закрываем предыдущий голос. Новый начнёт звучать после него.
-    let when=id==='open'?.22:0;
-    if(previous?.end>now){
-      previous.handle.release(now);
-      when=Math.max(when,.03);
-    }
-    const handle=voice(ac,master,layers,{cents,when});
-    const at=now+when,end=at+Math.max(...layers.map(l=>(l.at||0)+l.d));
-    until.set(key,{at,end,handle});counts.set(key,count+1);
-    return true;
-  };
-}
-if(typeof module!=='undefined')module.exports=soundBank;
-// Один и тот же банк используется игрой и страницей прослушивания.
-function installSounds(){
-  const play=Sfx.play,truck=Sfx.truck;
-  let bank,mix;
-  Sfx.onMute=muted=>{
-    if(mix)mix.gain.setTargetAtTime(muted?0:1,mix.context.currentTime,.005);
-  };
-  function emit(id,options){
-    if(Sfx.muted||!Sfx.output||Sfx.output.context.state==='closed')return false;
-    if(!bank){
-      // Песок и прежние звуки сохраняют свой фильтр заполненной стоянки.
-      const ac=Sfx.output.context;
-      mix=ac.createGain();mix.connect(ac.destination);
-      bank=soundBank(ac,mix,{play,truck,note:(...args)=>life.note(...args)});
-    }
-    bank(sandSettings.sounds,id,options);
-    // Заблокированное повторение тоже обработано. Не откладываем его до следующего кадра.
-    return true;
-  }
-  Sfx.truck=(id,n)=>emit(id,{n});
-  Sfx.play=(id,options)=>id==='place'?play(id,options):emit(id,options);
-  document.addEventListener('click',e=>{
-    if(e.target.closest('button:not(.sfx)'))emit('button');
-  });
-}
 // Мир и отклик. Всё время в миллисекундах видимого кадра.
 // Резервы st.remaining и st.bays могут опережать картинку на много рейсов.
 const life=(()=>{
   // Д6. Вырез экрана учитываем только для кнопок, поле остаётся на месте.
   document.querySelector('main').classList.add('dunes');
+  const notes=[262,294,330,392,440,523,587,659];
   const ease=t=>smooth(clamp(t));
   let opened,closed,fullAt,winAt,windAt,paper,tailDust,skipped,burst,dust,parked,released;
-  let audio,touched=false,visibleZones;
+  let audio,touched=false;
   window.addEventListener('pointerdown',()=>{touched=true},{once:true,capture:true});
   restart.addEventListener('click',()=>restart.querySelector('svg').animate?.(
     [{transform:'rotate(0)'},{transform:'rotate(360deg)'}],{duration:520,easing:'ease-in-out'}));
@@ -2021,7 +1831,6 @@ const life=(()=>{
 
   function reset(){
     levelRoad.reset();
-    visibleZones=targets.groups;
     earned=[];finishedSand=card=null;
     if(!winAt||dayTurn?.from===li)dayTurn=null;
     signAt=dayTurn?clock:null;
@@ -2039,8 +1848,8 @@ const life=(()=>{
     else setTimeout(prepare,0);
   }
 
-  // Ж5, Ж6. Один источник шороха для всех струй. Мастер и кнопка общие с Sfx.
-  function sound(output){
+  // Ж5, Ж6. Один источник шороха для всех струй. Выключатель общий с Sfx.
+  function sound(output,mode){
     const ac=output.context,filter=ac.createBiquadFilter(),env=ac.createGain();
     filter.type='lowpass';filter.Q.value=.5;
     const volume=ac.createGain();
@@ -2050,9 +1859,32 @@ const life=(()=>{
     const samples=source.buffer.getChannelData(0);
     for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
     band.type='bandpass';band.frequency.value=2200;band.Q.value=.6;
-    env.gain.value=0;source.loop=true;source.connect(band).connect(env).connect(output);source.start();
+    env.gain.value=0;source.loop=true;source.connect(band).connect(env);source.start();
+    // Стоянка влияет только на прежние звуки. У песка отдельный выход.
+    const sand=ac.createGain(),sandInput=ac.createGain();
+    sand.connect(ac.destination);
+    const cut=ac.createBiquadFilter(),level=ac.createGain();
+    cut.type='lowpass';cut.Q.value=.5;
+    env.connect(sandInput);sandInput.connect(cut).connect(level).connect(sand);
+    function select(value){
+      const dull=value==='dull';
+      cut.frequency.setTargetAtTime(dull?500:18000,ac.currentTime,.065);
+      level.gain.setTargetAtTime(dull?.7:1,ac.currentTime,.065);
+    }
+    select(mode);
     let flowing=false,tight;
     return {
+      select,
+      mute(on){sand.gain.setTargetAtTime(on?0:1,ac.currentTime,.005)},
+      // Первая порция из sfx.js с собственной громкостью и без лимита чужих голосов.
+      place(){
+        const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();
+        o.frequency.setValueAtTime(335,t);
+        o.frequency.exponentialRampToValueAtTime(790,t+.13*.55);
+        g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.06,t+.006);
+        g.gain.exponentialRampToValueAtTime(.0001,t+.13);
+        o.connect(g).connect(sandInput);o.start(t);o.stop(t+.13);
+      },
       pour(on){
         if(flowing===on)return;
         flowing=on;env.gain.setTargetAtTime(on?.035:0,ac.currentTime,.05);
@@ -2075,8 +1907,12 @@ const life=(()=>{
     if(touched&&sandSettings.vibration)try{navigator.vibrate?.(pattern)}catch{}
   }
   function sent(i){released[i]=clock;pulse(10)}
+  function ensureAudio(){
+    if(touched&&!audio&&!Sfx.muted&&Sfx.output)audio=sound(Sfx.output,sandSettings.sandSound);
+    return audio;
+  }
   function update(){
-    if(touched&&!audio&&!Sfx.muted&&Sfx.output)audio=sound(Sfx.output);
+    ensureAudio();
     const full=bays.every(Boolean);
     if(full)fullAt??=clock;else fullAt=null;
     audio?.muffle(full);
@@ -2088,16 +1924,14 @@ const life=(()=>{
       if(prior>=10&&q.n<10)q.shrinkAt=clock;
       if(!q.n){
         if(q.label)burst.push(q);
-        Sfx.play('zone',{i:closed});
+        if(closed===before&&!Sfx.muted)audio?.note(notes[7-Math.abs(7-closed%14)]);
         closed++;
       }
     }
     if(closed!==before){
       pulse(22);
-      // Видимая граница меняется с последней крупинкой, а заказ резервируется раньше.
-      if(closed===game.zones.length)Sfx.play('win');
-      else if(targets.groups.some(q=>!visibleZones.includes(q)))Sfx.play('open');
-      visibleZones=targets.groups;
+      if(closed===game.zones.length&&!Sfx.muted)
+        [262,330,392,523].forEach((hz,i)=>audio?.note(hz,.45+i*.09));
     }
     if(endedAt&&!st.lost&&!winAt){winAt=endedAt;levelRoad.win();pulse([18,70,28])}
     if(windAt==null)startWind();
@@ -2519,7 +2353,9 @@ const life=(()=>{
     audio?.pour(!Sfx.muted&&fleet.some(a=>a.driving?.stream));
     puff();
   }
-  return {note:(...args)=>audio?.note(...args),refreshPaper(){paper=nextPaper()},world,reset,sent,update,pop,ground,platform,surface,drawBackdrop,miss,park,headlights,wind,finish,skip,
+  return {selectSand:value=>audio?.select(value),muteSand:on=>audio?.mute(on),
+    place(){if(!Sfx.muted)ensureAudio()?.place()},
+    refreshPaper(){paper=nextPaper()},world,reset,sent,update,pop,ground,platform,surface,drawBackdrop,miss,park,headlights,wind,finish,skip,
     get winding(){return windAt!=null}};
 })();
 // И2. Порядок в меню определяется списком, прогресс привязан к именам картинок.
@@ -2776,7 +2612,7 @@ const levelRoad=(()=>{
       canvas.setPointerCapture(e.pointerId);press={slot,id:e.pointerId};
     }else if(press?.id===e.pointerId){
       const {slot}=press;press=null;
-      if(e.type==='pointerup'&&target(e)===slot&&trip.select(slot,clock))Sfx.play('sign');
+      if(e.type==='pointerup'&&target(e)===slot&&trip.select(slot,clock))Sfx.play('place');
     }
   }
   for(const type of ['pointerdown','pointerup','pointercancel'])canvas.addEventListener(type,touch,true);
@@ -6314,12 +6150,10 @@ function stepTraffic(dt=quantum){
       targets.drop(a);
       dirty=true;
       if(a.settled===1&&clock-lastPour>=400){
-        lastPour=clock;Sfx.play('place');
+        lastPour=clock;life.place();
       }
     }
-    if(a.ms>=a.duration&&a.to>=0){
-      bays[a.to]={c:a.pack.c,n:a.left};Sfx.play('park');
-    }
+    if(a.ms>=a.duration&&a.to>=0)bays[a.to]={c:a.pack.c,n:a.left};
   }
   fleet=fleet.filter(a=>a.ms<a.duration);
   lineUp(dt);
@@ -6506,7 +6340,7 @@ window.__game={
     pouring:fleet.some(a=>a.driving?.stream),
     labels:groups.length,busy:!!fleet.length||!!queue.length,draws:scene.stats()})
 };
-installSounds();
+Sfx.onMute=life.muteSand;
 load(levelRoad.first());requestAnimationFrame(frame);
 </script>
 </html>
