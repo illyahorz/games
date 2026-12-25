@@ -2182,10 +2182,11 @@ const levelRoad=(()=>{
     function win(current){
       done.add(list[current].name);
       try{store().setItem(key,JSON.stringify([...done]))}catch{}
-      const next=unseen();
-      if(next.length)return next.slice(0,2);
-      const played=list.map((_,i)=>i).filter(i=>i!==current),offer=[];
+      const offer=unseen().slice(0,2);
+      const played=list.map((_,i)=>i).filter(i=>i!==current&&done.has(list[i].name));
       while(played.length&&offer.length<2)offer.push(played.splice(Math.floor(random()*played.length),1)[0]);
+      // На двух картах второй путь позволяет переиграть только что завершённую.
+      if(offer.length<2)offer.push(current);
       return offer;
     }
     return {win,first:()=>unseen()[0]??0};
@@ -2198,14 +2199,14 @@ const levelRoad=(()=>{
     const height=Math.min(width+24,h*.26),end=top+height+55;
     const fork=Math.max(h*.59,end+68),stop=fork+50,enter=h+52;
     const lanes=ids.map((index,i)=>{
-      const x=ids.length===1?mid:w*(i?.755:.245);
+      const x=w*(i===1 ? .755 : .245);
       const board={x:x-width/2,y:top,w:width,h:height};
       const r=Math.min(40,Math.abs(x-mid)/2,(fork-end)/2);
       const dir=Math.sign(x-mid),arc=Math.PI*r/2,across=Math.abs(x-mid)-2*r;
       const length=stop-end-2*r+2*arc+across;
       function at(distance){
         let d=distance-(stop-fork);
-        if(!dir||d<0)return {x:mid,y:stop-distance,a:Math.PI};
+        if(d<0)return {x:mid,y:stop-distance,a:Math.PI};
         if(d<arc){
           const a=d/r;
           return {x:mid+dir*r*(1-Math.cos(a)),y:fork-r*Math.sin(a),a:Math.PI-dir*a};
@@ -2227,11 +2228,11 @@ const levelRoad=(()=>{
     });
     function hit(x,y){
       for(const [i,lane] of lanes.entries()){
-        const b=lane.board;
-        if(x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)return i;
-        if(lanes.length===2&&(x-mid)*(lane.x-mid)<=0)continue;
+        for(const b of [lane.board,lane.branch]){
+          if(x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)return i;
+        }
+        if((x-mid)*(lane.x-mid)<=0)continue;
         if(lane.points.some(p=>Math.hypot(p.x-x,p.y-y)<=26))return i;
-        if(Math.abs(x-lane.x)<=26&&y>=b.y+b.h&&y<=end)return i;
       }
       return -1;
     }
@@ -2257,16 +2258,18 @@ const levelRoad=(()=>{
       if(time<start+(prev.enter-prev.stop)*pace){
         start=time-(time-start)*ratio;
         if(choice!==-1)leave=arrival();
-      }else if(choice!==-1)leave=time-(time-leave)*map.lanes[choice].length/prev.lanes[choice].length;
-      else start=time-(map.enter-map.stop)*pace;
+      }else{
+        start=time-(map.enter-map.stop)*pace;
+        if(choice!==-1)leave=time-(time-leave)*map.lanes[choice].length/prev.lanes[choice].length;
+      }
     }
     return {select,sample,resize,get map(){return map}};
   }
   if(typeof document==='undefined')return {progress,journey,layoutRoad,key};
 
   const saved=progress(levels,()=>localStorage);
-  let offer,trip,press,back,pack;
-  function reset(){offer=trip=press=back=pack=null}
+  let offer,trip,press,back,pack,still;
+  function reset(){offer=trip=press=back=pack=still=null}
   function win(){offer=saved.win(li)}
   function paper(){
     const image=document.createElement('canvas');image.width=W*2;image.height=H*2;
@@ -2342,13 +2345,20 @@ const levelRoad=(()=>{
   }
   function frame(){
     if(!trip){
+      if(!offer)win();
       trip=journey(W,H,offer,clock);scene.reset();pack={c:'O',n:1};holds.clear();
       trucks.length=chips.length=0;
     }
     if(W!==trip.map.w||H!==trip.map.h){trip.resize(W,H,clock);back=press=null}
     const state=trip.sample(clock);
     if(state.phase==='arrived'){load(state.index);return false}
-    if(!back){back=scenery(trip.map);bg.drawImage(back,0,0,W,H)}
+    if(back!==picture){
+      bg.drawImage(scenery(trip.map),0,0,W,H);
+      back=picture;still=false;
+    }
+    // Пока ждём касания, оставляем готовый кадр на экране.
+    if(still&&state.phase==='waiting')return true;
+    still=state.phase==='waiting';
     guide.clearRect(0,0,W,H);overlay.clearRect(0,0,W,H);ctx=overlay;
     if(state.choice>=0){
       const b=trip.map.lanes[state.choice].board;
@@ -5097,9 +5107,9 @@ function move(m,zoneId){
   log.push(zoneId==null?{move:m,result:'applied'}:{move:m,zoneId,result:'applied'});
   dispatch();
 }
-function tick(time,afterWin=load){
+function tick(time,afterWin=levelRoad.frame){
   const dt=Math.max(0,time-clock);clock=time;
-  if(endedAt&&!st.lost&&time-endedAt>=680)return afterWin((li+1)%levels.length);
+  if(endedAt&&!st.lost&&time-endedAt>=680)return afterWin();
   if(endedAt)return;
   advance(dt);
   if(!filled.some(Boolean))settledAt??=time;
@@ -5110,7 +5120,7 @@ function tick(time,afterWin=load){
   }
 }
 function frame(time){
-  if(tick(time,levelRoad.frame))return requestAnimationFrame(frame);
+  if(tick(time))return requestAnimationFrame(frame);
   overlay.clearRect(0,0,W,H);scene.begin();ctx=overlay;
   if(dirty)landscape();
   life.update();askPicture.update();
