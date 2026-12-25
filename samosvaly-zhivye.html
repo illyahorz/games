@@ -1620,9 +1620,7 @@ const life=(()=>{
 
   function reset(){
     levelRoad.reset();
-    earned=[];finishedSand=null;
-    if(card&&winAt&&!skipped&&card.from!==li)card.leave=clock;
-    else card=null;
+    earned=[];finishedSand=card=null;
     if(!winAt||dayTurn?.from===li)dayTurn=null;
     signAt=dayTurn?clock:null;
     tailDust=winAt&&paper&&!skipped&&clock-winAt>=660?{...paper,at:windAt}:null;
@@ -1867,10 +1865,10 @@ const life=(()=>{
     ctx.drawImage(signFace(),-102,-30,204,60);ctx.restore();
   }
   // И12. Смотрим на выпавший песок, а не на будущие рейсы в очереди.
-  const objectsByLevel=[
-    [['paw','Y',[49,50]],['scarf','R',[30,31,40,48]],['sun','Y',[8,9]]],
-    [['paw','K',[63,64]],['tail','W',[39,40]],['moon','W',[7,8,9]]]
-  ];
+  const objectsByLevel={
+    'Первый снег':[['paw','Y',[49,50]],['scarf','R',[30,31,40,48]],['sun','Y',[8,9]]],
+    'Лисёнок':[['paw','K',[63,64]],['tail','W',[39,40]],['moon','W',[7,8,9]]]
+  };
   let earned;
   function emblem(kind,x,y,s,c){
     ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.fillStyle=c;
@@ -1895,12 +1893,14 @@ const life=(()=>{
     ctx.fill();ctx.restore();
   }
   function badges(){
+    const objects=game.badges??objectsByLevel[game.name];
+    if(!objects?.length)return;
     // В правом углу за пределами габарита въезжающих машин.
     const fit=Math.min(1,(W-lane(2).x-21*truckScale-2)/46);
     const cx=W-24*fit,y=(bottomOf(yardBox)+H)/2;
     round(cx-22*fit,y-7,44*fit,16,7,'#7a4a1f');
     round(cx-22*fit,y-8,44*fit,15,7,'#b47b46');
-    for(const [i,[kind,color,ids]] of objectsByLevel[li].entries()){
+    for(const [i,[kind,color,ids]] of objects.entries()){
       const x=cx+(i-1)*14*fit;
       if(earned[i]==null&&ids.every(id=>!filled[id]))earned[i]=clock;
       const age=earned[i]==null?-1:clock-earned[i],done=age>=760;
@@ -2031,16 +2031,14 @@ const life=(()=>{
     image.width=Math.ceil(2*(picture.x+picture.w-x));
     image.height=Math.ceil(2*(picture.y+picture.h-y));
     image.getContext('2d').drawImage(guide.canvas,-2*x,-2*y);
-    finishedSand={image,x,y,box:picture,from:li,at:windAt,capturedAt:clock};
+    finishedSand={image,x,y,box:picture,at:windAt,capturedAt:clock};
     if(!skipped)card=finishedSand;
   }
   function postcard(){
-    const fade=card.leave==null?0:ease((clock-card.leave)/450);
-    if(fade===1){card=null;return}
-    const {image,box,at}=card,u=card.leave==null?ease((clock-at)/680):1;
+    const {image,box,at}=card,u=ease((clock-at)/680);
     const scale=mix(1,Math.min(.78*yardBox.h/box.h,.84*yardBox.w/box.w),u);
     const w=box.w*scale,h=box.h*scale,b=5.5*u;
-    ctx.save();ctx.globalAlpha=1-fade;
+    ctx.save();
     ctx.translate(W/2,mix(box.y+box.h/2,yardBox.y+yardBox.h/2,u));
     ctx.rotate(-.055*u);
     // Мягкая тень без размытия всего снимка на каждом кадре.
@@ -2069,7 +2067,6 @@ const life=(()=>{
   // Последние 320 мс выезда и 680 мс праздника дают фронту полную секунду.
   // Рисуем под машинами. Долёт не блокирует ввод на следующем уровне.
   function wind(){
-    if(card?.leave!=null)postcard();
     if(tailDust){
       if(clock-tailDust.at>=1850||tailDust.rect.w!==picture.w||tailDust.rect.h!==picture.h)tailDust=null;
       else fly(tailDust.grains,clock-tailDust.at);
@@ -2181,7 +2178,8 @@ const levelRoad=(()=>{
         for(const b of [lane.board,lane.branch]){
           if(x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)return i;
         }
-        if((x-mid)*(lane.x-mid)<=0)continue;
+        // Общая полоса перед кабиной не принадлежит ни одной из веток.
+        if(y>=fork||Math.abs(x-mid)<=26||(x-mid)*(lane.x-mid)<=0)continue;
         if(lane.points.some(p=>Math.hypot(p.x-x,p.y-y)<=26))return i;
       }
       return -1;
@@ -2218,8 +2216,8 @@ const levelRoad=(()=>{
   if(typeof document==='undefined')return {progress,journey,layoutRoad,key};
 
   const saved=progress(levels,()=>localStorage);
-  let offer,trip,press,back,pack,still;
-  function reset(){offer=trip=press=back=pack=still=null}
+  let offer,trip,press,back,pack,still,fade;
+  function reset(){offer=trip=press=back=pack=still=fade=null}
   function win(){offer=saved.win(li)}
   function paper(){
     const image=document.createElement('canvas');image.width=W*2;image.height=H*2;
@@ -2296,20 +2294,36 @@ const levelRoad=(()=>{
   function frame(){
     if(!trip){
       if(!offer)win();
+      // После выезда машин остаются только плоские слои праздника.
+      const image=document.createElement('canvas');
+      image.width=bg.canvas.width;image.height=bg.canvas.height;
+      const pen=image.getContext('2d');
+      for(const layer of [bg,guide,overlay])pen.drawImage(layer.canvas,0,0);
+      fade={image};
       trip=journey(W,H,offer,clock);scene.reset();pack={c:'O',n:1};holds.clear();
       trucks.length=chips.length=0;
     }
-    if(W!==trip.map.w||H!==trip.map.h){trip.resize(W,H,clock);back=press=null}
+    if(W!==trip.map.w||H!==trip.map.h){trip.resize(W,H,clock);back=press=fade=null}
     const state=trip.sample(clock);
     if(state.phase==='arrived'){load(state.index);return false}
-    if(back!==picture){
+    if(back?.picture!==picture||back.colors!==yardPaint()||back.soft!==sandSettings.soft){
       bg.drawImage(scenery(trip.map),0,0,W,H);
-      back=picture;still=false;
+      back={picture,colors:yardPaint(),soft:sandSettings.soft};still=false;
     }
     // Пока ждём касания, оставляем готовый кадр на экране.
     if(still&&state.phase==='waiting')return true;
     still=state.phase==='waiting';
     guide.clearRect(0,0,W,H);overlay.clearRect(0,0,W,H);ctx=overlay;
+    // Касание доступно сразу, проявление идёт одновременно с подъездом.
+    if(fade){
+      fade.at??=Math.max(clock,performance.now());
+      const t=clamp((clock-fade.at)/200);
+      if(t===1)fade=null;
+      else{
+        overlay.save();overlay.globalAlpha=1-smooth(t);
+        overlay.drawImage(fade.image,0,0,W,H);overlay.restore();
+      }
+    }
     if(state.choice>=0){
       const b=trip.map.lanes[state.choice].board;
       overlay.beginPath();overlay.roundRect(b.x-3,b.y-3,b.w+6,b.h+6,13);
@@ -3150,8 +3164,9 @@ function softDrawing(game,g){
     for(const p of nodes.values())if(p.u!=null){p.x=p.u;p.y=p.v}
   }
   const scale=g.cw/7.7,lights=new Path2D();
+  const penguin=game.name==='Первый снег';
+  if(!penguin&&game.name!=='Лисёнок')return {project,lights};
   // Верх маленькой соседней зоны держим над округлённым глазом.
-  const penguin=game.index===0;
   for(const id of penguin?[25]:[29,30]){
     for(const [[x,y]] of game.zones[id].rings[0]){
       const p=node(x,y);
