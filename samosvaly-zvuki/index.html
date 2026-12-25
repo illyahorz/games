@@ -22,14 +22,35 @@ article b{color:#176357}h2{font-size:19px;margin:26px 6px 10px}footer{padding:12
   article{grid-template-columns:repeat(6,1fr);gap:9px}strong{grid-column:1/-1}section{padding:0 12px}
   button{grid-column:span 2;font-size:14px}button[data-set=critic],button[data-set=old]{grid-column:span 3}
 }
+#sand-examples{padding:15px 16px 17px;margin:0 0 24px;border:1px solid #e9d5ab}
+#sand-examples h2{margin:0 0 6px;font-size:23px}
+#sand-examples p{font-size:15px;line-height:1.4}
+#sand-examples div{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+#sand-examples button{grid-column:auto;padding:10px 12px;min-height:50px;text-align:left;background:#ffe1ab;border-color:#dbab55;box-shadow:0 2px #cd9d56}
+#sand-examples button::before{content:"▶";display:inline-block;margin-right:9px;font-size:12px}
+#sand-examples button[aria-pressed=true]{background:#164e4a;color:white;box-shadow:none}
+#sand-examples button[aria-pressed=true]::before{content:"●"}
+#sand-examples p:last-child{margin-bottom:0;color:#486158}
+@media(max-width:780px){#sand-examples div{grid-template-columns:1fr}}
 </style><main>
 <header><small>САМОСВАЛЫ НА ПОЛЕ</small><h1>Сравнить звуки</h1>
 <p>Для каждого события критик выбрал один из трёх вариантов по измерениям. На слух звуки не оценивали.</p>
 <p>Зелёная рамка отмечает выбор критика. Нажмите на кнопку, чтобы услышать пример.</p></header>
+<section id="sand-examples" aria-labelledby="sand-title">
+<h2 id="sand-title">Песок</h2>
+<p>В первых двух примерах одна и та же струя. Когда все три места на стоянке заняты, игра приглушает песок.</p>
+<div>
+<button data-sample="plain" aria-pressed="false">Обычная засыпка</button>
+<button data-sample="full" aria-pressed="false">Глухая, как получалось случайно</button>
+<button data-sample="pair" aria-pressed="false">Две машины сразу</button>
+</div>
+<p>В третьем примере стоянка тоже полная. Две машины сыплют с общим шорохом. В конце слышны две ноты, как в прежней версии при одновременном закрытии двух зон, и стук кузова. Если на стоянке есть место, шорох двух машин звучит так же, как у одной.</p>
+</section>
+<h2>Звуки по событиям</h2>
 <section id="sounds"></section>
-<h2>Песок · без изменений</h2>
+<h2>Песок по отдельности</h2>
 <section id="sand"></section>
-<footer>Глухой выезд из кармана есть в «Игрушке». В строке «Двойной звук» можно сравнить его с прежней ошибкой.</footer>
+<footer>Глухой выезд из кармана есть в «Игрушке». В строке «Двойной звук мотора» можно сравнить его с прежней ошибкой.</footer>
 <p role="status"></p></main>
 <script>
 // Источник выбора и пояснения в docs/reviews/samosvaly-v30/zvuki/choice.json.
@@ -200,7 +221,7 @@ function soundBank(ac,master,legacy){
 if(typeof module!=='undefined')module.exports=soundBank;
 
 
-function laboratory(ctx){
+function laboratory(ctx,Math=globalThis.Math){
   const master=ctx.createGain(),muted=false;let noise;
   master.connect(ctx.destination);
     const voices = new Set();
@@ -320,7 +341,7 @@ function laboratory(ctx){
 }
 const rows=[
   ['pick','Касание машины'],['start','Выезд и ход · лёгкая машина'],['big','Выезд и ход · тяжёлая машина'],
-  ['park','Остановка на стоянке'],['startBay','Выезд из кармана'],['double','Двойной звук (ошибка)'],['thud','Кузов опустился'],
+  ['park','Остановка на стоянке'],['startBay','Выезд из кармана'],['double','Двойной звук мотора (ошибка)'],['thud','Кузов опустился'],
   ['open','Открылась зона'],['zone','Зона засыпана'],['horn','Сигнал последнего самосвала'],
   ['win','Победа'],['sign','Выбор дороги'],['lose','Поражение'],['error','Касание мимо'],
   ['button','Кнопки и настройки'],['tap','Включение звука'],
@@ -339,6 +360,36 @@ async function render(set,id,options={}){
   return ctx.startRendering();
 }
 
+// Первый снег, ходы 23 и 24 в Chrome 393×852. Время от начала струи.
+// До старта оставляем фильтру секунду, чтобы он вышел на рабочую частоту.
+async function renderSand(sample){
+  const hz=48000,ctx=new OfflineAudioContext(1,hz*3,hz);
+  const math=Object.create(Math);
+  let seed=1327;
+  math.random=()=>{
+    let t=seed+=0x6d2b79f5;
+    t=Math.imul(t^t>>>15,t|1);
+    t^=t+Math.imul(t^t>>>7,t|61);
+    return ((t^t>>>14)>>>0)/4294967296;
+  };
+  const {sand,play,bank}=laboratory(ctx,math);
+  sand.muffle(sample!=='plain');
+  const at=(ms,fn)=>ctx.suspend(1+ms/1000).then(()=>{fn();return ctx.resume()});
+  at(0,()=>sand.pour(true));
+  at(112,()=>play('place'));
+  // Через 224 мс появляется вторая струя. Первый источник продолжает играть.
+  if(sample==='pair'){
+    at(224,()=>sand.pour(true));
+    at(944,()=>{sand.note(523);sand.note(440)});
+    at(1168,()=>bank('old','thud',{n:66}));
+  }
+  at(1024,()=>sand.pour(false));
+  const result=await ctx.startRendering();
+  const clip=ctx.createBuffer(1,hz*2,hz);
+  clip.copyToChannel(result.getChannelData(0).subarray(hz),0);
+  return clip;
+}
+for(const b of document.querySelectorAll('[data-sample]'))b.onclick=()=>listen(b);
 let audio,last,token=0;
 async function listen(button,set,id){
   const order=++token;
@@ -352,7 +403,7 @@ async function listen(button,set,id){
       last.button.setAttribute('aria-pressed','false');last=null;
     }
     await audio.resume();
-    const data=await render(set,id);
+    const data=button.dataset.sample?await renderSand(button.dataset.sample):await render(set,id);
     if(order!==token)return;
     const s=audio.createBufferSource(),g=audio.createGain();
     s.buffer=data;s.connect(g).connect(audio.destination);
