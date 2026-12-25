@@ -1669,6 +1669,7 @@ const life=(()=>{
   });
 
   function reset(){
+    levelRoad.reset();
     earned=[];finishedSand=null;
     if(card&&winAt&&!skipped&&card.from!==li)card.leave=clock;
     else card=null;
@@ -1746,7 +1747,7 @@ const life=(()=>{
       if(closed===game.zones.length&&!Sfx.muted)
         [262,330,392,523].forEach((hz,i)=>audio?.note(hz,.45+i*.09));
     }
-    if(endedAt&&!st.lost&&!winAt){winAt=endedAt;pulse([18,70,28])}
+    if(endedAt&&!st.lost&&!winAt){winAt=endedAt;levelRoad.win();pulse([18,70,28])}
     if(windAt==null)startWind();
     if(windAt==null||fullAt!=null)warnings();
   }
@@ -2103,20 +2104,17 @@ const life=(()=>{
     ctx.restore();
   }
 
-  // Ж3. Настоящая подложка следующей карты без смены текущего состояния.
+  // Ж3. Под ветром песок у развилки. Следующая картина ещё не выбрана.
   const world=()=>({game,targets,paint});
   function nextPaper(){
-    const next=levels[(li+1)%levels.length],g=grid();
-    const {paper,lines}=makeField(g,{game:next,paint:next.palette,
-      targets:frontier(R,next,R.initial(next).remaining)});
-    paper.drawImage(lines.canvas,0,0,lines.canvas.width/2,lines.canvas.height/2);
+    const g=grid();
     const color=(x,y)=>paint[game.art[clamp(Math.floor((y-g.y)/g.ch),0,game.h-1)]
       [clamp(Math.floor((x-g.x)/g.cw),0,game.w-1)]];
     const grains=Array.from({length:620},(_,i)=>{
       const x=g.x+(i*.618034%1)*g.w,y=g.y+(i*.41637%1)*g.h;
       return {x,y,s:i*.73205%1,c:color(x,y)};
     });
-    return {canvas:paper.canvas,grains,color,rect:picture};
+    return {canvas:levelRoad.paper(),grains,color,rect:picture};
   }
   // Последние 320 мс выезда и 680 мс праздника дают фронту полную секунду.
   // Рисуем под машинами. Долёт не блокирует ввод на следующем уровне.
@@ -2171,6 +2169,217 @@ const life=(()=>{
   return {refreshPaper(){paper=nextPaper()},world,reset,sent,update,pop,ground,platform,surface,drawBackdrop,miss,park,headlights,wind,finish,skip,
     get winding(){return windAt!=null}};
 })();
+// И2. Порядок в меню определяется списком, прогресс привязан к именам картинок.
+const levelRoad=(()=>{
+  const key='gamemaker.samosvaly.completed';
+  function progress(list,store,random=Math.random){
+    const done=new Set();
+    try{
+      const saved=JSON.parse(store().getItem(key));
+      if(Array.isArray(saved))for(const name of saved)if(typeof name==='string')done.add(name);
+    }catch{}
+    const unseen=()=>list.map((_,i)=>i).filter(i=>!done.has(list[i].name));
+    function win(current){
+      done.add(list[current].name);
+      try{store().setItem(key,JSON.stringify([...done]))}catch{}
+      const next=unseen();
+      if(next.length)return next.slice(0,2);
+      const played=list.map((_,i)=>i).filter(i=>i!==current),offer=[];
+      while(played.length&&offer.length<2)offer.push(played.splice(Math.floor(random()*played.length),1)[0]);
+      return offer;
+    }
+    return {win,first:()=>unseen()[0]??0};
+  }
+
+  // Одна траектория для разметки дороги, колёс и касаний. Угол отсчитывается от +Y.
+  const pace=6.55;
+  function layoutRoad(w,h,ids){
+    const mid=w/2,top=Math.max(72,h*.12),width=Math.min(176,w*.43);
+    const height=Math.min(width+24,h*.26),end=top+height+55;
+    const fork=Math.max(h*.59,end+68),stop=fork+50,enter=h+52;
+    const lanes=ids.map((index,i)=>{
+      const x=ids.length===1?mid:w*(i?.755:.245);
+      const board={x:x-width/2,y:top,w:width,h:height};
+      const r=Math.min(40,Math.abs(x-mid)/2,(fork-end)/2);
+      const dir=Math.sign(x-mid),arc=Math.PI*r/2,across=Math.abs(x-mid)-2*r;
+      const length=stop-end-2*r+2*arc+across;
+      function at(distance){
+        let d=distance-(stop-fork);
+        if(!dir||d<0)return {x:mid,y:stop-distance,a:Math.PI};
+        if(d<arc){
+          const a=d/r;
+          return {x:mid+dir*r*(1-Math.cos(a)),y:fork-r*Math.sin(a),a:Math.PI-dir*a};
+        }
+        d-=arc;
+        if(d<across)return {x:mid+dir*(r+d),y:fork-r,a:Math.PI-dir*Math.PI/2};
+        d-=across;
+        if(d<arc){
+          const a=d/r;
+          return {x:x-dir*r*(1-Math.sin(a)),y:fork-2*r+r*Math.cos(a),a:Math.PI-dir*(Math.PI/2-a)};
+        }
+        return {x,y:fork-2*r-(d-arc),a:Math.PI};
+      }
+      const points=[];
+      for(let d=stop-fork;d<length;d+=2)points.push(at(d));
+      points.push(at(length),{x,y:top+height});
+      const branch={x:x-26,y:top+height,w:52,h:Math.max(48,fork-r-top-height)};
+      return {index,x,board,branch,points,length,at};
+    });
+    function hit(x,y){
+      for(const [i,lane] of lanes.entries()){
+        const b=lane.board;
+        if(x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)return i;
+        if(lanes.length===2&&(x-mid)*(lane.x-mid)<=0)continue;
+        if(lane.points.some(p=>Math.hypot(p.x-x,p.y-y)<=26))return i;
+        if(Math.abs(x-lane.x)<=26&&y>=b.y+b.h&&y<=end)return i;
+      }
+      return -1;
+    }
+    return {w,h,mid,enter,stop,fork,lanes,hit};
+  }
+  function journey(w,h,ids,start){
+    let map=layoutRoad(w,h,ids),choice=-1,leave;
+    const arrival=()=>start+(map.enter-map.stop)*pace;
+    function select(slot,time){
+      if(choice!==-1||!map.lanes[slot])return false;
+      choice=slot;leave=Math.max(time,arrival());return true;
+    }
+    function sample(time){
+      const lane=map.lanes[choice],d=lane?Math.max(0,time-leave)/pace:0;
+      const phase=time<arrival()?'approach':!lane?'waiting':d<lane.length?'turn':'arrived';
+      const truck=lane&&time>=leave?lane.at(Math.min(d,lane.length)):
+        {x:map.mid,y:Math.max(map.stop,map.enter-(time-start)/pace),a:Math.PI};
+      return {phase,truck,choice,index:lane?.index};
+    }
+    function resize(w,h,time){
+      const prev=map;map=layoutRoad(w,h,ids);
+      const ratio=(map.enter-map.stop)/(prev.enter-prev.stop);
+      if(time<start+(prev.enter-prev.stop)*pace){
+        start=time-(time-start)*ratio;
+        if(choice!==-1)leave=arrival();
+      }else if(choice!==-1)leave=time-(time-leave)*map.lanes[choice].length/prev.lanes[choice].length;
+      else start=time-(map.enter-map.stop)*pace;
+    }
+    return {select,sample,resize,get map(){return map}};
+  }
+  if(typeof document==='undefined')return {progress,journey,layoutRoad,key};
+
+  const saved=progress(levels,()=>localStorage);
+  let offer,trip,press,back,pack;
+  function reset(){offer=trip=press=back=pack=null}
+  function win(){offer=saved.win(li)}
+  function paper(){
+    const image=document.createElement('canvas');image.width=W*2;image.height=H*2;
+    const pen=image.getContext('2d');pen.scale(2,2);
+    const sand=pen.createLinearGradient(0,0,0,H);
+    sand.addColorStop(0,'#f4cb84');sand.addColorStop(1,'#ffe4b3');
+    pen.fillStyle=sand;pen.fillRect(0,0,W,H);
+    for(let i=0;i<46;i++){
+      pen.fillStyle=i%2?'#fff1ca66':'#db9e5150';pen.beginPath();
+      pen.ellipse(i*137%W,i*97%H,5+i%7,1.5,0,0,2*Math.PI);pen.fill();
+    }
+    return image;
+  }
+  function preview(index){
+    const level=levels[index],size=184;
+    const g={x:0,y:0,w:size,h:size,cw:size/level.w,ch:size/level.h};
+    // shoreline читает размеры из game. Восстанавливаем текущую карту синхронно.
+    const old=game;
+    try{
+      game=level;
+      return makeField(g,{game:level,paint:level.palette,
+        targets:frontier(R,level,R.initial(level).remaining)}).sand.canvas;
+    }finally{game=old}
+  }
+  function scenery(map){
+    const image=paper(),p=image.getContext('2d'),colors=yardPaint();
+    function box(x,y,w,h,r,c){p.fillStyle=c;p.beginPath();p.roundRect(x,y,w,h,r);p.fill()}
+    function oval(x,y,w,h,c){p.fillStyle=c;p.beginPath();p.ellipse(x,y,w,h,0,0,tau);p.fill()}
+    const sky=p.createLinearGradient(0,0,0,map.lanes[0].board.y+30);
+    sky.addColorStop(0,'#79d2e2');sky.addColorStop(1,'#fff0be');
+    p.fillStyle=sky;p.fillRect(0,0,W,map.lanes[0].board.y+30);
+    oval(W*.74,36,17,17,'#fff8bd');
+    for(const i of [0,1,2])oval(W*.4+i*13,34-(i%2)*5,15,7,'#fffdf0d9');
+    for(let i=0;i<6;i++)oval(i*W/5,map.lanes[0].board.y+25+Math.sin(i*8)*12,W*.28,33,i%2?'#eeb667':'#f4cb84');
+    // Завершённая картинка у обочины, как в примере И2.
+    const side=Math.min(W*.26,102),px=W*.22,py=H*.77;
+    p.save();p.translate(px,py);p.rotate(-.07);
+    box(-side/2-5,-side/2,side+10,side+10,7,'#86491655');
+    box(-side/2-5,-side/2-5,side+10,side+10,7,'#fff9dc');
+    p.drawImage(field.sand.canvas,2*picture.x,2*picture.y,2*picture.w,2*picture.h,-side/2,-side/2,side,side);
+    p.translate(side/2-3,-side/2+3);p.beginPath();
+    for(let i=0;i<10;i++){const r=i%2?7:15;p.lineTo(Math.sin(i*Math.PI/5)*r,-Math.cos(i*Math.PI/5)*r)}
+    p.closePath();p.strokeStyle='#fff9dc';p.lineWidth=4;p.stroke();p.fillStyle='#ffb71b';p.fill();p.restore();
+    const path=new Path2D();
+    path.moveTo(map.mid,H+12);path.lineTo(map.mid,map.fork);
+    for(const lane of map.lanes){
+      path.moveTo(map.mid,map.fork);
+      for(const point of lane.points)path.lineTo(point.x,point.y);
+    }
+    p.lineCap='round';p.lineJoin='round';
+    for(const [width,color] of [[58,'#c99860'],[54,'#fff5d9'],[48,colors.road[0]]]){
+      p.strokeStyle=color;p.lineWidth=width;p.stroke(path);
+    }
+    p.setLineDash([16,14]);p.strokeStyle=colors.stripe;p.lineWidth=3;p.stroke(path);p.setLineDash([]);
+    for(const {board:b,index,x} of map.lanes){
+      const size=Math.min(b.w-14,b.h-40),y=b.y+7;
+      for(const s of [-1,1]){
+        const post=x+s*b.w*.32;
+        oval(post,b.y+b.h+17,12,3,'#8c571d44');box(post-3,b.y+b.h-6,6,24,2,'#855126');
+      }
+      box(b.x,b.y+4,b.w,b.h,11,'#7d451e55');
+      box(b.x,b.y,b.w,b.h,11,'#9c6231');box(b.x+2,b.y+2,b.w-4,b.h-5,9,'#d99a55');
+      for(let k=0;k<6;k++)box(b.x+5,b.y+10+k*(b.h-20)/6,b.w-10,1,1,'#b9793c88');
+      box(x-size/2-3,y-3,size+6,size+6,7,'#fff1c3');
+      p.save();p.beginPath();p.roundRect(x-size/2,y,size,size,5);p.clip();
+      p.drawImage(preview(index),0,0,368,368,x-size/2,y,size,size);p.restore();
+      p.font='900 16px "Arial Rounded MT Bold",Arial,sans-serif';p.textAlign='center';p.textBaseline='middle';
+      p.strokeStyle='#7a4a20';p.lineWidth=3;p.fillStyle='#fffbee';
+      const text=levels[index].name,cy=(y+size+b.y+b.h)/2;
+      p.strokeText(text,x,cy);p.fillText(text,x,cy);
+    }
+    return image;
+  }
+  function frame(){
+    if(!trip){
+      trip=journey(W,H,offer,clock);scene.reset();pack={c:'O',n:1};holds.clear();
+      trucks.length=chips.length=0;
+    }
+    if(W!==trip.map.w||H!==trip.map.h){trip.resize(W,H,clock);back=press=null}
+    const state=trip.sample(clock);
+    if(state.phase==='arrived'){load(state.index);return false}
+    if(!back){back=scenery(trip.map);bg.drawImage(back,0,0,W,H)}
+    guide.clearRect(0,0,W,H);overlay.clearRect(0,0,W,H);ctx=overlay;
+    if(state.choice>=0){
+      const b=trip.map.lanes[state.choice].board;
+      overlay.beginPath();overlay.roundRect(b.x-3,b.y-3,b.w+6,b.h+6,13);
+      overlay.strokeStyle='#ffda36';overlay.lineWidth=5;overlay.stroke();
+    }
+    scene.begin();scene.truck(pack,state.truck,1,1);scene.ground(guide);scene.finish();
+    return true;
+  }
+  function target(e){const p=pos(e);return trip.map.hit(p.x,p.y)}
+  function touch(e){
+    if(!trip)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(e.type==='pointerdown'){
+      if(press||!e.isPrimary)return;
+      const slot=target(e);if(slot<0)return;
+      canvas.setPointerCapture(e.pointerId);press={slot,id:e.pointerId};
+    }else if(press?.id===e.pointerId){
+      const {slot}=press;press=null;
+      if(e.type==='pointerup'&&target(e)===slot&&trip.select(slot,clock))Sfx.play('place');
+    }
+  }
+  for(const type of ['pointerdown','pointerup','pointercancel'])canvas.addEventListener(type,touch,true);
+  function state(){
+    if(!trip)return null;
+    const {phase,truck,choice}=trip.sample(clock);
+    return {phase,truck,choice,offers:trip.map.lanes.map(({index,board,branch})=>({level:index+1,name:levels[index].name,board,branch}))};
+  }
+  return {first:saved.first,reset,win,frame,paper,state};
+})();
+if(typeof module!=='undefined')module.exports=levelRoad;
 
 // Эффекты двора в основной игре. Скорость и диспетчеризация остаются в traffic.js.
 const yardFeel=(()=>{
@@ -4888,9 +5097,9 @@ function move(m,zoneId){
   log.push(zoneId==null?{move:m,result:'applied'}:{move:m,zoneId,result:'applied'});
   dispatch();
 }
-function tick(time){
+function tick(time,afterWin=load){
   const dt=Math.max(0,time-clock);clock=time;
-  if(endedAt&&!st.lost&&time-endedAt>=680)return load((li+1)%levels.length);
+  if(endedAt&&!st.lost&&time-endedAt>=680)return afterWin((li+1)%levels.length);
   if(endedAt)return;
   advance(dt);
   if(!filled.some(Boolean))settledAt??=time;
@@ -4901,7 +5110,7 @@ function tick(time){
   }
 }
 function frame(time){
-  tick(time);
+  if(tick(time,levelRoad.frame))return requestAnimationFrame(frame);
   overlay.clearRect(0,0,W,H);scene.begin();ctx=overlay;
   if(dirty)landscape();
   life.update();askPicture.update();
@@ -4989,7 +5198,7 @@ canvas.addEventListener('pointercancel',e=>release(e,true));
 document.querySelector('#restart').onclick=()=>load(li);
 window.addEventListener('resize',layout);
 window.__game={
-  layout:boxes,level:()=>li+1,goto:n=>load(n-1),wins:()=>wins,taps:()=>log.slice(),
+  fork:levelRoad.state,layout:boxes,level:()=>li+1,goto:n=>load(n-1),wins:()=>wins,taps:()=>log.slice(),
   point(move,{fx=0,fy=0}={}){
 
     const r=canvas.getBoundingClientRect(),z=zones().find(z=>z.move===move);
@@ -5002,6 +5211,6 @@ window.__game={
     pouring:fleet.some(a=>a.driving?.stream),
     labels:groups.length,busy:!!fleet.length||!!queue.length,draws:scene.stats()})
 };
-load(0);requestAnimationFrame(frame);
+load(levelRoad.first());requestAnimationFrame(frame);
 </script>
 </html>
