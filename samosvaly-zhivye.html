@@ -44,6 +44,13 @@ button:active{transform:translateY(4px);box-shadow:none}
 <dialog id="sand-options" aria-label="Настройки">
   <div class="chooser">
     <header><span>Настройки</span><button id="close-settings" aria-label="Закрыть настройки"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M5 5l12 12M17 5L5 17" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></header>
+    <header id="waiting-label">Ждущие зоны</header>
+    <div class="sand-switch" role="group" aria-labelledby="waiting-label">
+      <button data-waiting="number">Число (как было)</button>
+      <button data-waiting="ring">Замок с кольцом</button>
+      <button data-waiting="thread">Замок с нитью</button>
+      <button data-waiting="lock">Просто замок</button>
+    </div>
     <header id="sand-label">Песок</header>
     <div class="sand-switch" role="group" aria-labelledby="sand-label">
       <button data-sand="heap" aria-label="Песок кучей"><canvas width="224" height="152" aria-hidden="true"></canvas>Кучей</button>
@@ -63,7 +70,6 @@ button:active{transform:translateY(4px);box-shadow:none}
     <header id="yard-label">Двор</header><div class="sand-switch" role="group" aria-labelledby="yard-label"><button data-yard="classic">Как раньше</button><button data-yard="warm">Тёплый</button></div>
     <header id="shapes-label">Рисунок</header><div class="sand-switch" role="group" aria-labelledby="shapes-label"><button data-shapes="classic">Как раньше</button><button data-shapes="soft">Мягкий</button></div>
     <header id="address-label">Адрес машины</header><div class="sand-switch" role="group" aria-labelledby="address-label"><button data-address="working">Рабочая зона</button><button data-address="legacy">Как раньше</button></div>
-    <header id="waiting-label">Ждущие зоны</header><div class="sand-switch" role="group" aria-labelledby="waiting-label"><button data-waiting="ring">Замок с кольцом</button><button data-waiting="thread">Замок с нитью</button><button data-waiting="lock">Замок</button><button data-waiting="number">Бледное число</button></div>
   </div>
 </dialog>
 </main>
@@ -1442,10 +1448,10 @@ const sandSettings=(()=>{
       localStorage.setItem(prefix+'settingsVersion',String(version));
     }
   }catch{}
-  function choice(name,initial,change){
+  function choice(name,initial,change,temporary){
     const key=prefix+name,buttons=panel.querySelectorAll('[data-'+name+']');
-    let value=initial;
-    try{
+    let value=temporary??initial;
+    if(!temporary)try{
       const saved=reset[name]??localStorage.getItem(key);
       if([...buttons].some(b=>b.dataset[name]===saved))value=saved;
     }catch{}
@@ -1455,7 +1461,7 @@ const sandSettings=(()=>{
     for(const b of buttons)b.onclick=()=>{
       const before=value;
       value=b.dataset[name];
-      try{localStorage.setItem(key,value)}catch{}
+      if(!temporary)try{localStorage.setItem(key,value)}catch{}
       render();
       if(before!==value)change?.();
     };
@@ -1469,7 +1475,9 @@ const sandSettings=(()=>{
   const flourish=choice('flourish',defaults.flourish);
   const marks=choice('marks','off');
   const address=choice('address','working',changeAddress);
-  const waiting=choice('waiting','ring');
+  // Страницы сравнения делят хранилище. Вид в ссылке действует только в этой вкладке.
+  const compare=new Map([['chislo','number'],['kolco','ring'],['nit','thread'],['zamok','lock']]);
+  const waiting=choice('waiting','ring',null,compare.get(new URLSearchParams(location.search).get('zhdut')));
   const vibration=choice('vibration','off',()=>{
     if(vibration()==='on')try{navigator.vibrate?.(10)}catch{}
   });
