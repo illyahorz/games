@@ -63,7 +63,7 @@ button:active{transform:translateY(4px);box-shadow:none}
     <header id="yard-label">Двор</header><div class="sand-switch" role="group" aria-labelledby="yard-label"><button data-yard="classic">Как раньше</button><button data-yard="warm">Тёплый</button></div>
     <header id="shapes-label">Рисунок</header><div class="sand-switch" role="group" aria-labelledby="shapes-label"><button data-shapes="classic">Как раньше</button><button data-shapes="soft">Мягкий</button></div>
     <header id="address-label">Адрес машины</header><div class="sand-switch" role="group" aria-labelledby="address-label"><button data-address="working">Рабочая зона</button><button data-address="legacy">Как раньше</button></div>
-    <header id="waiting-label">Ждущие зоны</header><div class="sand-switch" role="group" aria-labelledby="waiting-label"><button data-waiting="ring">Замок с кольцом</button><button data-waiting="lock">Замок</button><button data-waiting="number">Бледное число</button></div>
+    <header id="waiting-label">Ждущие зоны</header><div class="sand-switch" role="group" aria-labelledby="waiting-label"><button data-waiting="ring">Замок с кольцом</button><button data-waiting="thread">Замок с нитью</button><button data-waiting="lock">Замок</button><button data-waiting="number">Бледное число</button></div>
   </div>
 </dialog>
 </main>
@@ -3187,6 +3187,59 @@ function lockProgress(c){
   const id=st.address[c];
   return 1-st.remaining[id]/game.zones[id].n;
 }
+// Выноска и нить используют один отступ от чисел (3 точки). Идём
+// от замка к числу, чтобы при тесноте сохранить стрелку возле замка.
+function threadRoute(from,to,zones,area){
+  const boxes=zones.filter(q=>q.label!==to).map(({label:l})=>({
+    x:l.x-l.w/2,y:l.y-l.h/2,w:l.w,h:l.h
+  }));
+  const dx=from.x-to.x,dy=from.y-to.y,d=Math.hypot(dx,dy);
+  let short;
+  // Сначала прямая, затем огибаем плашки одним или двумя изгибами.
+  for(const offset of [0,16,-16,24,-24,36,-36,52,-52,76,-76,108,-108]){
+    for(const part of offset?[.5,.2,.08]:[0]){
+      const at=t=>({x:to.x+dx*t-dy*offset/d,y:to.y+dy*t+dx*offset/d});
+      const bends=!offset?[]:part===.5?[at(part)]:[at(part),at(1-part)];
+      if(bends.some(p=>p.x<area.x+3||p.x>area.x+area.w-3||p.y<area.y+3||p.y>area.y+area.h-3))continue;
+      const near=leader({x:to.x,y:to.y,anchor:bends[0]??from},boxes);
+      const len=Math.hypot(near.x-to.x,near.y-to.y);
+      if(len<22||offset&&!near.full)continue;
+      const tip={x:to.x+(near.x-to.x)*14/len,y:to.y+(near.y-to.y)*14/len};
+      if(bends.length===2&&!leader({...bends[0],anchor:bends[1]},boxes).full)continue;
+      const start=offset?leader({...bends.at(-1),anchor:from},boxes):near;
+      const path=[start,...bends.reverse(),tip];
+      if(Math.abs(start.x-from.x)<=from.w/2+3.01&&Math.abs(start.y-from.y)<=from.h/2+3.01)return path;
+      short??=path;
+    }
+  }
+  return short;
+}
+let threadGroups,threads;
+function drawWaitingThreads(){
+  if(threadGroups!==groups){
+    threadGroups=groups;threads=[];
+    for(const q of Object.values(nextWaiting(groups,st.address))){
+      const source=targets.all[st.address[q.c]];
+      const path=threadRoute(source.label,q.label,groups,picture);
+      if(path)threads.push({c:q.c,path});
+    }
+  }
+  ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+  for(const {c,path} of threads){
+    const tip=path.at(-1),prev=path.at(-2);
+    const edge='KDG'.includes(c)?'#fffbeeaa':'#17344a99';
+    ctx.beginPath();ctx.moveTo(path[0].x,path[0].y);
+    for(let i=1;i<path.length;i++)ctx.lineTo(path[i].x,path[i].y);
+    ctx.setLineDash([3,4]);
+    ctx.lineWidth=2.6;ctx.strokeStyle=edge;ctx.stroke();
+    ctx.lineWidth=1.6;ctx.strokeStyle=paint[c];ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.save();ctx.translate(tip.x,tip.y);ctx.rotate(Math.atan2(tip.y-prev.y,tip.x-prev.x));
+    ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-5,-2.4);ctx.lineTo(-5,2.4);ctx.closePath();
+    ctx.lineWidth=1;ctx.strokeStyle=edge;ctx.stroke();ctx.fillStyle=paint[c];ctx.fill();ctx.restore();
+  }
+  ctx.restore();
+}
 function drawWaitingLock(q,age,progress,small){
   const {x,y}=q.label;
   paintLock(x,y,small ? .84 : 1,smooth(clamp(age/150)),0,true);
@@ -5311,6 +5364,7 @@ function frame(time){
   for(const a of fleet)sandFeel.ground(a);
   life.pop();
   life.wind();
+  if(st.address&&sandSettings.waiting==='thread')drawWaitingThreads();
   parkingLocks.draw(flags);
   regionNumbers();askPicture.number();ctx=overlay;
   drawAmounts();
