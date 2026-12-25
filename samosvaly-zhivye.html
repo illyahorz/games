@@ -63,7 +63,7 @@ button:active{transform:translateY(4px);box-shadow:none}
     <header id="yard-label">Двор</header><div class="sand-switch" role="group" aria-labelledby="yard-label"><button data-yard="classic">Как раньше</button><button data-yard="warm">Тёплый</button></div>
     <header id="shapes-label">Рисунок</header><div class="sand-switch" role="group" aria-labelledby="shapes-label"><button data-shapes="classic">Как раньше</button><button data-shapes="soft">Мягкий</button></div>
     <header id="address-label">Адрес машины</header><div class="sand-switch" role="group" aria-labelledby="address-label"><button data-address="working">Рабочая зона</button><button data-address="legacy">Как раньше</button></div>
-    <header id="waiting-label">Ждущие зоны</header><div class="sand-switch" role="group" aria-labelledby="waiting-label"><button data-waiting="lock">Замок</button><button data-waiting="number">Бледное число</button></div>
+    <header id="waiting-label">Ждущие зоны</header><div class="sand-switch" role="group" aria-labelledby="waiting-label"><button data-waiting="ring">Замок с кольцом</button><button data-waiting="lock">Замок</button><button data-waiting="number">Бледное число</button></div>
   </div>
 </dialog>
 </main>
@@ -1116,6 +1116,16 @@ const askPicture=(()=>{
   }
   // Слой двора уже очищен, площадки нарисованы, кузова окажутся сверху.
   function backdrop(){
+    if(answer?.waiting&&sandSettings.waiting!=='number'){
+      const t=(clock-answer.at)/500;
+      const goal=targets.all[st.address[answer.zone.c]];
+      if(t<1&&goal){
+        ctx.save();ctx.globalAlpha*=.68*Math.sin(t*Math.PI);
+        ctx.lineWidth=2.4;ctx.lineJoin='round';ctx.strokeStyle='#fff9cf';
+        ctx.stroke(goal.path);ctx.restore();
+      }
+      return;
+    }
     if(!answer?.frame)return;
     const {x,y}=answer.frame,h=Math.min(step-4,96);
     ctx.save();ctx.globalAlpha*=answer.alpha;
@@ -1123,12 +1133,11 @@ const askPicture=(()=>{
     ctx.restore();
   }
   function number(){
-    if(!answer)return;
+    if(!answer||answer.waiting&&sandSettings.waiting!=='number')return;
     const {x,y}=answer.zone.label,k=1+.12*Math.sin((clock-answer.at)*.007);
     ctx.save();ctx.globalAlpha*=answer.alpha;
     ctx.shadowColor='#ffd766';ctx.shadowBlur=14;
-    const lock=answer.waiting&&sandSettings.waitingLocks;
-    const w=(lock?9:plateWidth(st.address?st.remaining[answer.zone.id]:answer.zone.n)/2)+4*k,h=(lock?10:14)+4*k;
+    const w=plateWidth(st.address?st.remaining[answer.zone.id]:answer.zone.n)/2+4*k,h=14+4*k;
     round(x-w,y-h,w*2,h*2,10,null,'#ffbf23',4);
     ctx.restore();
   }
@@ -1252,8 +1261,8 @@ function lockBox({x,y,r}){
   const d=r+2;
   return {x:x-d,y:y-d,w:2*d,h:2*d};
 }
-function lockSpot(points,area,occupied){
-  for(const r of [11,9]){
+function lockSpot(points,area,occupied,radii=[11,9]){
+  for(const r of radii){
     const d=r+2;
     for(const {x,y} of points){
       if(x-d<area.x||y-d<area.y||x+d>area.x+area.w||y+d>area.y+area.h)continue;
@@ -1281,15 +1290,32 @@ function zoneLockPoints(q,g,width){
 }
 if(typeof module!=='undefined')module.exports={parkingLink,lockSpot,bayLockPoints,zoneLockPoints};
 
+// На поле и у машины один знак. При смене рабочего адреса дужка
+// откидывается в сторону, у стоянки сохраняем прежний подъём.
+function paintLock(x,y,k,open,fade=0,flip=false){
+  ctx.save();ctx.translate(x,y);ctx.scale(k,k);
+  if(fade)ctx.globalAlpha*=1-fade;
+  oval(0,0,11,11,'#fffbee');oval(0,0,9,9,'#17344a');
+  const rise=(flip?1.5:4)*open;
+  ctx.save();ctx.translate(-3,-1-rise);ctx.rotate((flip?-1.25:-.48)*open);
+  ctx.strokeStyle='#ffdb37';ctx.lineCap='round';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(0,1+rise);ctx.lineTo(0,-2);
+  ctx.arc(3,-2,3,Math.PI,2*Math.PI);ctx.lineTo(6,1);ctx.stroke();ctx.restore();
+  round(-5,-1,10,7,1.5,'#ffdb37');
+  oval(0,2,1.2,1.2,'#17344a');round(-.6,2,1.2,2.5,.5,'#17344a');
+  ctx.restore();
+}
+
 const parkingLocks=(()=>{
   let board,previous,visible,parked=[],badges=new Map();
   const pulse=new Set();
-  let pending=false;
-  function update(){
+  let pending=false,showWaiting=false;
+  function update(waitingLocks=false){
     if(board!==field){
       board=field;previous=null;badges.clear();
     }
-    if(previous===groups&&visible===targets.groups&&bays.every((p,i)=>p===parked[i]))return pulse;
+    if(showWaiting===waitingLocks&&previous===groups&&visible===targets.groups&&bays.every((p,i)=>p===parked[i]))return pulse;
+    showWaiting=waitingLocks;
     previous=groups;visible=targets.groups;parked=bays.slice();pulse.clear();
     const next=new Map();
     function add(key,points,zone){
@@ -1324,6 +1350,19 @@ const parkingLocks=(()=>{
       b.opened??=clock;
       next.set(key,b);
     }
+    // Пока поле уже показывает свой замок (включая открытие), не оставляем
+    // у этой зоны второй значок от припаркованной машины или его след.
+    if(showWaiting)for(const q of groups)
+      if(st.address[q.c]!==q.id||q.unlockAt!==undefined)next.delete(q);
+    // После нового заказа табличка может занять запасное место, выбранное
+    // раньше на тесной карте. Только тогда ищем место для выноски ещё раз.
+    if(showWaiting)for(const b of next.values())if(b.zone&&b.spot){
+      const p=b.spot;
+      if(groups.some(({label:l})=>Math.abs(l.x-p.x)<l.w/2+14&&Math.abs(l.y-p.y)<28)){
+        b.points=zoneLockPoints(b.zone,grid(),game.w);
+        delete b.spot;pending=true;
+      }
+    }
     badges=next;
     return pulse;
   }
@@ -1348,8 +1387,9 @@ const parkingLocks=(()=>{
           const boxes=q===b.zone||groups.includes(q)?fixed:later;
           boxes.push({x:l.x-l.w/2-1,y:l.y-15,w:l.w+2,h:30});
         }
-        b.spot=lockSpot(b.points,picture,occupied.concat(fixed,later))??
-          lockSpot(b.points,picture,occupied.concat(fixed));
+        const radii=showWaiting?[11]:[11,9];
+        b.spot=lockSpot(b.points,picture,occupied.concat(fixed,later),radii)??
+          lockSpot(b.points,picture,occupied.concat(fixed),radii);
       }else b.spot=lockSpot(b.points,{x:0,y:0,w:W,h:H},occupied);
       if(b.spot)occupied.push(lockBox(b.spot));
       delete b.points;
@@ -1365,16 +1405,7 @@ const parkingLocks=(()=>{
       if(!p)continue;
       const t=clamp((clock-b.at)/260),u=b.opened==null?0:smooth(clamp(age/300));
       const k=p.r/11*(smooth(t)+.24*Math.sin(t*Math.PI));
-      ctx.save();ctx.translate(p.x,p.y);ctx.scale(k,k);
-      if(u)ctx.globalAlpha*=1-clamp((age-300)/200);
-      oval(0,0,11,11,'#fffbee');oval(0,0,9,9,'#17344a');
-      ctx.save();ctx.translate(-3,-1-4*u);ctx.rotate(-.48*u);
-      ctx.strokeStyle='#ffdb37';ctx.lineCap='round';ctx.lineWidth=2;
-      ctx.beginPath();ctx.moveTo(0,1+4*u);ctx.lineTo(0,-2);
-      ctx.arc(3,-2,3,Math.PI,2*Math.PI);ctx.lineTo(6,1);ctx.stroke();ctx.restore();
-      round(-5,-1,10,7,1.5,'#ffdb37');
-      oval(0,2,1.2,1.2,'#17344a');round(-.6,2,1.2,2.5,.5,'#17344a');
-      ctx.restore();
+      paintLock(p.x,p.y,k,u,u?clamp((age-300)/200):0);
     }
   }
   function obstacles(){
@@ -1428,7 +1459,7 @@ const sandSettings=(()=>{
   const flourish=choice('flourish',defaults.flourish);
   const marks=choice('marks','off');
   const address=choice('address','working',changeAddress);
-  const waiting=choice('waiting','lock');
+  const waiting=choice('waiting','ring');
   const vibration=choice('vibration','off',()=>{
     if(vibration()==='on')try{navigator.vibrate?.(10)}catch{}
   });
@@ -1452,7 +1483,7 @@ const sandSettings=(()=>{
   panel.onclick=e=>{if(e.target===panel)panel.close()};
   return {
     get working(){return address()==='working'},
-    get waitingLocks(){return waiting()==='lock'},
+    get waiting(){return waiting()},
     get flourish(){return flourish()==='on'},
     get marks(){return marks()==='on'},
     get vibration(){return vibration()==='on'},
@@ -3142,29 +3173,37 @@ function paintPlate(n,c,x,y,w,h,font){
   round(x-w/2+2.5,y-h/2+2.5,w-5,h-5,4,paint[c]);
   text(n,x,y,font,'white',4,'#183247');
 }
-// У ждущей зоны свой цвет и открытая подложка. Круг с жёлтым замком
-// остаётся только у пары «стоянка — закрытая зона».
-function drawWaitingLock(q,age){
-  const {x,y}=q.label,k=q.cells.length<10 ? .78 : 1;
-  const open=smooth(clamp(age/160)),dark='#18364a',light='#fffbee';
-  ctx.save();
-  ctx.translate(x,y);ctx.scale(k,k);
-  ctx.save();ctx.translate(-3.5,-1);ctx.rotate(-.85*open);
-  ctx.beginPath();ctx.moveTo(0,1);ctx.lineTo(0,-3);
-  ctx.arc(3.5,-3,3.5,Math.PI,2*Math.PI);ctx.lineTo(7,1);
-  ctx.lineCap='round';ctx.lineWidth=4.5;ctx.strokeStyle=light;ctx.stroke();
-  ctx.lineWidth=2.4;ctx.strokeStyle=dark;ctx.stroke();
-  ctx.restore();
-  round(-7,-1.5,14,10,3,paint[q.c],light,3.5);
-  round(-7,-1.5,14,10,3,null,dark,1.65);
-  const key='KDG'.includes(q.c)?light:dark;
-  oval(0,2.8,1.55,1.55,key);
-  round(-.85,3,1.7,3,.65,key);
+// Как в Rules.refresh, сравниваем центры зон, а не сдвинутые подписи.
+// Учитываем только уже открытые участки за текущим адресом.
+function nextWaiting(zones,address){
+  const next={};
+  for(const q of zones)if(address[q.c]!==q.id){
+    const first=next[q.c];
+    if(!first||q.y>first.y||q.y===first.y&&q.x<first.x)next[q.c]=q;
+  }
+  return next;
+}
+function lockProgress(c){
+  const id=st.address[c];
+  return 1-st.remaining[id]/game.zones[id].n;
+}
+function drawWaitingLock(q,age,progress,small){
+  const {x,y}=q.label;
+  paintLock(x,y,small ? .84 : 1,smooth(clamp(age/150)),0,true);
+  if(progress==null)return;
+  ctx.save();ctx.lineWidth=2.4;ctx.strokeStyle='KDG'.includes(q.c)?'#fffbee':'#17344a';
+  ctx.beginPath();ctx.arc(x,y,11.75,0,tau);ctx.stroke();
+  if(progress>0){
+    ctx.strokeStyle=paint[q.c];ctx.lineWidth=1.8;
+    ctx.beginPath();ctx.arc(x,y,11.75,-Math.PI/2,tau*progress-Math.PI/2);ctx.stroke();
+  }
   ctx.restore();
 }
 function regionNumbers(){
   ctx.save();
-  const opacity=ctx.globalAlpha,locks=st.address&&sandSettings.waitingLocks;
+  const opacity=ctx.globalAlpha,mode=st.address&&sandSettings.waiting;
+  const locks=mode&&mode!=='number';
+  const next=mode==='ring'?nextWaiting(groups,st.address):null;
   for(const q of groups){
     const waiting=waitingZone(q);
     const label=locks&&waiting&&q.lockLabel||q.label;
@@ -3191,14 +3230,15 @@ function regionNumbers(){
       q.unlockAt=null;
       appear=0;
       ctx.globalAlpha=opacity;
-      drawWaitingLock(q,0);
+      q.firstWaiting=next?.[q.c]===q;
+      drawWaitingLock(q,0,q.firstWaiting?lockProgress(q.c):null,next&&!q.firstWaiting);
     }else if(q.unlockAt!==undefined){
       q.unlockAt??=clock;
       const age=clock-q.unlockAt;
-      if(age<260){
-        appear=smooth(clamp((age-160)/100));
+      if(age<290){
+        appear=smooth(clamp((age-150)/140));
         ctx.globalAlpha=opacity*(1-appear);
-        drawWaitingLock(q,age);
+        drawWaitingLock(q,age,mode==='ring'&&q.firstWaiting?1:null,false);
       }else delete q.unlockAt;
     }
     ctx.globalAlpha=opacity*(waiting ? .65 : appear);
@@ -5264,7 +5304,7 @@ function frame(time){
   yardFeel?.entryDust();
   life.surface();
   zoneReveal.update();
-  parkingLocks.update();
+  parkingLocks.update(!!st.address&&sandSettings.waiting!=='number');
   const flags=hints(grid(),sandSettings.calm,sandSettings.zoneRim,sandSettings.outline,parkingLocks.obstacles());
   askPicture.backdrop();
   scene.ground(guide);
