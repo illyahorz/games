@@ -1,0 +1,131 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Маяк на закате · Два рейса</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f4f0e6;color:#17384a;font:16px/1.4 system-ui,sans-serif}main{max-width:1040px;margin:auto;padding:30px 18px}h1,h2,p{margin:0}h1,h2{font:700 38px/1.14 Georgia,serif;letter-spacing:-.035em}h2{font-size:27px;margin:6px 0 14px}header{padding:0 4px 22px}header p{margin-top:9px}small{font-size:12px;letter-spacing:.1em;font-weight:750;text-transform:uppercase;color:#21695d}section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}article{background:#fffdf8;border:1px solid #dedacc;padding:18px;border-radius:22px;display:flex;flex-direction:column}canvas{width:100%;display:block;border-radius:15px;background:#f6de9d}article p{margin:14px 0;flex:1}button{cursor:pointer;border:0;border-radius:20px;padding:10px 17px;background:#e0eee6;color:#174c47;font:650 15px system-ui}button:hover{background:#c6e4da}footer{display:flex;align-items:center;gap:14px}progress{min-width:0;flex:1;height:5px;accent-color:#2c796d;border:0;border-radius:9px;overflow:hidden}progress::-webkit-progress-bar{background:#eee7d8}progress::-webkit-progress-value{background:#34897c}@media(max-width:760px){section{grid-template-columns:1fr}main{padding:18px 9px;max-width:540px}article{padding:13px}h1{font-size:31px}}</style>
+<main><header><small>Маяк на закате · Два рейса</small><h1>Как открывается берег</h1><p>Смотрите, где появится следующий заказ, когда машина высыплет песок. Каждый ролик повторяется сам.</p></header><section><article data-i="1"><small>01 · Новое правило</small><h2>Вся нижняя кромка</h2><canvas width="720" height="708" aria-label="Вся нижняя кромка"></canvas><p>Обе белые волны доступны сразу, и каждая машина едет к ближайшей, если досыпать уже начатую не нужно.</p><footer><button>С начала</button><progress max="12" value="0"></progress></footer></article><article data-i="4"><small>02 · Только показ</small><h2>Проявка</h2><canvas width="720" height="708" aria-label="Проявка"></canvas><p>Засыпь цветной участок с числом, и на месте карандашных линий проявятся новые заказы.</p><footer><button>С начала</button><progress max="12" value="0"></progress></footer></article><article data-i="3"><small>03 · Новое правило</small><h2>Целый ярус</h2><canvas width="720" height="708" aria-label="Целый ярус"></canvas><p>Закончи всю полосу, чтобы открыть следующий ярус сразу для всех цветов.</p><footer><button>С начала</button><progress max="12" value="0"></progress></footer></article><article data-i="2"><small>04 · Только показ</small><h2>Формочки в песке</h2><canvas width="720" height="708" aria-label="Формочки в песке"></canvas><p>Песок заполняет выемку своего цвета, и в песке проступают следующие формочки.</p><footer><button>С начала</button><progress max="12" value="0"></progress></footer></article><article data-i="5"><small>05 · Новое правило</small><h2>Один заказ на цвет</h2><canvas width="720" height="708" aria-label="Один заказ на цвет"></canvas><p>Машина делит груз поровну между открытыми участками своего цвета, а остаток везёт туда, где ещё есть место.</p><footer><button>С начала</button><progress max="12" value="0"></progress></footer></article><article data-i="6"><small>06 · Только показ</small><h2>Колея со стоянки</h2><canvas width="720" height="708" aria-label="Колея со стоянки"></canvas><p>Засыпь участок в конце колеи, и ждущая машина сама поедет по освободившейся дороге.</p><footer><button>С начала</button><progress max="12" value="0"></progress></footer></article></section></main>
+<script>
+const n='#17384a',p='#fff9e8',b='#35bddc',g='#26856c',y='#ffcf59',w='#fffdf2',d='#243e50';
+const shapes=[
+['M0 0H360V250H0Z',y],
+['M327 85A58 58 0 1 1 211 85A58 58 0 1 1 327 85Z',w],
+['M0 120Q46 96 99 117Q144 140 199 143Q267 144 315 116Q340 105 360 108V196H0Z',g],
+['M68 145L82 61H135L150 145Z',w],
+['M76 98L140 81L144 103L72 121Z',d],
+['M78 65V36H139V65Z',d],
+['M61 38Q106 -2 115 9L156 38Z',d],
+['M0 157Q43 157 76 136Q112 116 161 144Q179 155 202 152L199 202Q163 210 132 201L128 165Q113 143 82 152Q44 171 0 167Z',g],
+['M0 167Q44 171 82 152Q113 143 128 165L136 202Q62 181 0 200Z',d],
+['M203 143Q250 137 291 147T360 143V207Q339 214 307 204Q261 188 224 197L199 202Z',b],
+['M0 200Q62 181 121 198T224 197Q261 188 307 204Q339 214 360 207V260H0Z',b],
+['M0 200Q62 181 121 198Q129 216 113 232Q59 214 0 234Z',w],
+['M121 198Q166 213 224 197L211 227Q158 245 113 232Q129 216 121 198Z',w],
+['M224 197Q261 188 307 204Q339 214 360 207V231Q332 232 302 246Q249 222 211 227Z',w]];
+shapes.push(['M214 143Q240 118 280 123Q319 125 350 145Q280 145 214 143Z',y]);
+const zones=shapes.map(([s,c])=>[new Path2D(s),c]);
+const clamp=x=>Math.max(0,Math.min(1,x)),smooth=x=>(x=clamp(x),x*x*(3-2*x)),mix=(x,z,t)=>x+(z-x)*t;
+const grain=document.createElement('canvas');grain.width=grain.height=96;
+const grainCtx=grain.getContext('2d');
+for(let j=0;j<780;j++){grainCtx.fillStyle=['#fff9db99','#643b2355','#ffffff80','#27384247'][j%4];grainCtx.fillRect(Math.random()*96,Math.random()*96,1+Math.random()*2,1.8)}
+function movie(el){
+let cv=el.querySelector('canvas'),c=cv.getContext('2d'),meter=el.querySelector('progress'),i=+el.dataset.i,layer=i===3,paper=i===4,mold=i===2,shared=i===5,park=i===6;
+let pattern=c.createPattern(grain,'repeat');pattern.setTransform(new DOMMatrix().scale(.5));
+c.scale(2,2);c.lineCap=c.lineJoin='round';c.textAlign='center';c.textBaseline='middle';
+function draw(q,f,r,t=1){if(typeof q==='string')q=new Path2D(q);if(f){c.fillStyle=f;c.fill(q)}if(r){c.strokeStyle=r;c.lineWidth=t;c.stroke(q)}}
+function box(x,h,l,k,r,f,s,t){let q=new Path2D;q.roundRect(x,h,l,k,r);draw(q,f,s,t)}
+function circ(x,h,r,f,s,t){let q=new Path2D;q.arc(x,h,r,0,Math.PI*2);draw(q,f,s,t)}
+function txt(x,h,t,size=16,f=n){c.fillStyle=f;c.font='bold '+size+'px Arial';c.fillText(t,x,h+1)}
+function badge(x,h,val,a){if(a<=0||val<=0)return;c.save();c.translate(x,h);c.scale(.78+.22*a,.78+.22*a);box(-18,-13,36,26,8,p,n,1.8);txt(0,0,val,18);c.restore()}
+function truck(x,h,col,num,tilt=0,rot=0,scale=1){
+c.save();c.translate(x,h);c.rotate(rot);c.scale(scale,scale);
+box(-35,11,73,7,4,'#422e1940');box(-29,4,59,7,2,n);
+draw('M7 -12H21L32 -1V8H6Z',y,n,2);draw('M12 -8H20L26 -1H12Z',n);box(26,3,5,3,1,p);
+c.save();c.translate(-29,4);c.rotate(-.52*tilt);c.translate(29,-4);
+if(num)draw('M-31 -13Q-16 -27 3 -13Z',col,n,1.5);
+draw('M-35 -14H6L3 5H-28Z',col,n,2);if(num)txt(-14,-5,num,15,[d,g].includes(col)?w:n);c.restore();
+for(let j of [-19,18]){circ(j,10,7.6,n);circ(j,10,3.7,p);circ(j,10,1.7,'#82949d')}c.restore()}
+function finger(x,h,u){
+if(u<0||u>1)return;c.save();c.translate(x-10,h-5+19*(1-Math.sin(Math.PI*u)));c.globalAlpha=clamp(Math.min(u,1-u)*6);
+if(u>.32){circ(0,0,9+(u-.32)*29,'#fff9e84d',w,2.8)}
+c.rotate(-.39);draw('M-6 24V1C-6 -8 6 -8 6 1V15Q14 11 16 18Q23 15 25 22Q34 20 33 30L30 45H1L-15 26Q-17 18 -10 20Z','#ffcea3',n,1.8);box(-3,0,6,7,3,'#ffebda');c.restore()}
+function spray(x,h,col,t){
+for(let j=0;j<44;j++){let k=(t*4+j*.618)%1;circ(x-29+(12+13*Math.sin(7*j))*k,h-4-25*k-9*Math.sin(k*Math.PI)+Math.sin(j)*3,1.5+j%3*.32,j%4?col:'#ac8859',j%5?null:n,.45)}
+}
+let start=performance.now(),visible=false,last=-1;el.querySelector('button').onclick=()=>{start=performance.now();last=-1};
+new IntersectionObserver(e=>{if(!visible&&e[0].intersectionRatio>=.52){start=performance.now();visible=true}if(!e[0].isIntersecting)visible=false},{threshold:[0,.52]}).observe(cv);
+function frame(now){
+requestAnimationFrame(frame);if((!visible&&last>=0)||now-last<32)return;last=now;
+let t=visible?((now-start)/1000+12)%12:.28;meter.value=t;
+let A=smooth((t-2.35)/1.55),B=smooth((t-8.1)/1.55),o=smooth((t-3.90)/.5),r=smooth((t-9.65)/.5);
+let orders={},fill={10:1,12:1,13:A,11:B};
+function order(j,x,h,num,level=1){orders[j]=[x,h,num,level]}
+let trips=[[300,300,32,w,312,247],[60,300,55,w,80,242]],spare=[180,300,g,36];
+if(layer){
+fill={10:A,11:1,12:1,13:B};trips=[[180,300,40,b,192,270],[300,300,32,w,312,247]];spare=[60,300,d,28];
+order(10,147,245,40);order(13,262,216,32,o);order(8,58,174,28,r);order(7,166,171,36,r);order(9,280,172,40,r);
+}else{
+order(13,262,216,32);order(11,43,208,55,i===1?1:o);order(9,277,172,40,o);order(8,58,174,28,r);
+}
+let half=smooth((t-2.15)/.99),other=smooth((t-4.72)/.99),end=smooth((t-8.65)/1.55);
+if(shared){
+fill[13]=half;fill[11]=(32*other+23*end)/55;orders[11][3]=1;orders[9][3]=smooth((t-3.14)/.45);orders[8][3]=smooth((t-10.2)/.45);
+trips[1][2]=23;
+}
+if(park){
+fill[9]=B;fill[11]=0;delete orders[8];order(14,277,131,22,r);
+trips[1]=[155,265,40,b,314,201];spare=[60,300,d,28]
+}
+c.fillStyle='#eac999';c.fillRect(0,0,360,354);
+for(let j=0;j<zones.length;j++){
+let [q,col]=zones[j],a=orders[j]?.[3]||0,z=fill[j]||0;
+draw(q,paper?'#f5ead4':({[y]:'#ffdf90',[g]:'#87b7a0',[w]:'#dae5e5',[d]:'#75878a',[b]:'#9cd8e2'})[col],paper?'#b5a58a':'#5f7476',1.35);
+if(a&&z<1){c.save();c.globalAlpha=a;draw(q,col,n,mold?6:4.6);draw(q,null,p,2.2);
+if(mold){c.clip(q);c.translate(0,-4);draw(q,null,'#ffffffbb',7);c.translate(0,9);draw(q,null,'#402d1c88',8)}
+c.restore()}
+if(z>0){
+c.save();c.clip(q);
+if(z<1){let [x1,x2]=({10:[0,360],11:[0,129],13:[211,360],9:[199,360]})[j];
+let end=mix(x1-5,x2+5,z);c.beginPath();c.moveTo(x1-8,120);for(let h=120;h<=270;h+=4)c.lineTo(end+3*Math.sin(h*.18+t*3),h);c.lineTo(x1-8,270);c.clip()}
+draw(q,col);draw(q,pattern);c.restore();if(z===1)draw(q,null,n,1)
+}
+}
+circ(108,51,9,paper?'#f5ead4':y);
+draw('M106 144V131Q109 114 123 129L126 145Z M186 31Q199 29 207 37Q220 25 233 26Q217 32 208 44Z M268 74Q283 72 291 81Q306 69 322 70Q302 77 292 88Z M16 77Q27 76 36 82Q49 72 62 73Q47 78 37 89Z',paper?'#b5a58a':'#536e75');
+if(layer){c.setLineDash([6,5]);draw(r?'M0 155Q43 155 76 134Q112 114 161 142Q179 153 202 150L203 141Q250 135 291 145T360 141':o?'M0 198Q62 179 121 196T224 195Q261 186 307 202Q339 212 360 205':'M0 236Q59 216 113 234Q158 247 211 229Q249 224 302 248Q332 234 360 233',null,p,2.6);c.setLineDash([])}
+box(0,254,360,100,0,'#deb888');draw('M0 255H360',null,n,1.8);for(let x of [60,180,300]){box(x-45,275,90,49,10,'#bf9467',p,1.6);box(x-40,328,80,3,1,'#c9a478')}
+for(let j in orders){let [x,h,num,a]=orders[j];if(!mold&&(!shared||j!=11&&j!=13))badge(x,h,Math.ceil(num*(1-(fill[j]||0))),a)}
+if(shared){
+let left=Math.ceil(87-32*half-32*other-23*end);
+if(half<1){draw('M56 206Q158 245 288 214',null,n,2.4);circ(56,206,4,n);circ(288,214,4,n)}
+badge(mix(170,46,smooth((t-3.14)/.6)),216-7*smooth((t-3.14)/.6),left,1)
+}
+if(park){
+truck(180,300,w,55);box(115,244,80,41,10,'#b99d73',p,1.5);
+c.save();c.globalAlpha=1-smooth((t-6.7)/1.25);
+for(let j of [-4,4]){c.save();c.translate(0,j);c.setLineDash([3,6]);draw('M180 261C213 248 226 226 265 216',null,'#1e434c',3.4);c.restore()}
+c.restore();badge(262,216,Math.ceil(32*(1-A)),1)
+}
+truck(...spare);
+function run(trip,u,auto=false){
+let [x,h,num,col,X,H]=trip;
+if(u>5.58)return;
+if(!auto)fingerLater.push([x,h,(u-.10)/.83]);
+let v=smooth((u-.93)/1.42),pour=smooth((u-2.35)/1.55),exit=smooth((u-3.9)/1.68);
+let k=x>220?-1:1,xx=mix(x,X,v)+k*24*Math.sin(Math.PI*v),yy=mix(h,H,v)-(auto?18*Math.sin(Math.PI*v):0);
+if(auto){xx=155+159*v;yy=265-64*v*v*(3-2*v)}xx+=(auto?-1:k)*37*Math.sin(Math.PI*exit);yy=mix(yy,384,exit);
+let tilt=Math.min(smooth((u-2.1)/.38),1-smooth((u-3.8)/.36));
+truck(xx,yy,col,Math.ceil(num*(1-pour)),tilt,-.19*k*Math.sin(Math.PI*v)+.2*k*Math.sin(Math.PI*exit),1-.18*v);
+if(pour>0&&pour<1)spray(xx,yy,col,t)
+}
+let fingerLater=[];
+if(shared){
+let v=smooth((t-.93)/1.22),mid=smooth((t-3.14)/1.58),out=smooth((t-5.71)/1.2);
+let x=mix(300,312,v)-21*Math.sin(Math.PI*v)-232*mid+60*Math.sin(Math.PI*out);
+let h=mix(300,247,v)-5*mid+29*Math.sin(Math.PI*mid)+144*out;
+let angle=Math.sin(Math.PI*half)*.4+Math.sin(Math.PI*other)*.4;
+truck(x,h,w,Math.ceil(64-32*half-32*other),angle,.15*Math.sin(Math.PI*v),1-.18*v);
+if(half>0&&half<1||other>0&&other<1)spray(x,h,w,t);
+fingerLater.push([300,300,(t-.1)/.83]);run(trips[1],t-6.3)
+}else{run(trips[0],t);run(trips[1],t-5.75,park)}
+for(let a of fingerLater)finger(...a);
+if(t>11.62||t<.26){c.fillStyle='rgba(255,249,232,'+(.92*(t>11.62?(t-11.62)/.38:1-t/.26))+')';c.fillRect(0,0,360,354)}
+}requestAnimationFrame(frame)}
+document.querySelectorAll('article').forEach(movie)
+</script></html>
