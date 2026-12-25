@@ -3,45 +3,139 @@
 <title>Самосвалы · Сравнить звуки</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f7edd9;color:#183e4c;font:16px system-ui,sans-serif}
-main{width:min(780px,100%);margin:auto;padding:20px 12px 40px}header{padding:12px 5px}
+main{width:min(996px,100%);margin:auto;padding:20px 12px 40px}header{padding:12px 5px 19px}
 small{font-weight:750;letter-spacing:1.2px;color:#845121}h1{font-size:clamp(28px,5vw,40px);margin:4px 0}
-p{margin:6px 0;line-height:1.45}section{background:#fffcf4;border-radius:20px;overflow:hidden;padding:0 16px}
-article{display:grid;grid-template-columns:1.6fr repeat(3,1fr);align-items:center;gap:8px;padding:12px 0;border-top:1px solid #e8dcc3}
+p{margin:6px 0;line-height:1.45}section{background:#fffcf4;border-radius:20px;padding:0 18px}
+article{display:grid;grid-template-columns:1.6fr repeat(3,1fr) 1.34fr 1fr;align-items:center;gap:9px;padding:17px 0;border-top:1px solid #e8dcc3}
 article:first-child{border:0}strong{font-size:16px;line-height:1.3}
 button{cursor:pointer;border:1px solid #dec79d;border-radius:13px;background:#f4ebdb;color:inherit;min-height:46px;font:700 15px system-ui;box-shadow:0 2px #ceb483}
-button[data-set=one]{background:#ffda80;border-color:#ecb340;box-shadow:0 2px #d39a45}
-button[data-set=two]{background:#c5eddf;border-color:#86cabb;box-shadow:0 2px #71ab9e}
-button[aria-pressed=true]{background:#174659;color:white;box-shadow:none;transform:translateY(2px)}
+button[data-set=one]{background:#ffe1ab;border-color:#ecb340;box-shadow:0 2px #d39a45}
+button[data-set=two]{background:#d7f1f7;border-color:#8ac7d1;box-shadow:0 2px #71a9b5}
+button[data-set=three]{background:#ffd4b8;border-color:#edb492;box-shadow:0 2px #da9774}
+button[data-set=critic]{background:#164e4a;border-color:#164e4a;box-shadow:0 2px #12362b;color:white}
+button[aria-pressed=true]{background:#184562;color:white;box-shadow:none;transform:translateY(2px)}
 button:disabled{cursor:default;opacity:.64;box-shadow:none}button:focus-visible{outline:3px solid #056782}
-h2{font-size:19px;margin:26px 6px 10px}footer{padding:12px 5px;font-size:14px}
-@media(max-width:620px){article{grid-template-columns:repeat(3,1fr);gap:7px}strong{grid-column:1/-1}section{padding:0 12px}button{font-size:14px}}
+button.chosen{outline:2px solid #167666;outline-offset:1px}
+article p{grid-column:1/-1;color:#435e59;font-size:14px;margin:1px 0 0}
+article b{color:#176357}h2{font-size:19px;margin:26px 6px 10px}footer{padding:12px 5px;font-size:14px}
+@media(max-width:800px){
+  article{grid-template-columns:repeat(6,1fr);gap:9px}strong{grid-column:1/-1}section{padding:0 12px}
+  button{grid-column:span 2;font-size:14px}button[data-set=critic],button[data-set=old]{grid-column:span 3}
+}
 </style><main>
 <header><small>САМОСВАЛЫ НА ПОЛЕ</small><h1>Сравнить звуки</h1>
-<p>Нажмите на вариант, чтобы его услышать. Следующее нажатие остановит предыдущий звук.</p></header>
+<p>Для каждого события критик выбрал один из трёх вариантов по измерениям. На слух звуки не оценивали.</p>
+<p>Зелёная рамка отмечает выбор критика. Нажмите на кнопку, чтобы услышать пример.</p></header>
 <section id="sounds"></section>
-<h2>Песок · одинаковый во всех наборах</h2>
+<h2>Песок · без изменений</h2>
 <section id="sand"></section>
-<footer>В наборе 2 у выезда из кармана оставлен глухой тембр. Для сравнения в строке «Двойной звук» воспроизведена прежняя ошибка.</footer>
+<footer>Глухой выезд из кармана есть в «Игрушке». В строке «Двойной звук» можно сравнить его с прежней ошибкой.</footer>
 <p role="status"></p></main>
 <script>
-// Набор 2 (Claude): «Дерево и мягкий мотор». Слой: w волна, f→to за glide, at сдвиг, a атака, d длина, g уровень, lp срез, trem [Гц, глубина]
-const bar=(f,g,d,at=0)=>[{w:'sine',f,g,a:.008,d,at},{w:'sine',f:f*3.93,g:g*.11,a:.006,d:Math.min(.09,d*.3),at}];
-const SET2={
-  pick:[...bar(392,.030,.12)],
-  start:[{w:'triangle',f:196,to:261.63,glide:.30,a:.045,d:.42,g:.070,lp:900,trem:[13,.35]},{w:'sine',f:392,to:523.25,glide:.30,a:.045,d:.34,g:.022}],
-  startBay:[{w:'triangle',f:130.81,to:196,glide:.45,a:.03,d:.52,g:.070,lp:500},{w:'triangle',f:523.25,g:.042,a:.02,d:.20,lp:500}],
-  thud:[{w:'sine',f:196,to:130.81,glide:.07,a:.008,d:.17,g:.060},{w:'sine',f:392,to:261.63,glide:.07,a:.008,d:.09,g:.019}],
-  park:[...bar(261.63,.040,.20),...bar(196,.034,.24,.09)],
-  open:[...bar(392,.050,.26),...bar(523.25,.045,.34,.08)],
-  zone:n=>[...bar(n,.085,.70),{w:'triangle',f:n/2,a:.02,d:.45,g:.030,lp:900}],
-  sign:[...bar(329.63,.075,.24),...bar(392,.080,.40,.09)],
-  button:[...bar(329.63,.034,.12)],
-  error:[{w:'sine',f:220,to:196,glide:.09,a:.012,d:.16,g:.040},{w:'sine',f:440,to:392,glide:.09,a:.012,d:.09,g:.010}],
-  horn:[.15,.40].flatMap(at=>[{w:'triangle',f:392,a:.02,d:.15,g:.050,lp:1100,at},{w:'triangle',f:523.25,a:.02,d:.15,g:.036,lp:1100,at}]),
-  lose:[...bar(329.63,.080,.38),...bar(293.66,.075,.38,.14),...bar(220,.085,.62,.28),{w:'triangle',f:110,a:.05,d:.60,g:.030,lp:700,at:.28}],
-  win:[...[261.63,329.63,392,523.25].flatMap((f,i)=>bar(f,.080,1.12-i*.09,.45+i*.09)),
-    {w:'triangle',f:130.81,a:.08,d:1.05,g:.034,lp:700,at:.45},{w:'triangle',f:196,a:.08,d:1.05,g:.026,lp:700,at:.45},...bar(659.26,.050,.70,.87)]
+// Источник выбора и пояснения в docs/reviews/samosvaly-v30/zvuki/choice.json.
+const criticSounds={
+  pick: 'one',
+  start: 'one',
+  park: 'three',
+  startBay: 'three',
+  thud: 'three',
+  open: 'one',
+  zone: 'one',
+  horn: 'two',
+  win: 'two',
+  sign: 'one',
+  lose: 'one',
+  error: 'two',
+  button: 'two'
 };
+// Три семейства в до мажоре. Длины, атаки и сдвиги в секундах.
+// Каждый голос описан слоями, пределы повтора общие у всех тембров.
+const pitches=[261.63,293.66,329.63,392,440,523.25,587.33,659.26];
+function timbre(set,id,n,i){
+  const layers=[],big=n>=50,note=pitches[7-Math.abs(7-i%14)];
+  function ring(f,g,d,a,at=0,extra={}){
+    layers.push({w:'sine',f,g,d,a,at,...extra});
+  }
+  // Дерево. Короткий удар по бруску, дуплистый резонанс и тихий стук отскока.
+  function block(f,g,d,at=0){
+    ring(f,g,d,.006,at);
+    ring(f*2.74,g*.32,d*.54,.005,at);
+    ring(f*4.07,g*.12,.047,.004,at);
+  }
+  // Стекло. Независимые затухающие моды, медленное биение двух близких частот.
+  function bell(f,g,d,at=0){
+    ring(f,g,d,.026,at);
+    ring(f+2.8,g*.18,d*.88,.041,at);
+    ring(f*2.38,g*.17,d*.55,.021,at);
+    ring(f*3.21,g*.06,d*.39,.016,at);
+  }
+  // Игрушка. Гнутый тон, низкая мягкая основа и короткий поп в конце скольжения.
+  function bubble(from,to,g,d,a,at=0){
+    ring(from,g,d,a,at,{to,glide:a*1.85});
+    ring(from*2,g*.32,d*.78,a*.85,at,{to:to*2,glide:a*1.6,lp:680});
+  }
+  if(set==='one')switch(id){
+    case 'pick':block(392,.029,.091);break;
+    case 'button':ring(329.63,.046,.088,.007);ring(988,.012,.048,.005);break;
+    case 'error':block(246.94,.041,.145);block(196,.019,.092,.064);break;
+    case 'start':
+      // Гул колёс и три негромких удара осей, сближающихся при разгоне.
+      ring(big?164.81:196,.049,.33,.018,0,{w:'triangle',to:big?220:261.63,glide:.255,lp:850,trem:[16,.32]});
+      for(const [k,at] of [0,.103,.184].entries())block((big?329.63:392)+k*22,.018-k*.003,.104,at);
+      break;
+    case 'startBay':ring(293.66,.058,.36,.045,0,{w:'triangle',to:220,glide:.28,lp:900,trem:[9,.45]});ring(587.33,.015,.3,.05,0,{to:440,glide:.28});break;
+    case 'thud':ring(big?261.63:293.66,.044,.13,.007,0,{to:164.81,glide:.071});block(440,.019,.079);break;
+    case 'park':block(392,.038,.106);ring(261.63,.040,.175,.009,.09);break;
+    case 'open':block(440,.042,.162);block(659.26,.028,.123,.054);break;
+    case 'zone':block(note,.078,.31);ring(note/2,.027,.23,.019);break;
+    case 'horn':for(const at of [.15,.4])block(329.63,.055,.14,at);break;
+    case 'sign':block(329.63,.062,.188);block(392,.056,.2,.115);block(523.25,.046,.26,.23);break;
+    case 'lose':block(392,.085,.193);block(293.66,.071,.23,.11);block(196,.082,.296,.23);break;
+    case 'win':[261.63,329.63,392,523.25].forEach((f,j)=>block(f,.097-j*.004,.52,.45+j*.09));
+      ring(196,.055,.59,.035,.45);break;
+  }
+  if(set==='two')switch(id){
+    case 'pick':bell(659.26,.021,.32);break;
+    case 'button':ring(880,.022,.13,.012);ring(1760,.003,.07,.01);break;
+    case 'error':ring(523.25,.039,.43,.032,0,{to:392,glide:.22});ring(932,.008,.27,.019);break;
+    case 'start':
+      ring(big?329.63:392,.045,.64,.065,0,{to:big?440:523.25,glide:.36,trem:[9,.16]});
+      ring(big?659.26:784,.013,.51,.079,0,{to:big?880:1046.5,glide:.36});
+      bell(big?587.33:659.26,.014,.31,.13);break;
+    case 'startBay':bell(523.25,.039,.58);ring(392,.023,.43,.073,.045);break;
+    case 'thud':ring(big?587.33:659.26,.036,.27,.014,0,{to:big?349.23:392,glide:.11});ring(1318.5,.008,.12,.012);break;
+    case 'park':bell(659.26,.034,.46);ring(523.25,.021,.48,.055,.115);break;
+    case 'open':ring(784,.032,.67,.095);bell(1046.5,.021,.56,.157);break;
+    case 'zone':bell(note*2,.052,.66);ring(note*3,.010,.42,.047,.04);break;
+    case 'horn':for(const at of [.15,.4])ring(659.26,.043,.218,.037,at,{trem:[7,.12]});break;
+    case 'sign':bell(659.26,.051,.59);bell(784,.041,.56,.144);break;
+    case 'lose':bell(659.26,.062,.62);bell(523.25,.063,.63,.23);bell(440,.065,.71,.43);break;
+    case 'win':[523.25,659.26,784,1046.5].forEach((f,j)=>bell(f,.064-j*.004,1.18-j*.09,.45+j*.09));
+      ring(392,.046,1.12,.09,.5);break;
+  }
+  if(set==='three')switch(id){
+    case 'pick':bubble(164.81,329.63,.036,.15,.02);break;
+    case 'button':bubble(220,146.83,.037,.148,.036);ring(440,.017,.1,.03,0,{to:293.66,glide:.06});break;
+    case 'error':bubble(174.61,98,.043,.292,.053);ring(392,.022,.22,.05,0,{to:220,glide:.14});break;
+    case 'start':
+      ring(big?73.42:87.31,.058,.49,.089,0,{w:'triangle',to:big?98:130.81,glide:.274,lp:460,trem:[12,.32]});
+      ring(big?293.66:349.23,.034,.394,.097,0,{to:big?392:523.25,glide:.3,lp:700});break;
+    case 'startBay':
+      // Глухой выезд из кармана — один голос с постоянным срезом 500 Гц.
+      ring(130.81,.062,.416,.056,0,{w:'triangle',to:196,glide:.36,lp:500});
+      ring(523.25,.03,.195,.049,0,{w:'triangle',lp:500});break;
+    case 'thud':bubble(big?130.81:164.81,65.41,.049,.207,.033);ring(big?392:440,.028,.13,.02,0,{to:220,glide:.08});break;
+    case 'park':bubble(196,98,.047,.32,.042);ring(392,.034,.12,.02,.16,{to:523.25,glide:.05});break;
+    case 'open':bubble(130.81,261.63,.044,.226,.03);bubble(196,329.63,.031,.204,.031,.128);break;
+    case 'zone':bubble(note*.31,note*.5,.082,.462,.067);ring(note*2,.032,.26,.061,.082);break;
+    case 'horn':for(const at of [.15,.4]){bubble(146.83,220,.061,.201,.043,at);ring(440,.03,.17,.045,at)}break;
+    case 'sign':bubble(98,196,.065,.38,.055);bubble(164.81,261.63,.051,.346,.061,.122);ring(392,.032,.3,.06,.0);ring(523.25,.034,.3,.06,.122);break;
+    case 'lose':bubble(196,98,.084,.435,.086);bubble(130.81,65.41,.089,.471,.066,.265);ring(440,.036,.36,.08,0,{to:392,glide:.2});ring(329.63,.05,.42,.07,.265,{to:293.66,glide:.2});break;
+    case 'win':[130.81,164.81,196,261.63].forEach((f,j)=>bubble(f*.79,f,.074,.77,.069,.45+j*.09));
+      ring(392,.043,.528,.08,.7);break;
+  }
+  return layers;
+}
 const CENTS=[0,-18,14,-9,20,-14];
 function voice(ac,out,layers,{cents=0,when=0}={}){
   const bus=ac.createGain(),t0=ac.currentTime+when;bus.connect(out);
@@ -73,44 +167,6 @@ function soundBank(ac,master,legacy){
     return lengths[id]||0;
   }
 
-  // Набор 1. Дерево и струны. Основной тон и тихие обертоны с более коротким хвостом.
-  function wood(id,n,i){
-    const layers=[];
-    function tone(f,to,ms,g,delay=0,attack=15){
-      layers.push({w:'sine',f,to,glide:ms*.0007,d:ms/1000,g,at:delay/1000,a:attack/1000});
-    }
-    function pluck(hz,ms,gain,delay=0){
-      tone(hz*1.016,hz,ms,gain,delay,12);
-      tone(hz*2.01,hz*2,ms*.57,gain*.22,delay,9);
-      tone(hz*3,hz*3,ms*.36,gain*.067,delay,8);
-    }
-    const big=n>=50;
-    switch(id){
-      case 'pick':pluck(329.63,115,.032);break;
-      case 'button':case 'tap':pluck(261.63,125,.036);break;
-      case 'error':tone(196,130.81,165,.044,0,18);break;
-      case 'start':
-        // Единый мотор, плавный разгон и тихий накат. У тяжёлого ниже основной тон.
-        tone(big?73.42:98,big?110:146.83,535,.052,0,55);
-        tone(big?146.83:196,big?220:293.66,425,.017,0,64);
-        break;
-      case 'startBay':
-        tone(130.81,98,330,.048,0,42);
-        tone(392,261.63,210,.018,0,32);
-        break;
-      case 'thud':tone(big?130.81:146.83,65.41,160,.048,0,11);break;
-      case 'park':pluck(196,185,.043);break;
-      case 'open':pluck(392,210,.042);break;
-      case 'zone':pluck([261.63,329.63,392,440,523.25,440,392,329.63][i%8],360,.086);break;
-      case 'horn':pluck(196,180,.069,150);pluck(261.63,175,.068,400);break;
-      case 'sign':pluck(261.63,250,.065);pluck(392,275,.055,92);break;
-      case 'lose':pluck(293.66,365,.083);pluck(196,540,.09,170);break;
-      case 'win':
-        [261.63,329.63,392,523.25].forEach((hz,j)=>pluck(hz,810,.081-j*.007,450+j*90));
-        break;
-    }
-    return layers;
-  }
   return function play(set,id,{n=0,i=0}={}){
     const now=ac.currentTime;
     const key=id==='startBay'?'start':id==='tap'?'button':id;
@@ -123,11 +179,11 @@ function soundBank(ac,master,legacy){
       return true;
     }
     if(id==='tap')id='button';
+    if(set==='critic')set=criticSounds[id];
     const count=counts.get(key)??0;
     let cents=['pick','start','startBay','thud','button','park','error'].includes(id)?CENTS[count%CENTS.length]:0;
-    if(set==='two'&&n>=50&&['start','startBay','thud'].includes(id))cents-=200;
-    const layers=set==='one'?wood(id,n,i):
-      id==='zone'?SET2.zone(steps[7-Math.abs(7-i%14)]):SET2[id];
+    if(set==='three'&&n>=50&&id==='startBay')cents-=200;
+    const layers=timbre(set,id,n,i);
     if(!layers?.length)return false;
     // Сначала плавно закрываем предыдущий голос. Новый начнёт звучать после него.
     let when=id==='open'?.22:0;
@@ -302,20 +358,32 @@ async function listen(button,set,id){
     s.buffer=data;s.connect(g).connect(audio.destination);
     last={s,g,button};button.setAttribute('aria-pressed','true');
     s.onended=()=>{if(last?.s===s){last=null;button.setAttribute('aria-pressed','false')}};
-    s.start(audio.currentTime+.021);
+    const samples=data.getChannelData(0);
+    let end=samples.length;
+    while(end>1&&Math.abs(samples[end-1])<.000001)end--;
+    s.start(audio.currentTime+.021,0,end/data.sampleRate+.04);
   }catch{status.textContent='Не удалось включить звук в этом браузере.'}
 }
+const choices={"pick":["one","Самый короткий стук: 77 мс, при частых касаниях меньше всего надоедает."],"start":["one","Плавный разгон, и песок под ним остаётся слышен."],"park":["three","Мягкая посадка с тихим «поп», не похожа на остальные звуки машины."],"startBay":["three","Глухой тембр, который понравился владельцу, теперь это один голос вместо двух."],"thud":["three","Плюшевый удар, почти не задевает полосу песка. С деревом почти ничья."],"open":["one","Короткий и светлый, меньше остальных надоедает за 30 повторов."],"zone":["one","Чистая нота без долгого хвоста, соседние зоны не сливаются."],"horn":["two","Два ясных сигнала, которых больше нет ни в одном событии."],"win":["two","Самый длинный и чистый аккорд, заметно отличается от игры."],"sign":["one","Три шага вверх, коротко и разборчиво."],"lose":["one","Спокойный спуск из трёх ударов без гулкого хвоста."],"error":["two","Мягко скользит вниз, слышно на телефоне и не режет."],"button":["two","Короткая высокая капля, не путается с касанием машины."]};
+const names={one:'Дерево',two:'Стекло',three:'Игрушка',critic:'Набор критика',old:'Как было'};
 for(const [id,title] of rows){
   const row=document.createElement('article'),label=document.createElement('strong');
   label.textContent=title;row.append(label);
-  for(const [set,name] of [['old','Как было'],['one','Набор 1'],['two','Набор 2']]){
+  const pick=choices[id==='tap'?'button':id==='big'?'start':id];
+  for(const [set,name] of Object.entries(names)){
     const b=document.createElement('button');
     b.dataset.set=set;b.dataset.id=id;
+    if(pick?.[0]===set)b.className='chosen';
     b.disabled=id==='double'&&set!=='old'||set==='old'&&['open','park','button'].includes(id);
     b.textContent=b.disabled?(id==='double'?'Убрано':'Тишина'):name;
     b.setAttribute('aria-label',title+' · '+b.textContent);
     b.setAttribute('aria-pressed','false');
     b.onclick=()=>listen(b,set,id);row.append(b);
+  }
+  if(pick){
+    const why=document.createElement('p'),chosen=document.createElement('b');
+    chosen.textContent=names[pick[0]]+' · ';
+    why.append(chosen,pick[1]);row.append(why);
   }
   document.querySelector(['place','pour'].includes(id)?'#sand':'#sounds').append(row);
 }
