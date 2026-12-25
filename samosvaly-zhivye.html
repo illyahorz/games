@@ -11,13 +11,13 @@ main>canvas{position:absolute;inset:0;width:100%;height:100%}
 button{position:absolute;top:calc(4% + 1px);right:3%;border:2px solid #fff;border-radius:16px;background:#fff8df;color:#20516a;box-shadow:0 4px #297493;width:44px;height:44px;cursor:pointer;display:grid;place-items:center}
 .sfx{left:3%;right:auto}
 #settings{left:calc(3% + 52px);right:auto}
-#sand-options{position:fixed;inset:calc(4dvh + 57px) auto auto calc(50% - min(47vw,30.08dvh));margin:0;padding:0;border:0;border-radius:20px;background:#fff8df;color:#20516a;box-shadow:0 5px #297493,0 9px 22px #15364a40;font:900 20px Arial,sans-serif}
-#sand-options::backdrop{background:#13344738}
+dialog{position:fixed;padding:0;border:0;border-radius:20px;background:#fff8df;color:#20516a;box-shadow:0 5px #297493,0 9px 22px #15364a40;font:900 20px Arial,sans-serif}
+dialog::backdrop{background:#13344738}
 main.dunes{--controls-y:clamp(2dvh - 2.5px,env(safe-area-inset-top,0px),4dvh + 1px)}
 main.dunes>button{top:var(--controls-y)}
 main.dunes #sand-options{top:calc(var(--controls-y) + 56px)}
-#sand-options{max-height:calc(96dvh - 72px);overflow-y:auto;overscroll-behavior:contain}
-#sand-options,#sand-options *{touch-action:pan-y}
+#sand-options{inset:calc(4dvh + 57px) auto auto calc(50% - min(47vw,30.08dvh));margin:0;max-height:calc(96dvh - 72px);overflow-y:auto;overscroll-behavior:contain}
+dialog,dialog *{touch-action:pan-y}
 .chooser{width:min(308px,94vw);padding:6px 12px 14px;border:2px solid white;border-radius:20px}
 .chooser header{height:44px;display:flex;align-items:center;justify-content:space-between;padding-left:5px}
 .chooser button{position:static;border:0;background:transparent;box-shadow:none;font:700 16px Arial,sans-serif;border-radius:12px}
@@ -25,7 +25,15 @@ main.dunes #sand-options{top:calc(var(--controls-y) + 56px)}
 .chooser>header:first-child{position:sticky;top:0;background:#fff8df;z-index:1;border-bottom:1px solid #d8e9e7}
 .chooser small{font:700 13px Arial;color:#527181}
 .chooser button:disabled{opacity:.5;cursor:default}
-#close-settings{margin-right:-8px}
+.chooser header button{margin-right:-8px}
+#level-sign{right:auto;background:transparent;border:0;box-shadow:none}
+#level-sign[hidden]{display:none}
+#level-picker{max-width:96vw;max-height:96dvh}
+#level-rows{max-height:min(70dvh,576px);overflow-y:auto;overscroll-behavior:contain;margin-top:5px}
+#level-rows button{width:100%;height:auto;min-height:48px;grid-template-columns:32px 1fr;gap:8px;padding:5px 8px;text-align:left;justify-items:start}
+#level-rows span{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#d8e9e7}
+#level-rows [aria-current]{background:#ffcf54;color:#163e50}
+#level-rows [aria-current] span{background:#fff8df}
 .sand-switch{display:grid;grid-template-columns:1fr 1fr;padding:4px;background:#d8e9e7;border-radius:16px}
 .sand-switch button{width:100%;padding:0}
 #lighthouse-opening .sand-switch{grid-template-columns:1fr}
@@ -78,6 +86,13 @@ button:active{transform:translateY(4px);box-shadow:none}
     <header id="yard-label">Двор</header><div class="sand-switch" role="group" aria-labelledby="yard-label"><button data-yard="classic">Как раньше</button><button data-yard="warm">Тёплый</button></div>
     <header id="shapes-label">Рисунок</header><div class="sand-switch" role="group" aria-labelledby="shapes-label"><button data-shapes="classic">Как раньше</button><button data-shapes="soft">Мягкий</button></div>
     <header id="pour-label">Звук песка</header><div class="sand-switch" role="group" aria-labelledby="pour-label"><button data-pour="usual">Обычный</button><button data-pour="dull">Глухой</button></div>
+  </div>
+</dialog>
+<button id="level-sign" aria-label="Выбрать уровень" aria-haspopup="dialog" aria-controls="level-picker"></button>
+<dialog id="level-picker" aria-labelledby="level-heading">
+  <div class="chooser">
+    <header><span id="level-heading">Уровни</span><button id="close-levels" aria-label="Закрыть список уровней"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M5 5l12 12M17 5L5 17" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></header>
+    <div id="level-rows"></div>
   </div>
 </dialog>
 </main>
@@ -1009,6 +1024,7 @@ const R=Rules,log=[],holds=new Map(),ink='#17445a',ivory='#fffbee',tau=Math.PI*2
 let settledAt;
 let W,H,dx,step,ctx,game,st,li,wins=0,endedAt,clock,fleet,queue,bays,filled,dirty;
 const restart=document.querySelector('#restart');
+const levelSign=document.querySelector('#level-sign');
 // Б7. Обе пробы работают только при открытых настройках. У них свой
 // песок, но правую насыпь рассчитывает та же модель, что и на поле.
 function showSamples(panel){
@@ -1683,7 +1699,7 @@ const life=(()=>{
   });
 
   function reset(){
-    levelRoad.reset();
+    levelRoad.reset();levelSign.hidden=false;
     earned=[];finishedSand=card=null;
     if(!winAt||dayTurn?.from===li)dayTurn=null;
     signAt=dayTurn?clock:null;
@@ -1786,7 +1802,7 @@ const life=(()=>{
       if(closed===game.zones.length&&!Sfx.muted)
         [262,330,392,523].forEach((hz,i)=>audio?.note(hz,.45+i*.09));
     }
-    if(endedAt&&!st.lost&&!winAt){winAt=endedAt;levelRoad.win();pulse([18,70,28])}
+    if(endedAt&&!st.lost&&!winAt){winAt=endedAt;levelSign.hidden=true;levelRoad.win();pulse([18,70,28])}
     if(windAt==null)startWind();
     if(windAt==null||fullAt!=null)warnings();
   }
@@ -1818,6 +1834,9 @@ const life=(()=>{
     const signY=parseFloat(style.top)+button.offsetHeight/2;
     // 10 точек до настроек, справа 40 для солнца. Верх И13 на 34 точки выше поля.
     const signW=Math.min(184,right-left-50),signX=(left+right-30)/2;
+    // Прозрачная кнопка над нарисованной вывеской, высота касания как у настроек.
+    levelSign.style.left=(signX-signW/2)+'px';
+    levelSign.style.width=signW+'px';
     const signH=Math.max(13,Math.min(38,Math.floor(2*(picture.y-35-signY))));
     const sx=(signX+signW/2+right)/2;
     const dawn=Math.min(top*.87,top-32+8*Math.sin(sx*.031));
@@ -5927,6 +5946,25 @@ function release(e,cancel){
 canvas.addEventListener('pointerup',e=>release(e,false));
 canvas.addEventListener('pointercancel',e=>release(e,true));
 document.querySelector('#restart').onclick=()=>load(li);
+const levelPicker=document.querySelector('#level-picker');
+const levelRows=document.querySelector('#level-rows');
+for(const [index,level] of levels.entries()){
+  const row=document.createElement('button'),number=document.createElement('span');
+  number.textContent=index+1;
+  row.append(number,level.name);
+  row.onclick=()=>{levelPicker.close();load(index)};
+  levelRows.append(row);
+}
+levelSign.onclick=()=>{
+  holds.clear();
+  levelRows.querySelector('[aria-current]')?.removeAttribute('aria-current');
+  const current=levelRows.children[li];
+  current.setAttribute('aria-current','true');
+  levelPicker.showModal();
+  current.scrollIntoView({block:'center'});
+};
+document.querySelector('#close-levels').onclick=()=>levelPicker.close();
+levelPicker.onclick=e=>{if(e.target===levelPicker)levelPicker.close()};
 window.addEventListener('resize',layout);
 window.__game={
   fork:levelRoad.state,layout:boxes,level:()=>li+1,goto:n=>load(n-1),wins:()=>wins,taps:()=>log.slice(),
