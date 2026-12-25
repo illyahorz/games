@@ -1433,7 +1433,10 @@ const parkingLocks=(()=>{
       paintLock(p.x,p.y,k,u,u?clamp((age-300)/200):0);
     }
   }
-  function obstacles(){
+  function obstacles(flags){
+    // Нити рисуются под значками. До выбора пути уже должны быть
+    // известны места парных замков, в том числе появившихся в этот кадр.
+    if(flags&&pending){place(flags);pending=false}
     const boxes=[];
     for(const b of badges.values())if(b.zone&&b.spot)boxes.push(lockBox(b.spot));
     return boxes;
@@ -2763,16 +2766,16 @@ function plateSize(q,now){
   const k=t<90?1+(q.n<=5?mix(.05,.17,(5-q.n)/4):.05*Math.abs(Math.sin(now/110)))*(1-smooth(clamp((t-45)/45))):1;
   return {w:Math.min(w*k,w+2),h:Math.min(28*k,30)};
 }
-function freeLabel(x,y,width,g,boxes){
-  const left=g.x+width/2+1.01,right=g.x+g.w-width/2-1.01,top=g.y+15.01,bottom=g.y+g.h-15.01;
+function freeLabel(x,y,width,g,boxes,height=28){
+  const left=g.x+width/2+1.01,right=g.x+g.w-width/2-1.01,top=g.y+(height/2+1.01),bottom=g.y+g.h-(height/2+1.01);
   const px=Math.max(left,Math.min(right,x)),py=Math.max(top,Math.min(bottom,y));
-  const fits=(x,y)=>boxes.every(b=>Math.abs(b.x-x)>=(b.w+width)/2+3||Math.abs(b.y-y)>=b.h/2+17);
+  const fits=(x,y)=>boxes.every(b=>Math.abs(b.x-x)>=(b.w+width)/2+3||Math.abs(b.y-y)>=(b.h+height)/2+3);
   let best=Infinity,bx=px,by=py;
   if(!fits(px,py)){
     const xs=[px],ys=[py];
     for(const b of boxes){
       const d=(b.w+width)/2+3.01;
-      xs.push(b.x-d,b.x+d);ys.push(b.y-b.h/2-17.01,b.y+b.h/2+17.01);
+      xs.push(b.x-d,b.x+d);ys.push(b.y-(b.h+height)/2-3.01,b.y+(b.h+height)/2+3.01);
     }
     for(const u of xs)for(const v of ys){
       const d=(u-px)**2+(v-py)**2;
@@ -3306,7 +3309,33 @@ function waitingView(plates){
     q.firstWaiting=next[q.c]===q;
     if(q.firstWaiting)q.ringSource=address[q.c];
   }
+  if(ticking&&plates!==groups&&plates.some(({label:a},i)=>a.h!==28||plates.some(({label:b},j)=>
+    j<i&&Math.abs(a.x-b.x)<(a.w+b.w)/2&&Math.abs(a.y-b.y)<(a.h+b.h)/2)))compactLocks(plates,closed,mode);
   return targets.locks={plates,ticking,mode,address,next,closed,opening};
+}
+// Десятки заказов могут одновременно занять больше места, чем есть
+// на маленьком экране. При нехватке места учитываем размер самого замка,
+// оставляя все числа под выгрузкой на их закреплённых местах.
+function compactLocks(plates,closed,mode){
+  const boxes=[],rest=[];
+  const size=q=>mode!=='ring'?22:q.firstWaiting?26:19;
+  for(const [i,b] of plates.entries()){
+    const q=b.zone||b;
+    if(unloading.some(p=>p.id===q.id))boxes.push(b.label);
+    else if(closed.has(q)&&targets.locks?.closed.has(q)){
+      const label={...b.label,w:size(q),h:size(q)};
+      q.countLabel=label;plates[i]={zone:q,label};boxes.push(label);
+    }else if(closed.has(q))rest.push(i);
+    else rest.unshift(i);
+  }
+  for(const i of rest){
+    const b=plates[i],q=b.zone||b,l=q.label,lock=closed.has(q);
+    const w=lock?size(q):l.w,h=lock?w:l.h;
+    const {x,y}=freeLabel(l.x,l.y,w,picture,boxes,h);
+    const label={...l,x,y,w,h};
+    if(!l.anchor&&(x!==l.x||y!==l.y))label.anchor={x:l.x,y:l.y,r:2.5};
+    q.countLabel=label;plates[i]={zone:q,label};boxes.push(label);
+  }
 }
 function lockProgress(id){
   return 1-(sandSettings.ticking?targets.all[id].n:st.remaining[id])/game.zones[id].n;
@@ -3372,12 +3401,12 @@ function threadDetour(from,to,boxes,area,pad){
   }
 }
 
-let threadGroups,threads;
-function drawWaitingThreads(plates){
-  const view=waitingView(plates);
-  if(threadGroups!==view){
-    threadGroups=view;threads=[];
-    const obstacles=parkingLocks.obstacles();
+let threadGroups,threads,threadBoxes=[];
+function drawWaitingThreads(plates,flags){
+  const view=waitingView(plates),obstacles=parkingLocks.obstacles(flags);
+  if(threadGroups!==view||threadBoxes.length!==obstacles.length||
+    obstacles.some((b,i)=>b.x!==threadBoxes[i].x||b.y!==threadBoxes[i].y)){
+    threadGroups=view;threadBoxes=obstacles;threads=[];
     const label=q=>view.ticking&&q.countLabel||q.label;
     for(const q of Object.values(view.next)){
       const source=targets.all[view.address[q.c]];
@@ -3427,15 +3456,16 @@ function pourBounds(pass){
   }
   return boxes;
 }
-let plateOrders,plateSurface,visiblePlates,unloading=[];
+let plateOrders,plateSurface,plateStyle,visiblePlates,unloading=[];
 const pourLabels=new WeakMap();
 function numberPlates(){
   const passes=fleet.map(a=>a.driving?.stream?.pass).filter(Boolean);
-  if(plateOrders===groups&&plateSurface===targets.groups&&passes.length===unloading.length&&
+  if(plateOrders===groups&&plateSurface===targets.groups&&plateStyle===sandSettings.waiting&&passes.length===unloading.length&&
     passes.every((p,i)=>p===unloading[i]))return visiblePlates;
-  plateOrders=groups;plateSurface=targets.groups;unloading=passes;
+  const pinned=plateStyle===sandSettings.waiting&&targets.locks?.ticking&&targets.locks.closed;
+  plateOrders=groups;plateSurface=targets.groups;plateStyle=sandSettings.waiting;unloading=passes;
   const pending=targets.all.filter(q=>q.n&&!st.remaining[q.id]);
-  visiblePlates=pending.length||passes.length?groups.concat(pending):groups;
+  visiblePlates=pending.length||passes.length||pinned?.size?groups.concat(pending):groups;
   const fixed=new Set();
   function put(q,i,label){
     if(label===q.label){delete q.countLabel;visiblePlates[i]=q}
@@ -3446,6 +3476,11 @@ function numberPlates(){
   for(const [i,q] of visiblePlates.entries()){
     const pass=passes.find(p=>p.id===q.id),pin=pass&&pourLabels.get(pass);
     if(pin?.base===q.label){put(q,i,pin.label);fixed.add(i)}
+    // Даже полный заказ не сдвигает закрытый замок. Новые соседи
+    // обходят его до момента, когда на его месте понадобится число.
+    else if(!pass&&pinned&&pinned.has(q)){
+      put(q,i,q.countLabel||q.label);fixed.add(i);
+    }
     else delete q.countLabel;
   }
   function place(i,pass){
@@ -6001,7 +6036,7 @@ function frame(time){
   for(const a of fleet)sandFeel.ground(a);
   life.pop();
   life.wind();
-  if(st.address&&sandSettings.waiting==='thread')drawWaitingThreads(plates);
+  if(st.address&&sandSettings.waiting==='thread')drawWaitingThreads(plates,flags);
   parkingLocks.draw(flags);
   regionNumbers(plates);askPicture.number();ctx=overlay;
   drawAmounts();
