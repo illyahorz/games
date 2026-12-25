@@ -2051,7 +2051,7 @@ const life=(()=>{
   }
   return {selectSand:value=>audio?.select(value),muteSand:on=>audio?.mute(on),
     place(){if(!Sfx.muted)ensureAudio()?.place()},
-    refreshPaper(){paper=nextPaper()},world,reset,sent,update,pop,ground,platform,surface,drawBackdrop,miss,park,headlights,wind,finish,skip,
+    refreshPaper(){paper=nextPaper()},world,reset,sent,update,pop,ground,platform,surface,drawBackdrop,miss,park,lights,headlights,wind,finish,skip,
     get winding(){return windAt!=null}};
 })();
 // И2. Порядок в меню определяется списком, прогресс привязан к именам картинок.
@@ -6067,14 +6067,14 @@ function demoOverlay(){
  }
  if(clip.kind===7)for(let i=0;i<3;i++){
   const pack=st.yard[i][0],ms=clock-signals.get(pack?.c);
-  if(ms<550){ctx.save();ctx.globalAlpha=Math.sin(Math.PI*ms/550);lamps(lane(i),truckScale,true);ctx.restore()}
+  if(ms<810)life.lights(lane(i),truckScale,Math.sin(Math.PI*ms/810)**.6)
  }
  if(clip.kind===7)for(let i=0;i<3;i++){
   const ms=clock-signals.get(bays[i]?.c);
-  if(ms<550){ctx.save();ctx.globalAlpha=Math.sin(Math.PI*ms/550);lamps(stall(i),parkScale(),true);ctx.restore()}
+  if(ms<810)life.lights(stall(i),parkScale(),Math.sin(Math.PI*ms/810)**.6)
  }
  const a=clip.actions.find(([t])=>clock<=t&&t-clock<=850);
- const point=clip.kind===6&&clock<=1150?[1150,here(targets.all[43])]:a&&[a[0],touchPoint(a[1])];
+ const point=clip.kind===6&&clock<=1150?[1150,here({x:9.8,y:39.7})]:a&&[a[0],touchPoint(a[1])];
  if(point){
   const [at,p]=point,d=at-clock,f=clamp((d-180)/630),r=d>180?17:13;
   ctx.save();ctx.globalAlpha=clamp((850-d)/190);const x=p.x+f*f*42,y=p.y+f*f*39;
