@@ -10,16 +10,23 @@ main{position:relative;width:min(100vw,64dvh);height:100dvh;overflow:hidden}
 main>canvas{position:absolute;inset:0;width:100%;height:100%}
 button{position:absolute;top:calc(4% + 1px);right:3%;border:2px solid #fff;border-radius:16px;background:#fff8df;color:#20516a;box-shadow:0 4px #297493;width:44px;height:44px;cursor:pointer;display:grid;place-items:center}
 .sfx{left:3%;right:auto}
-#undo{left:calc(3% + 52px);right:auto}
-#hint{right:calc(3% + 52px)}
-.boost span{position:absolute;bottom:-5px;right:-5px;background:#ffce47;color:#17445a;border:2px solid white;border-radius:50%;width:22px;height:22px;font:900 16px/18px Arial}
+main{--boost:clamp(56px,7.6dvh,68px);--half:calc(var(--boost)/2);--stride:calc(var(--boost) + 17px)}
+main.dunes>button.boost:not(.again){top:calc(4dvh + 91px - var(--boost) - 13px);right:auto;width:var(--boost);height:var(--boost);border-radius:32%;border:3px solid #fffdf1;background:linear-gradient(#fffbe4,#ffdc81);box-shadow:0 4px #b96527,0 6px 3px #68390733,inset 0 -4px #ffc154}
+main.dunes>button.boost:not(.again):active{box-shadow:0 1px #b96527,inset 0 3px #ffbf59}
+main.dunes>button.boost:not(.again):disabled{background:#c8dddc;box-shadow:0 4px #668e95,inset 0 -4px #aec9ca;border-color:#eef5f0}
+.boost svg{width:calc(var(--boost)*.63);height:calc(var(--boost)*.63);margin:-3px 0 0 -2px}
+.boost:disabled svg{filter:grayscale(1);opacity:.58}
+#bay-boost{left:calc(50% - var(--half) - var(--stride))}
+#undo{left:calc(50% - var(--half))}
+#hint{left:calc(50% - var(--half) + var(--stride))}
+.boost span{position:absolute;bottom:-8px;right:-8px;background:#28746d;color:white;border:2px solid white;border-radius:50%;width:26px;height:26px;font:900 17px/22px Arial;box-shadow:0 2px #17445a44}
 .boost:disabled{background:#d8e5df;color:#789699;cursor:default}
-.boost:disabled span{background:#e9ede3}
+.boost:disabled span{background:#e9ede3;color:#627a7f}
 #undo.suggest{box-shadow:0 0 0 4px #ffc321,0 0 16px 7px #fffde1}
 #level-picker #settings{margin-left:auto;margin-right:6px}
 dialog{position:fixed;padding:0;border:0;border-radius:20px;background:#fff8df;color:#20516a;box-shadow:0 5px #297493,0 9px 22px #15364a40;font:900 20px Arial,sans-serif}
 dialog::backdrop{background:#13344738}
-main.dunes{--controls-y:clamp(2dvh - 2.5px,env(safe-area-inset-top,0px),4dvh + 1px)}
+main.dunes{--controls-y:clamp(3px,env(safe-area-inset-top,0px),4dvh + 32px - var(--boost))}
 main.dunes>button{top:var(--controls-y)}
 main.dunes #sand-options{top:calc(var(--controls-y) + 56px)}
 #sand-options{inset:calc(4dvh + 57px) auto auto calc(50% - min(47vw,30.08dvh));margin:0;max-height:calc(96dvh - 72px);overflow-y:auto;overscroll-behavior:contain}
@@ -33,7 +40,7 @@ dialog,dialog *{touch-action:pan-y}
 .chooser button:disabled{opacity:.5;cursor:default}
 .chooser header button{margin-right:-8px}
 #level-sign{right:auto;background:transparent;border:0;box-shadow:none}
-#level-sign[hidden]{display:none}
+#level-sign[hidden],main:has(#level-sign[hidden])>.boost{display:none}
 #level-picker{max-width:96vw;max-height:96dvh}
 #level-rows{max-height:min(70dvh,576px);overflow-y:auto;overscroll-behavior:contain;margin-top:5px}
 #level-rows button{width:100%;height:auto;min-height:48px;grid-template-columns:32px 1fr;gap:8px;padding:5px 8px;text-align:left;justify-items:start}
@@ -58,6 +65,7 @@ button:active{transform:translateY(4px);box-shadow:none}
 <main>
 <canvas id="sky"></canvas><canvas id="hints"></canvas><canvas id="world"></canvas><canvas id="board"></canvas>
 <button id="restart" aria-label="Начать уровень заново"><svg width="28" height="28" viewBox="0 0 28 28"><path d="M5 12a10 10 0 1 1 2 9M5 4v8h8" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
+<button class="boost" id="bay-boost"><svg viewBox="0 0 40 40" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="30" height="33" rx="7" fill="#267d86" stroke="#17445a" stroke-width="2"/><path d="M12 29V11h6a6 6 0 0 1 0 12h-6" stroke="#fff" stroke-width="4.5"/><path d="M31 22v14m-7-7h14" stroke="#17445a" stroke-width="7"/><path d="M31 22v14m-7-7h14" stroke="#fff" stroke-width="3.5"/></svg><span>1</span></button>
 <button class="boost" id="undo" disabled><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4 3 11l8 7M4 11h12q9 0 9 11"/></svg><span>2</span></button>
 <button class="boost" id="hint"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 19C10 16 6 15 6 10a8 8 0 0 1 16 0c0 5-4 6-4 9Z" fill="#ffda63"/><path d="M11 22h6m-5 3h4"/></svg><span>1</span></button>
 <dialog id="sand-options" aria-label="Настройки">
@@ -1208,7 +1216,7 @@ function finishingMove(R,g,s){
   return moves.find(m=>R.score(g,s,m)===s.yard[m][0].n)??moves[0];
 }
 if(typeof module!=='undefined')module.exports={boosters,winningRoute,outcomeFixed,finishingMove};
-const undoButton=document.querySelector('#undo'),hintButton=document.querySelector('#hint');
+const bayButton=document.querySelector('#bay-boost'),undoButton=document.querySelector('#undo'),hintButton=document.querySelector('#hint');
 let boosts,suggestion,search,finish;
 // Все самостоятельные рейсы относятся к одному последнему выбору игрока.
 function scheduleFinish(){
@@ -1234,7 +1242,9 @@ function advanceFinish(){
   }
 }
 function updateBoosts(){
-  for(const [button,count,label] of [[undoButton,boosts.undos,'Отменить ход'],[hintButton,boosts.hints,'Подсказка']]){
+  const extra=st.bays.length===3;
+  bayButton.disabled=!extra||(!st.retry&&R.status(game,st)!=='play');
+  for(const [button,count,label] of [[bayButton,Number(extra),'Добавить место стоянки'],[undoButton,boosts.undos,'Отменить ход'],[hintButton,boosts.hints,'Подсказка']]){
     button.querySelector('span').textContent=count;
     button.setAttribute('aria-label',label+'. Осталось '+count);
   }
@@ -1845,7 +1855,7 @@ const stop=i=>({x:lane(i).x,y:road.y+road.h/2,a:Math.PI});
 const grid=()=>({...picture,cw:picture.w/game.w,ch:picture.h/game.h});
 function layout(){
   W=canvas.clientWidth;H=canvas.clientHeight;
-  const edge=.03*W,top=.04*H+48;
+  const edge=.03*W,top=.04*H+91;
   const rh=H*.087,ph=H*.09,bottom=H*.957,yh=H*.24;
   yardBox=rect(.03*W,bottom-yh,.94*W,yh);
   road=rect(0,yardBox.y-ph-rh,W,rh);
@@ -1887,17 +1897,18 @@ function landscape(){
   }
   round(0,b-3,W,3,0,'#f5f3d6');
   for(const p of pockets){
-    const py=p.y;
-    round(p.x,py,p.w,bottomOf(p)-py,[0,0,10,10],colors.bay);
+    const py=p.y,extra=p===pockets[3];
+    round(p.x,py,p.w,bottomOf(p)-py,[0,0,10,10],extra?gradient(py,p.h,'#165f74','#279189'):colors.bay);
     ctx.beginPath();ctx.moveTo(p.x,py);ctx.lineTo(p.x,bottomOf(p)-8);
     ctx.arcTo(p.x,bottomOf(p),p.x+8,bottomOf(p),8);
     ctx.lineTo(p.x+p.w-8,bottomOf(p));ctx.arcTo(p.x+p.w,bottomOf(p),p.x+p.w,py,8);
-    ctx.lineTo(p.x+p.w,py);ctx.strokeStyle='#fffcdf';ctx.lineWidth=2.5;ctx.stroke();
-    if(p===pockets[3]&&bays.length===3){
+    ctx.lineTo(p.x+p.w,py);ctx.strokeStyle=extra?'#ffe476':'#fffcdf';ctx.lineWidth=extra?3:2.5;ctx.stroke();
+    if(extra&&bays.length===3){
       const x=p.x+p.w/2,y=p.y+p.h*.47;
-      round(x-10,y-2,20,4,2,colors.letter);
-      round(x-2,y-10,4,20,2,colors.letter);
-    }else text('P',p.x+p.w/2,p.y+p.h*.49,23,colors.letter);
+      oval(x,y+2,15,15,'#15586a');oval(x,y,15,15,'#ffcf4d');
+      round(x-10,y-2.5,20,5,2.5,ink);
+      round(x-2.5,y-10,5,20,2.5,ink);
+    }else text('P',p.x+p.w/2,p.y+p.h*.49,23,extra?'#fff5b8':colors.letter);
     round(p.x+p.w*.3,bottomOf(p)-7,p.w*.4,4,2,'#ffcc65');
   }
   round(x-5,y-5,w+10,h+10,13,'#b97436');
@@ -2134,16 +2145,16 @@ const life=(()=>{
     [0xffe6b2,0xfbdca4,0xf0bf86,0xebb27a],
     [0xf0cb89,0xecbf80,0xdfa56c,0xd99a63]
   ];
-  // Вывеска между двумя парами кнопок.
+  // Вывеска над рядом помощи.
   let skyLayer;
   function buildSky(top){
-    const button=document.querySelector('#hint'),style=getComputedStyle(button);
-    const right=button.offsetLeft;
-    const signY=parseFloat(style.top)+button.offsetHeight/2;
+    const button=levelSign,style=getComputedStyle(button);
+    const right=W*.97-44;
+    const signY=parseFloat(style.top)+22;
     const signW=Math.min(184,2*right-W-16),signX=W/2;
     levelSign.style.left=(signX-signW/2)+'px';
     levelSign.style.width=signW+'px';
-    const signH=Math.max(13,Math.min(38,Math.floor(2*(picture.y-35-signY))));
+    const signH=32;
     const sx=(signX+signW/2+right)/2;
     const dawn=Math.min(top*.87,top-32+8*Math.sin(sx*.031));
     const dunes=[0,1].map(k=>{
@@ -3971,9 +3982,13 @@ function plan(a){
 }
 // Две касательные дуги от общей точки смены передачи. В обе стороны
 // первую часть проезжаем задом, вторую передом, без вращения на месте.
-function bayPaths(bay,field,leaving,depth=40){
+function bayPaths(bay,field,leaving,depth=40,heading=Math.PI){
   const low=Math.min(bay.x,field.x)-turnRadius,high=Math.max(bay.x,field.x)+turnRadius;
   let side=Math.sign((field.x-bay.x)*(leaving?1:-1))||1;
+  // Выезд из кармана поворачивает машину на пол-оборота. Из двух
+  // направлений берём то, которое не продолжает дугу у флажка до круга.
+  const bend=shortAngle(heading-Math.PI);
+  if(Math.abs(bend)>Math.PI/3)side=-Math.sign(bend);
   if(low<36||high>W-36)side=low>W-high?1:-1;
   const pivot={x:side>0?low:high,y:road.y+road.h-depth,a:Math.PI-side*Math.PI/2};
   const toBay=pathFrom(pivot),toField=pathFrom(pivot);
@@ -4019,8 +4034,9 @@ function fieldCrossing(low,high){
 
 // Дуга сопряжения с прежним вертикальным въездом. На выезде та же
 // конструкция проходится задним ходом до дороги.
+function shortAngle(d){return Math.atan2(Math.sin(d),Math.cos(d))}
 function pourTurn(end){
-  const delta=end.a-Math.PI,r=Math.sign(delta)*turnRadius;
+  const delta=shortAngle(end.a-Math.PI),r=Math.sign(delta)*turnRadius;
   const start={x:end.x+r*(1+Math.cos(end.a)),y:end.y-r*Math.sin(end.a),a:Math.PI};
   const path=pathFrom(start);path.turn(delta);
   return path;
@@ -4112,7 +4128,7 @@ function openingApproach(id,lead){
 }
 // Сравниваем проезды до выезда со двора. Поворот тоже стоит времени:
 // без его цены маршрут в три клетки иногда включал полный круг.
-const crossing={foreign:6,target:.2,turn:2.6,gear:4,easy:8,step:5,edge:20,most:Math.PI*1.25};
+const crossing={foreign:9,target:.2,turn:5,reverse:.42,gear:4,easy:8,step:5,edge:20,most:Math.PI*1.25};
 function sandCost(a,index,remaining){
   const {w,h,zones}=game,left=remaining.slice(),target=a.stops[index].id,cost=new Float32Array(w*h);
   for(const {id,offset,amount} of a.stops.slice(0,index))left[id]=zones[id].n-offset-amount;
@@ -4154,7 +4170,8 @@ function oneLeg(a,b,m,limit){
   let best;
   for(const reverse of [false,true])for(const c of reverse?crossingCurves(b,a):crossingCurves(a,b)){
     if(crossing.turn*c.turn+(c.line+c.turn*turnRadius*.6)/8>=limit)continue;
-    const cost=curveCost(c,m,limit);
+    const back=reverse?crossing.reverse*(c.line+c.turn*turnRadius)/m.g.cw:0;
+    const cost=back+curveCost(c,m,limit-back);
     if(cost<limit){limit=cost;best={c,reverse,cost,net:reverse?-c.net:c.net}}
   }
   return best;
@@ -4208,6 +4225,34 @@ function planCrossing(a,index,from,to,remaining){
     })};
   }
 }
+// Если нос уже смотрит к дороге, выходим вперёд. Две встречные дуги
+// переносят машину к выбранному карману, оставляя её носом вниз.
+// При обмене последняя четверть круга выводит в ту же точку ожидания.
+function forwardReturn(p,bay,pivot,depth){
+  const align=shortAngle(-p.a),r=turnRadius;
+  if(Math.abs(align)>Math.PI/2+1e-6)return;
+  const path=pathFrom(p);
+  path.turn(align);
+  const head=path.at(1),roadY=road.y+road.h-depth;
+  if(head.x<Math.min(p.x,20)-1e-6||head.x>Math.max(p.x,W-20)+1e-6||head.y>roadY-r)return;
+  if(!bay&&!pivot){
+    const sign=head.x<W/2?-1:1;
+    path.line(roadY-head.y-r);
+    path.turn(sign*Math.PI/2);
+    path.line(Math.abs((sign<0?-48:W+48)-head.x)-r);
+  }else{
+    const x=pivot?pivot.x-Math.sign(pivot.a)*r:bay.x;
+    const y=pivot?pivot.y-r:bay.y;
+    const dx=x-head.x,{angle,rise}=shift(dx);
+    const mid=Math.min(roadY,y-rise/2);
+    if(head.y>mid-rise/2)return;
+    path.line(mid-rise/2-head.y);
+    path.turn(-angle);path.line(Math.abs(dx)-2*r);path.turn(angle);
+    path.line(y-mid-rise/2);
+    if(pivot)path.turn(pivot.a);
+  }
+  return path;
+}
 function approach(a,remaining){
   a.origin=a.from<0?stage(+a.m):stall(a.from);
   a.moves=[];
@@ -4252,13 +4297,24 @@ function approach(a,remaining){
     }else{
       const turn=pourTurn(entry),start=turn.at(0);
       const lead=game.opening?openingApproach(pass.id,start):start,high=top(lead);
-      if(a.from>=0){
-        const [back,out]=bayPaths(a.origin,high,true,depth);
-        travel(back,true,200);travel(out,false,300);
-      }else travel(uphill(p,high),false,500);
-      if(high.y<lead.y)travel(uphill(lead,high),true);
-      if(lead!==start)travel(fieldCrossing(lead,start));
-      if(turn.length)travel(turn);
+      // В крайнем кармане иногда нет места для разворота наружу.
+      // Если флажок тоже смотрит к дороге, проходим въезд в обратном
+      // направлении вместо двух последовательных полуоборотов.
+      const bend=shortAngle(entry.a-Math.PI);
+      const blockedSide=bend>0?Math.max(a.origin.x,high.x)+turnRadius>W-36:
+        Math.min(a.origin.x,high.x)-turnRadius<36;
+      const direct=a.from>=0&&lead===start&&blockedSide&&Math.abs(bend)>=Math.PI*2/3&&
+        forwardReturn(entry,a.origin,null,depth);
+      if(direct)travel(direct,true,500);
+      else{
+        if(a.from>=0){
+          const [back,out]=bayPaths(a.origin,high,true,depth,entry.a);
+          travel(back,true,200);travel(out,false,300);
+        }else travel(uphill(p,high),false,500);
+        if(high.y<lead.y)travel(uphill(lead,high),true);
+        if(lead!==start)travel(fieldCrossing(lead,start));
+        if(turn.length)travel(turn);
+      }
       time+=56;
       if(a.moves.at(-1).reverse)time+=40;
       a.arrive=time;
@@ -4279,27 +4335,40 @@ function approach(a,remaining){
     travel(uphill({...a.origin,a:Math.PI},p),false,500);a.arrive=time;
   }
   a.leave=time;cruise=true;
+  let pivot;
+  if(a.exchange!=null){
+    const bayX=stall(a.exchange).x;
+    const waits=[0,1].map(i=>(stall(i).x+stall(i+1).x)/2);
+    const x=a.exchange===2||a.exchange===1&&p.x>bayX?waits[1]:waits[0];
+    const side=Math.sign(bayX-x);
+    pivot={x:x-2.5*side,y:road.y+road.h-10,a:side*Math.PI/2};
+  }
+  // При переднем ходе задний угол кузова проходит ближе к соседу.
+  // Оставляем дополнительный просвет перед рядом припаркованных машин.
+  const wait=pivot&&{...pivot,y:pivot.y-8};
+  const forward=forwardReturn(p,a.to>=0?bay:null,wait,depth);
+  if(forward){
+    // Между движением задней оси при выгрузке и движением центра
+    // кузова нужна неподвижная точка, как при переключении передачи.
+    time+=40;
+    travel(forward);
+    a.duration=time;
+    return;
+  }
   if(p.a!==Math.PI){
     const turn=pourTurn(p);
     travel(turn,true);
     p=turn.at(0);
   }
   clearRoad();
-  if(a.exchange!=null){
-    // Пропускаем выезжающего у бордюра между двумя карманами.
-    // Нос сразу направлен к будущему месту, за край дороги не выезжаем.
-    const bayX=stall(a.exchange).x;
-    const waits=[0,1].map(i=>(stall(i).x+stall(i+1).x)/2);
-    const x=a.exchange===2||a.exchange===1&&p.x>bayX?waits[1]:waits[0];
-    const side=Math.sign(bayX-x);
-    const pivot={x:x-2.5*side,y:road.y+road.h-10,a:side*Math.PI/2};
+  if(pivot){
     const turn=pathFrom(pivot);
-    turn.turn(side*Math.PI/2);
+    turn.turn(pivot.a);
     const q=turn.at(1);
     travel(uphill(q,p),true);
     travel(turn,true);
   }else if(a.to>=0){
-    const [back,enter]=bayPaths(bay,p,false,depth);
+    const [back,enter]=bayPaths(bay,p,false,depth,a.passes.at(-1)?.finish.a);
     travel(back,true);travel(enter);
   }
   else{
@@ -5454,9 +5523,9 @@ const sandFeel=(()=>{
     const age=clock-q.hitAt-420;
     if(age<0)return;
     const k=smooth(clamp((age-450)/950)),arc=Math.sin(k*Math.PI);
-    const origin=q.label.anchor||q.label,x=W/2,y=g.y-21;
+    const origin=q.label.anchor||q.label,x=W*.13,y=g.y-21;
     const coral='#ff9d84',ink='#102331';
-    round(x-69,g.y-9,138,9,4,'#8a5426');round(x-69,g.y-11,138,6,3,'#d99a5a');
+    round(x-22,g.y-9,44,9,4,'#8a5426');round(x-22,g.y-11,44,6,3,'#d99a5a');
     function spray(at,cx,cy,n,colors){
       const t=(age-at)/540;
       if(t<0||t>=1)return;
@@ -6097,7 +6166,7 @@ function rollReserve(i,tail,dt){
 // Весь манёвр остаётся на дороге. Начальный курс совпадает с концом
 // заднего хода даже после уточнения последней точки выгрузки.
 function enterBay(first,to){
-  const start=first.moves.at(-1).path.at(0),bay=stall(to);
+  const end=position(first,first.duration),start={...end,a:shortAngle(end.a)},bay=stall(to);
   const path=pathFrom(start);
   // Левый карман расположен за первым обычным. Оставляем
   // над припаркованной машиной просвет в две дуги.
@@ -6154,6 +6223,15 @@ function targetFreeSand(a){
     // Если оба конца свободны, выбираем тот, к которому не нужна
     // петля. Начатую зону продолжаем строго в точке последнего зерна.
     let route;
+    if(!i&&pass.curve&&!q.lastCurve){
+      // У первой выгрузки тоже есть два конца. Учитываем курс машины
+      // у въезда и возможность уехать с другого конца без разворота.
+      const cost=({entry,finish})=>Math.hypot(entry.x-source.x,entry.y-source.y)
+        +70*Math.abs(shortAngle(entry.a-Math.PI))
+        +20*Math.acos(Math.abs(Math.cos(finish.a)));
+      const other=pourCurve(q,pass.count,ms,pass.curve.track.pose(1));
+      if(other&&cost(other)<cost(pass.curve)-5)pass.curve=other;
+    }
     if(i&&pass.curve){
       const end=pass.curve.entry,g=grid();
       route=planCrossing(a,i,source,end,filled);
@@ -6544,6 +6622,18 @@ function track(e){
   if(h&&Math.hypot(p.x-h.x,p.y-h.y)>10){h.cancel=true;h.move=null}
 }
 canvas.addEventListener('pointermove',track);
+function addParking(){
+  const next=R.openBay(game,st);
+  if(next===st)return;
+  if(st.lost)restoreTurn(next);
+  else{
+    st=next;bays.push(null);dirty=true;
+    if(search||!suggestion){clearSuggestion();updateBoosts()}
+  }
+  Sfx.play('pick');log.push({move:null,result:'bay'});
+  scheduleFinish();
+}
+bayButton.onclick=addParking;
 function release(e,cancel){
   const h=holds.get(e.pointerId);
   if(!h){if(!cancel&&!sandSettings.open)life.skip();return}
@@ -6551,14 +6641,7 @@ function release(e,cancel){
   if(cancel||h.cancel)log.push({move:h.move,result:'cancelled'});
   else if(h.plus){
     if(!onPlus(pos(e)))return;
-    const next=R.openBay(game,st);
-    if(next===st)return;
-    if(st.lost)restoreTurn(next);
-    else{
-      st=next;bays.push(null);dirty=true;
-      if(search||!suggestion){clearSuggestion();updateBoosts()}
-    }
-    Sfx.play('pick');log.push({move:null,result:'bay'});
+    return addParking();
   }else{
     move(h.move);
     if(log.at(-1)?.result!=='applied')return;
