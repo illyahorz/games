@@ -4343,10 +4343,17 @@ function approach(a,remaining){
     const side=Math.sign(bayX-x);
     pivot={x:x-2.5*side,y:road.y+road.h-10,a:side*Math.PI/2};
   }
-  // При переднем ходе задний угол кузова проходит ближе к соседу.
-  // Оставляем дополнительный просвет перед рядом припаркованных машин.
-  const wait=pivot&&{...pivot,y:pivot.y-8};
-  const forward=forwardReturn(p,a.to>=0?bay:null,wait,depth);
+  // На обмене держимся у бордюра, иначе выезжающая машина может
+  // зацепить ожидающую во время выгрузки в нижнем ряду. Если при
+  // повороте вперёд кузов заденет соседний карман, сдаём к нему задом.
+  let forward=forwardReturn(p,a.to>=0?bay:null,pivot,depth);
+  if(forward&&pivot){
+    const parked=pockets.map((_,i)=>body(stall(i),parkScale()));
+    for(let t=0;t<forward.length;t++){
+      const pose=body(forward.at(1-t/forward.length),roadScale(a,1,Infinity));
+      if(parked.some(q=>gap(pose,q)<3.5)){forward=null;break}
+    }
+  }
   if(forward){
     // Между движением задней оси при выгрузке и движением центра
     // кузова нужна неподвижная точка, как при переключении передачи.
