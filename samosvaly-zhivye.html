@@ -3585,9 +3585,9 @@ function numberPlates(ticking=true){
   plateTiming=ticking;plateOrders=groups;plateSurface=game.near?zoneReveal.open:targets.groups;unloading=passes;
   const open=game.near?(ticking?zoneReveal.open:groups.filter(zoneReveal.visible)):groups;
   visiblePlates=open.slice();
-  // На «Панде» дополнительно защищаем центры клеток. В маленькой зоне
+  // В «Песке на песке» дополнительно защищаем центры клеток. В маленькой зоне
   // прямоугольник может накрыть три центра из семи при площади меньше трети.
-  const centers=game.opening==='i'&&game.name==='Панда с детёнышем';
+  const centers=game.opening==='i';
   const fixed=new Set();
   function put(q,i,label){
     if(label===q.label){delete q.countLabel;visiblePlates[i]=q}
