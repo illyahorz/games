@@ -56,10 +56,10 @@ dialog,dialog *{touch-action:pan-y}
 .sand-switch button[data-sand]{height:110px;padding:4px}
 .chooser canvas{width:100%;height:76px;border-radius:9px;pointer-events:none}
 .sand-switch button[aria-pressed=true]{background:#ffcf54;box-shadow:0 2px #d79424,inset 0 2px #ffe897;color:#163e50}
-#undo.again,#restart.again{top:auto;bottom:22%;right:calc(50% - 32px);width:64px;height:64px;border-radius:50%;background:#ffcb43;box-shadow:0 5px #af6413,0 0 0 7px #ffffff88}
+#restart.again{top:auto;bottom:22%;right:calc(50% - 32px);width:64px;height:64px;border-radius:50%;background:#ffcb43;box-shadow:0 5px #af6413,0 0 0 7px #ffffff88}
 button:active{transform:translateY(4px);box-shadow:none}
-#undo.again{left:calc(50% - 108px);top:calc(58.35% - 32px);bottom:auto}
-#undo.again:disabled{background:#d8e5df;box-shadow:0 5px #739896}
+#bay-boost.rescue{animation:rescue 1.4s ease-in-out infinite alternate}
+@keyframes rescue{from{outline:3px solid #ffcb43}to{outline:6px solid #fff4a1;filter:drop-shadow(0 0 8px #ffad00)}}
 #restart.again.road{right:calc(50% - 108px);top:calc(58.35% - 32px);bottom:auto;transform:translateX(var(--roll-x));border-radius:50%}
 #restart.again.road svg{transform:rotate(var(--roll-a))}
 </style>
@@ -1284,8 +1284,7 @@ function outcomeFixed(R,g,start,limit=4000){
   }
   return visit(start);
 }
-function finishingMove(R,g,s){
-  const moves=R.legal(g,s);
+function finishingMove(R,g,s,moves=R.legal(g,s)){
   return moves.find(m=>R.score(g,s,m)===s.yard[m][0].n)??moves[0];
 }
 if(typeof module!=='undefined')module.exports={boosters,winningRoute,outcomeFixed,finishingMove};
@@ -1294,34 +1293,29 @@ let boosts,suggestion,search,finish;
 // Все самостоятельные рейсы относятся к одному последнему выбору игрока.
 function scheduleFinish(){
   const active=finish||outcomeFixed(R,game,st);
-  finish=active&&R.status(game,st)==='play'
-    ?{move:finishingMove(R,game,st),after:clock+1500,lights:false}:null;
+  finish=active&&R.status(game,st)==='play'?{move:finishingMove(R,game,st)}:null;
   if(finish)clearSuggestion();
   updateBoosts();
 }
 function advanceFinish(){
-  if(!finish)return;
-  if(holds.size||levelPicker.open||sandSettings.open||queue.length||fleet.some(a=>!a.running)){
-    finish.lights=false;
-    return;
-  }
-  if(!finish.lights&&clock>=finish.after-400){
-    finish.lights=true;
-    finish.after=clock+400;
-  }
-  if(clock>=finish.after){
-    move(finish.move);
-    scheduleFinish();
-  }
+  if(!finish||holds.size||levelPicker.open||sandSettings.open)return;
+  const ready=R.legal(game,st).filter(m=>!waitingTruck(m)&&!inSupply(st.yard[m][0]));
+  if(!ready.length)return;
+  move(finishingMove(R,game,st,ready));
+  scheduleFinish();
+}
+function rollingOut(){
+  return !!finish||!endedAt&&R.status(game,st)==='win';
 }
 function updateBoosts(){
-  const extra=st.bays.length===3;
-  bayButton.disabled=!extra||(!st.retry&&R.status(game,st)!=='play');
+  const auto=rollingOut(),extra=st.bays.length===3;
+  bayButton.classList.remove('rescue');
+  bayButton.disabled=auto||!extra||(!st.retry&&R.status(game,st)!=='play');
   for(const [button,count,label] of [[bayButton,Number(extra),'Добавить место стоянки'],[undoButton,boosts.undos,'Отменить ход'],[hintButton,boosts.hints,'Подсказка']]){
     button.querySelector('span').textContent=count;
     button.setAttribute('aria-label',label+'. Осталось '+count);
   }
-  undoButton.disabled=!boosts.canUndo(st);
+  undoButton.disabled=auto||!boosts.canUndo(st);
   hintButton.disabled=!!finish||!boosts.hints||!!search||R.status(game,st)!=='play';
 }
 function clearSuggestion(){
@@ -2031,7 +2025,7 @@ function vehicle(pack,pose,n=pack.n,scale=truckScale,zone='field'){
   const {number,lip,box2d}=scene.truck(pack,pose,n,scale);
   if(zone==='yard'&&pack===suggestion?.pack)highlightTruck(box2d);
   if(pose.stock){
-    number.y=Math.min(number.y,H-12);
+    number.y=Math.min(H-14,clamp(number.y,pose.y-6,pose.y+4));
     if(scale<.43)number.pop=-3;
   }
   const owner=trucks.push({...box2d,zone})-1;
@@ -2082,7 +2076,15 @@ function yard(time){
     for(const a of queue)if(a.from<0&&+a.m===i){
       if(a.y>=edge)break;
       const pose=poseOf(a);
-      vehicle(a.pack,pose,a.pack.n,truckScale,'yard');lamps(pose,truckScale,true);
+      vehicle(a.pack,pose,a.pack.n,truckScale,'yard');
+      if(!rollingOut()){
+        lamps(pose,truckScale,true);
+        const box=trucks.at(-1);
+        ctx.save();ctx.globalAlpha=.85;
+        round(box.x-4,box.y-3,box.w+8,box.h+6,11,null,'#7b4619',5);
+        round(box.x-4,box.y-3,box.w+8,box.h+6,11,null,'#ffe16a',3);
+        ctx.restore();
+      }
     }
     for(let j=line.length-1;j>=0;j--){
       const pack=line[j],pose={...p,y:rolling.get(pack)};
@@ -2093,12 +2095,21 @@ function yard(time){
       }
       if(pose.y>=edge)continue;
       vehicle(pack,pose,pack.n,truckScale,'yard');
-      if(!j&&finish?.lights&&finish.move===String(i))lamps(pose,truckScale,true);
     }
   }
   for(let i=0;i<bays.length;i++){
     if(bays[i])life.park(i);
     if(loss&&(!endedAt||!yardFeel)&&time%240<150)pocketEdge(pockets[i],true);
+  }
+  if(endedAt&&st.lost&&stranded){
+    const pose={x:W*.39,y:road.y+road.h/2,a:Math.PI/2};
+    vehicle(stranded,pose,stranded.n,parkScale(),'road');
+    ctx.save();
+    ctx.globalAlpha=.65+.32*Math.sin((time-endedAt)/260);
+    const b=trucks.at(-1);
+    round(b.x-4,b.y-4,b.w+8,b.h+8,12,null,'#ffb035',4);
+    for(let i=0;i<bays.length;i++)pocketEdge(pockets[i],true);
+    ctx.restore();
   }
   if(!loss&&pockets[preview[0]?.to])pocketEdge(pockets[preview[0].to],false);
 }
@@ -2368,8 +2379,9 @@ const life=(()=>{
   let signAt;
   function signFace(){
     const {signW:w,signH:h,signs}=skyLayer;
-    const grade=yardFeel.entering?game.difficulty:'';
-    const signKey=li+game.name+grade;
+    const name=rollingOut()?'Доезжаем':game.name;
+    const grade=yardFeel.entering&&!rollingOut()?game.difficulty:'';
+    const signKey=li+name+grade;
     if(signs.has(signKey))return signs.get(signKey);
     const face=document.createElement('canvas'),pen=face.getContext('2d');
     face.width=560;face.height=120;
@@ -2381,7 +2393,7 @@ const life=(()=>{
     board(w,h,-h/2,h/4,'#9c6231');
     board(w-2*rim,h-2*rim,rim-h/2,h/4-rim,'#d99a55');
     for(const t of [-.25,.1,.29])board(w-16,.7,h*t,1,'#b9793c77');
-    const name=game.name,style='px "Arial Rounded MT Bold",Arial,sans-serif';
+    const style='px "Arial Rounded MT Bold",Arial,sans-serif';
     const radius=Math.min(14,h/2-rim),stroke=Math.min(3.5,h*.14),gap=6;
     pen.font='900 '+Math.min(17,h-1)+style;pen.lineJoin='round';
     const extra=grade?76:0;
@@ -2984,17 +2996,20 @@ const yardFeel=(()=>{
     }
     return false;
   }
+  function nod(pack){refusal={first:pack,at:clock,nod:true}}
   function shake(pack){
     if(refusal?.first!==pack)return 0;
+    if(refusal.nod){
+      const u=clamp((clock-refusal.at)/210);
+      return 3*Math.sin(u*tau)*(1-u);
+    }
     const t=(clock-refusal.at)/120;
     return t>=0&&t<3?[4,-2,1][Math.floor(t)]*Math.sin(Math.PI*(t%1)):0;
   }
-  // Б3. Показываем шлагбаум только при заметной остановке у выезда.
-  const gates=[];
   function restore(){
-    gates.length=0;refusal=null;incoming=[];
+    spots.clear();refusal=null;incoming=[];
     skipped=false;restart.classList.remove('road','again');
-    undoButton.classList.remove('again');
+    bayButton.classList.remove('rescue');
   }
   function reset(){
     restore();
@@ -3020,32 +3035,35 @@ const yardFeel=(()=>{
     const a=fleet.find(a=>a.pack===pack)||queue.find(a=>a.pack===pack);
     if(!a||a.running||a.launch||a.from>=0)return;
     a.stillAt??=clock;
-    if(clock-a.stillAt<300)return;
-    gates[+a.m]??={a};
-    p.x+=.7*Math.sin(clock*.046);
   }
-  function barriers(){
-    for(const [i,gate] of gates.entries()){
-      if(!gate)continue;
-      if(gate.a.launch||gate.a.running)gate.open??=clock;
-      const t=gate.open==null?0:clamp((clock-gate.open)/350);
-      if(t>=1){gates[i]=null;continue}
-      const {x,y}=lane(i),lift=1-(1-t)**4;
-      ctx.save();
-      if(t<.6)for(let k=0;k<3;k++){
-        const f=(clock*.0011+k/3)%1;
-        ctx.globalAlpha=.55*(1-f);
-        oval(x-19-f*13,y+38+f*9,4+f*7,3+f*5,'#f3ead6');
-      }
-      ctx.globalAlpha=clamp((1-t)*5);
-      ctx.translate(x+40,yardBox.y+1);
-      round(-5,-4,11,26,4,'#456075');
-      ctx.rotate(lift*1.35);
-      for(let j=0;j<8;j++)round(-10-j*10,-3.5,10.3,7,j===7?3:0,j%2?'#fff9dc':'#f57a21');
-      oval(0,0,6.5,6.5,'#17445a');
-      oval(0,0,4.2,4.2,lift>.5?'#7fdc8a':clock%1000<600?'#ff6a3c':'#8f3f28');
-      if(lift>.5)oval(0,0,11,11,'#7fdc8a44');
-      ctx.restore();
+  // Свет следует за тем, кто действительно занял проезд.
+  const spots=new Map();
+  function lights(){
+    const requests=queue.filter(a=>waiting(a)&&clock-a.stillAt>=300)
+      .sort((a,b)=>a.stillAt-b.stillAt);
+    const needed=new Set();
+    for(const a of requests){
+      const b=causeOf(a);
+      if(b)needed.add(b);
+      if(needed.size===2)break;
+    }
+    for(const [b,s] of spots){
+      if(!fleet.includes(b)){spots.delete(b);continue}
+      if(needed.has(b))s.until=clock+200;
+      if(clock>=Math.max(s.start+400,s.until))spots.delete(b);
+    }
+    for(const b of needed)if(!spots.has(b)&&spots.size<2)
+      spots.set(b,{start:clock,until:clock+200});
+    for(const [b,s] of spots){
+      const {x,y}=poseOf(b);
+      const u=clamp(Math.min(clock-s.start,Math.max(s.start+400,s.until)-clock)/200);
+      const fill=guide.createRadialGradient(x,y,15,x,y,63);
+      fill.addColorStop(0,'rgba(255,255,247,'+.98*u+')');
+      fill.addColorStop(.48,'rgba(255,255,247,'+.88*u+')');
+      fill.addColorStop(.68,'rgba(111,224,240,'+.48*u+')');
+      fill.addColorStop(.81,'rgba(14,83,106,'+.32*u+')');
+      fill.addColorStop(1,'rgba(14,83,106,0)');
+      guide.fillStyle=fill;guide.fillRect(x-63,y-63,126,126);
     }
   }
   // Б12. Занятые места отвечают по очереди. По дороге катится
@@ -3072,7 +3090,7 @@ const yardFeel=(()=>{
     }
     ctx.restore();
     const t=skipped?1:smooth(clamp((ms-600)/700));
-    undoButton.classList.add('again');
+    bayButton.classList.toggle('rescue',!bayButton.disabled);
     restart.classList.add('again','road');
     restart.style.setProperty('--roll-x',(W/2+47)*(1-t)+'px');
     restart.style.setProperty('--roll-a',-7*(1-t)+'rad');
@@ -3150,7 +3168,7 @@ const yardFeel=(()=>{
     ctx.beginPath();ctx.moveTo(8,28);ctx.lineTo(8,42);ctx.moveTo(21,32);ctx.lineTo(21,44);
     ctx.stroke();ctx.restore();
   }
-  return {get entering(){return !!incoming?.length},restore,signal,blocked,shake,wait,barriers,reset,finish,brightness,skip,enter,entryDust,landing,project};
+  return {get entering(){return !!incoming?.length},restore,signal,blocked,shake,nod,wait,lights,reset,finish,brightness,skip,enter,entryDust,landing,project};
 })();
 
 const labels=[[{"w":338.4,"h":268,"items":[{"x":322.5,"y":18.625},{"x":214.5,"y":12.125},{"x":165.5,"y":23.625},{"x":35,"y":12.125},{"x":102.5,"y":16.625},{"x":31,"y":122.125},{"x":70,"y":64.625},{"x":24,"y":75.125},{"x":235,"y":38.625},{"x":275.5,"y":43.125},{"x":47,"y":40.625},{"x":122,"y":26.125,"dx":0,"dy":16,"r":2.387202178019147},{"x":299.5,"y":26.125,"dx":16,"dy":0,"r":2.482246162657712},{"x":284,"y":121.625},{"x":243.5,"y":167.125,"dx":17.064252305862055,"dy":-29.55615198692746,"r":2.5},{"x":200.5,"y":64.625},{"x":124,"y":64.625},{"x":314.5,"y":64.625},{"x":269.5,"y":88.625},{"x":322.5,"y":89.625},{"x":101,"y":123.625},{"x":164,"y":97.625},{"x":225,"y":123.625},{"x":42,"y":88.625,"dx":16,"dy":0,"r":2.263975444393381},{"x":116.5,"y":106.125},{"x":207.5,"y":93.125,"dx":16,"dy":0,"r":2.5},{"x":213,"y":106.125,"dx":0,"dy":16,"r":2.5},{"x":178,"y":116.125,"dx":0,"dy":-16,"r":2.5},{"x":14.5,"y":160.625},{"x":164,"y":124.125,"dx":0,"dy":16,"r":2.5},{"x":201,"y":142.625},{"x":116,"y":150.625},{"x":163.5,"y":131.625,"dx":16,"dy":0,"r":2.3742391215719243},{"x":45,"y":172.125},{"x":78.5,"y":162.625},{"x":276.5,"y":166.625},{"x":314.5,"y":160.125},{"x":206.5,"y":190.625},{"x":151,"y":202.125},{"x":149,"y":172.625},{"x":122.5,"y":176.625,"dx":16,"dy":0,"r":2.5},{"x":14.01,"y":189.125},{"x":315.5,"y":188.625},{"x":320.5,"y":208.125},{"x":314.5,"y":238.625},{"x":44,"y":208.625},{"x":181.5,"y":257.625},{"x":89.5,"y":256.125},{"x":107,"y":189.125,"dx":0,"dy":16,"r":2.4136799296643066},{"x":116,"y":225.625},{"x":211,"y":225.125},{"x":261.5,"y":232.125},{"x":60,"y":232.125},{"x":168,"y":225.125,"dx":16,"dy":0,"r":2.5},{"x":14.01,"y":257.99},{"x":292,"y":257.99}]},{"w":369.41999999999996,"h":323,"items":[{"x":351,"y":24.125},{"x":237,"y":14.625},{"x":180.5,"y":28.625},{"x":38.5,"y":16.125},{"x":113,"y":21.625},{"x":34,"y":147.125},{"x":80,"y":75.125},{"x":26,"y":93.125},{"x":257.5,"y":48.125},{"x":301,"y":51.625},{"x":54,"y":51.125},{"x":132,"y":31.625,"dx":0,"dy":16,"r":2.5},{"x":327,"y":31.625,"dx":16,"dy":0,"r":2.5},{"x":310,"y":146.625},{"x":265.5,"y":196.125,"dx":19.87124362384168,"dy":-25.896708880499602,"r":2.5},{"x":231.5,"y":80.625},{"x":135.5,"y":80.625},{"x":336,"y":80.625},{"x":294.5,"y":106.125},{"x":354,"y":141.625},{"x":119,"y":149.625},{"x":179.5,"y":115.125},{"x":242.5,"y":149.625},{"x":42.5,"y":107.125,"dx":16,"dy":0,"r":2.5},{"x":128,"y":127.625},{"x":227,"y":112.125,"dx":16,"dy":0,"r":2.5},{"x":232,"y":127.125},{"x":193.5,"y":139.625,"dx":0,"dy":-16,"r":2.5},{"x":15.5,"y":193.625},{"x":179,"y":149.625,"dx":0,"dy":16,"r":2.5},{"x":220.5,"y":173.125},{"x":126.5,"y":180.125},{"x":179,"y":158.625,"dx":16,"dy":0,"r":2.5},{"x":49,"y":207.625},{"x":85.5,"y":196.125},{"x":302,"y":201.125},{"x":343.5,"y":192.625},{"x":224,"y":229.125},{"x":165,"y":243.625},{"x":163,"y":208.125},{"x":133.5,"y":212.625,"dx":16,"dy":0,"r":2.5},{"x":14.5,"y":227.625},{"x":351,"y":226.125},{"x":341,"y":248.625},{"x":343,"y":288.125},{"x":48,"y":251.625},{"x":193,"y":311.625},{"x":89,"y":306.125},{"x":115.5,"y":228.125,"dx":0,"dy":16,"r":2.5},{"x":126.5,"y":271.625},{"x":241,"y":271.125},{"x":282,"y":282.125},{"x":67,"y":282.125},{"x":181,"y":271.125,"dx":16,"dy":0,"r":2.5},{"x":14.01,"y":312.99},{"x":338,"y":311.625}]},{"w":366.59999999999997,"h":370,"items":[{"x":347,"y":26.625},{"x":235,"y":18.125},{"x":179.5,"y":32.625},{"x":38,"y":18.125},{"x":113,"y":25.125},{"x":34,"y":168.125},{"x":82,"y":84.625},{"x":26.5,"y":108.125},{"x":255.5,"y":55.125},{"x":298.5,"y":59.125},{"x":54,"y":58.625},{"x":133.5,"y":36.125,"dx":0,"dy":16,"r":2.5},{"x":324.5,"y":36.125,"dx":16,"dy":0,"r":2.5},{"x":307.5,"y":167.625},{"x":263.5,"y":220.125,"dx":17.417035825149696,"dy":-22.69832300701941,"r":2.5},{"x":232.5,"y":94.125},{"x":134,"y":94.125},{"x":332.5,"y":92.125},{"x":292.5,"y":121.625},{"x":350.5,"y":130.125},{"x":115,"y":169.625},{"x":178,"y":130.125},{"x":236,"y":170.625},{"x":42,"y":122.625,"dx":16,"dy":0,"r":2.5},{"x":127,"y":146.125},{"x":225,"y":128.625,"dx":16,"dy":0,"r":2.5},{"x":230.5,"y":145.625},{"x":192,"y":159.625,"dx":0,"dy":-16,"r":2.5},{"x":15.5,"y":220.625},{"x":177.5,"y":171.625,"dx":0,"dy":16,"r":2.5},{"x":219.5,"y":199.625},{"x":125.5,"y":206.125},{"x":179,"y":181.625,"dx":16,"dy":0,"r":2.5},{"x":49,"y":237.625},{"x":84.5,"y":225.125},{"x":299.5,"y":230.125},{"x":341,"y":220.625},{"x":222.5,"y":265.125},{"x":163.5,"y":279.125},{"x":161.5,"y":238.125},{"x":132,"y":243.125,"dx":16,"dy":0,"r":2.5},{"x":15,"y":262.125},{"x":350,"y":259.125},{"x":322.5,"y":282.625},{"x":337.5,"y":331.625},{"x":48,"y":288.125},{"x":197,"y":356.125},{"x":70.5,"y":349.125},{"x":115,"y":261.125,"dx":0,"dy":16,"r":2.5},{"x":126,"y":311.625},{"x":228.5,"y":310.625},{"x":277,"y":325.125},{"x":66.5,"y":325.125},{"x":179.5,"y":310.625,"dx":16,"dy":0,"r":2.5},{"x":14.01,"y":359.99},{"x":330,"y":358.125}]}],[{"w":338.4,"h":268,"items":[{"x":299,"y":16.625},{"x":32,"y":18.125},{"x":77.5,"y":34.125},{"x":136.5,"y":66.125},{"x":128,"y":28.125},{"x":171.5,"y":12.125},{"x":107.5,"y":18.125,"dx":0,"dy":16,"r":2.5},{"x":184.5,"y":57.625},{"x":221.5,"y":58.125},{"x":263,"y":39.125},{"x":334.5,"y":19.625,"dx":-16,"dy":3.552713678800501e-15,"r":2.5},{"x":202.5,"y":29.125},{"x":289.5,"y":87.625},{"x":320.5,"y":51.625},{"x":22,"y":34.625,"dx":16,"dy":0,"r":2.5},{"x":15.5,"y":66.625},{"x":35.5,"y":97.625},{"x":46,"y":55.125,"dx":0,"dy":16,"r":2.5},{"x":271,"y":60.125,"dx":0,"dy":16,"r":2.5},{"x":57,"y":83.125,"dx":0,"dy":16,"r":2.5},{"x":78.5,"y":107.125},{"x":137.5,"y":112.625},{"x":240.5,"y":112.125},{"x":182,"y":112.625},{"x":330,"y":79.125,"dx":-6.592310519120872,"dy":15.915245462636449,"r":2.5},{"x":244.5,"y":90.625,"dx":0,"dy":16,"r":2.5},{"x":86,"y":88.625,"dx":0,"dy":16,"r":2.5},{"x":311,"y":116.625},{"x":16,"y":125.625},{"x":106,"y":112.625,"dx":16,"dy":0,"r":2.4019438271355367},{"x":208,"y":112.625,"dx":0,"dy":16,"r":2.1800750168200618},{"x":107,"y":122.125,"dx":0,"dy":16,"r":2.5},{"x":208.5,"y":122.125,"dx":0,"dy":16,"r":2.5},{"x":161.5,"y":208.125},{"x":95.5,"y":144.625},{"x":220.5,"y":146.125},{"x":159,"y":175.125},{"x":273,"y":149.125,"dx":-2.106439961398337,"dy":16,"r":2.5},{"x":314,"y":136.625,"dx":0,"dy":16,"r":2.2828786981123486},{"x":314,"y":156.125},{"x":289,"y":187.125},{"x":334.5,"y":161.625,"dx":-10.514490018860272,"dy":25.384224404969075,"r":2.5},{"x":161,"y":146.625},{"x":45.5,"y":155.625,"dx":0,"dy":16,"r":2.5},{"x":47.5,"y":182.125},{"x":87.5,"y":261.125,"dx":0,"dy":-16,"r":2.5},{"x":15,"y":218.625},{"x":3,"y":169.625,"dx":16,"dy":0,"r":2.5},{"x":13,"y":171.625,"dx":2.106439961398337,"dy":16,"r":2.5},{"x":296,"y":213.125},{"x":238.5,"y":172.125},{"x":198.5,"y":208.125},{"x":244.5,"y":214.125},{"x":23.5,"y":163.625,"dx":16,"dy":0,"r":2.5},{"x":79,"y":168.125,"dx":0,"dy":16,"r":2.5},{"x":162.5,"y":160.125,"dx":16,"dy":0,"r":2.4249258789316994},{"x":279,"y":168.125},{"x":110.5,"y":198.125},{"x":332,"y":225.625,"dx":-8.520632706293327,"dy":31.79943417251974,"r":2.5},{"x":72,"y":209.625,"dx":0,"dy":16,"r":2.5},{"x":66,"y":234.125},{"x":292,"y":242.125},{"x":175.5,"y":251.125},{"x":116.5,"y":229.625},{"x":192,"y":225.125,"dx":0,"dy":16,"r":2.5},{"x":114.5,"y":252.125,"dx":0,"dy":-24,"r":2.5},{"x":256,"y":257.125,"dx":-10.5144900188603,"dy":-25.384224404969075,"r":2.5},{"x":312,"y":257.99},{"x":40,"y":261.625,"dx":14.035442898203016,"dy":-24.310100206419378,"r":2.5}]},{"w":369.41999999999996,"h":323,"items":[{"x":326.5,"y":20.125},{"x":34,"y":24.125},{"x":85,"y":38.625},{"x":149,"y":79.625},{"x":138,"y":32.625},{"x":194,"y":12.125},{"x":117,"y":22.125,"dx":0,"dy":16,"r":2.5},{"x":201,"y":69.625},{"x":241.5,"y":70.625},{"x":287,"y":47.625},{"x":365,"y":23.125,"dx":-16,"dy":3.552713678800501e-15,"r":2.5},{"x":218.5,"y":35.125},{"x":316.5,"y":106.625},{"x":349.5,"y":62.625},{"x":24,"y":41.625,"dx":16,"dy":0,"r":2.5},{"x":18.5,"y":79.625},{"x":38,"y":117.625},{"x":50,"y":66.625,"dx":0,"dy":16,"r":2.5},{"x":296,"y":72.625,"dx":0,"dy":16,"r":2.5},{"x":62,"y":99.125,"dx":0,"dy":16,"r":2.5},{"x":87.5,"y":127.125},{"x":150,"y":135.625},{"x":265.5,"y":133.125},{"x":200,"y":136.125},{"x":355,"y":97.125},{"x":266.5,"y":108.625},{"x":94,"y":106.625},{"x":339.5,"y":140.625},{"x":17.5,"y":151.625},{"x":115.5,"y":135.625,"dx":16,"dy":0,"r":2.5},{"x":227,"y":135.625,"dx":0,"dy":16,"r":2.5},{"x":119,"y":145.625},{"x":231,"y":147.125},{"x":176,"y":251.125},{"x":104.5,"y":174.125},{"x":241,"y":178.625},{"x":172,"y":210.125},{"x":294.5,"y":185.125},{"x":343,"y":164.625,"dx":0,"dy":16,"r":2.5},{"x":342,"y":188.125},{"x":315.5,"y":224.625},{"x":365.5,"y":201.625,"dx":-12.480953292412039,"dy":16.265495007917337,"r":2.5},{"x":175.5,"y":177.125},{"x":50,"y":187.625,"dx":0,"dy":16,"r":2.5},{"x":51.5,"y":219.125},{"x":99.5,"y":312.99},{"x":15,"y":267.625},{"x":3.5,"y":204.625,"dx":16,"dy":0,"r":2.5},{"x":14.5,"y":206.625,"dx":1.7763568394002505e-15,"dy":16,"r":2.5},{"x":323,"y":257.125},{"x":260.5,"y":207.125},{"x":215.5,"y":253.625},{"x":267,"y":258.125},{"x":25,"y":197.625,"dx":16,"dy":0,"r":2.5},{"x":86,"y":202.625,"dx":0,"dy":16,"r":2.5},{"x":176.5,"y":193.125,"dx":16,"dy":0,"r":2.5},{"x":304.5,"y":202.125},{"x":120.5,"y":237.125},{"x":361,"y":296.625,"dx":-6.592310519120872,"dy":15.915245462636449,"r":2.5},{"x":78.5,"y":252.625,"dx":0,"dy":16,"r":2.5},{"x":72,"y":282.125},{"x":322,"y":293.125},{"x":154,"y":301.125},{"x":127,"y":276.625},{"x":214,"y":271.125,"dx":0,"dy":16,"r":2.5},{"x":124.5,"y":304.125,"dx":0,"dy":-26,"r":2.5},{"x":279,"y":310.125,"dx":-12.064534948027188,"dy":-29.126363895251416,"r":2.5},{"x":340.5,"y":312.99},{"x":44,"y":315.625,"dx":15.04649023413399,"dy":-26.061285561109003,"r":2.5}]},{"w":366.59999999999997,"h":370,"items":[{"x":324,"y":23.125},{"x":34,"y":29.125},{"x":84.5,"y":43.125},{"x":147.5,"y":91.125},{"x":137,"y":36.125},{"x":197,"y":12.125},{"x":111.5,"y":25.625},{"x":199.5,"y":79.625},{"x":245.5,"y":47.625},{"x":285,"y":54.125},{"x":362,"y":26.125,"dx":-16,"dy":3.552713678800501e-15,"r":2.5},{"x":215.5,"y":42.625},{"x":314,"y":121.625},{"x":347,"y":71.625},{"x":23.5,"y":47.125,"dx":16,"dy":0,"r":2.5},{"x":18.5,"y":90.625},{"x":38,"y":136.125},{"x":49.5,"y":76.125},{"x":294,"y":83.125,"dx":0,"dy":16,"r":2.5},{"x":61.5,"y":112.625,"dx":0,"dy":16,"r":2.5},{"x":86,"y":143.625},{"x":149,"y":155.125},{"x":263.5,"y":150.625},{"x":198.5,"y":155.625},{"x":351,"y":111.625},{"x":264.5,"y":124.625},{"x":93.5,"y":122.125},{"x":337,"y":161.125},{"x":17,"y":173.625},{"x":115,"y":155.125,"dx":16,"dy":0,"r":2.5},{"x":223,"y":155.125,"dx":0,"dy":16,"r":2.5},{"x":117.5,"y":166.625},{"x":229,"y":168.625},{"x":175,"y":287.625},{"x":103.5,"y":199.625},{"x":239,"y":206.125},{"x":169,"y":243.125},{"x":301.5,"y":202.625},{"x":340.5,"y":188.625,"dx":0,"dy":16,"r":2.5},{"x":339.5,"y":215.625},{"x":314,"y":255.625},{"x":362.5,"y":225.125,"dx":-13.022436485962146,"dy":22.555521632025147,"r":2.5},{"x":173,"y":202.125},{"x":49.5,"y":214.625},{"x":51.5,"y":251.125},{"x":98.5,"y":359.99},{"x":15,"y":307.625},{"x":3.5,"y":234.625,"dx":16,"dy":0,"r":2.5},{"x":15,"y":236.625,"dx":1.7763568394002505e-15,"dy":16,"r":2.5},{"x":321,"y":294.625},{"x":258.5,"y":237.625},{"x":214,"y":292.125},{"x":265,"y":295.625},{"x":25,"y":226.125,"dx":16,"dy":0,"r":2.5},{"x":85,"y":232.125,"dx":0,"dy":16,"r":2.5},{"x":176,"y":221.125,"dx":16,"dy":0,"r":2.5},{"x":302.5,"y":231.625},{"x":119.5,"y":271.625},{"x":357.5,"y":340.625,"dx":-6.592310519120872,"dy":15.915245462636449,"r":2.5},{"x":73.5,"y":289.625},{"x":71.5,"y":323.125},{"x":319,"y":335.625},{"x":160.5,"y":346.625},{"x":126,"y":317.125},{"x":210.5,"y":310.625,"dx":0,"dy":16,"r":2.5},{"x":123,"y":348.625,"dx":0,"dy":-28,"r":2.5},{"x":276,"y":355.625,"dx":-12.837659138750894,"dy":-30.992850801895372,"r":2.5},{"x":336.5,"y":359.99},{"x":43,"y":361.625,"dx":16.05599192523804,"dy":-27.809793780427924,"r":2.5}]}]]
@@ -3746,7 +3764,9 @@ function drawPlate(n,c,x,y,w,h,font){
   round(x-w/2,y-h/2,w,h,6.5,'#102331');
   round(x-w/2+1.25,y-h/2+1.25,w-2.5,h-2.5,5.25,'white');
   round(x-w/2+2.5,y-h/2+2.5,w-5,h-5,4,platePaint(c));
-  text(n,x,y,font,'white',4,'#183247');
+  const light=['W','A','Y','K'].includes(c);
+  if(light)text(n,x,y,font,'#092a3c',3,'#fffef1');
+  else text(n,x,y,font,'white',4,'#183247');
 }
 // На время выгрузки сразу учитываем весь путь кузова. Выноска стоит
 // на одном месте, даже когда машина разворачивается вдоль дуги.
@@ -3811,7 +3831,7 @@ function regionNumbers(plates=groups){
   ctx.save();
   for(const plate of plates){
     const q=plate.zone||plate,label=plate.label;
-    if(!label.anchor||!st.address&&q.reveal)continue;
+    if(!label.anchor||!st.address&&q.reveal||!(st.address&&!sandSettings.ticking?st.remaining[q.id]:q.n))continue;
     const end=leader(label,trucks);
     ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(end.x,end.y);
     ctx.lineWidth=3.5;ctx.strokeStyle='#fffce7d9';ctx.stroke();
@@ -3826,6 +3846,7 @@ function regionNumbers(plates=groups){
     const q=plate.zone||plate;
     const {x,y,font}=plate.label,{c}=q;
     const amount=st.address&&!sandSettings.ticking?{n:st.remaining[q.id]}:q;
+    if(!amount.n)continue;
     const {n}=amount,{w,h}=plateSize(amount,clock);
     const reveal=!st.address&&q.reveal;
     if(reveal){
@@ -4022,7 +4043,7 @@ function changeDrawing(){
 const turnRadius=13;
 function pathFrom(start){
   const legs=[];
-  let pose=start,length=0;
+  let pose=start,length=0,rotation=0;
   function sample(p,d,k){
     const a=p.a+k*d;
     return {a,x:p.x+(k?(Math.cos(p.a)-Math.cos(a))/k:d*Math.sin(a)),
@@ -4031,11 +4052,12 @@ function pathFrom(start){
   function add(d,k=0){
     if(d<1e-7)return;
     const rate=k?1:7.5;
+    rotation+=Math.abs(k*d);
     legs.push({pose,k,length,rate});
     length+=d/rate;pose=sample(pose,d,k);
   }
   return {line:add,turn:angle=>add(Math.abs(angle)*turnRadius,Math.sign(angle)/turnRadius),
-    get length(){return length},
+    get length(){return length},get rotation(){return rotation},
     // Для отъезда та же геометрия. На прямой скорость плавно растёт
     // от скорости поворота до 3,4 её величины и снова падает перед дугой.
     cruise(){
@@ -4163,8 +4185,15 @@ function fieldCrossing(low,high){
 // Дуга сопряжения с прежним вертикальным въездом. На выезде та же
 // конструкция проходится задним ходом до дороги.
 function shortAngle(d){return Math.atan2(Math.sin(d),Math.cos(d))}
-function pourTurn(end){
-  const delta=shortAngle(end.a-Math.PI),r=Math.sign(delta)*turnRadius;
+function pourTurn(end,returning=false){
+  let delta=shortAngle(end.a-Math.PI);
+  // При развороте ровно на 180° обе дуги равны. На обратном пути
+  // у кромки поля выбираем ту, что оставляет машину на экране.
+  if(returning&&Math.abs(Math.abs(delta)-Math.PI)<1e-8){
+    const exit=end.x+Math.sign(delta)*2*turnRadius;
+    if(exit<0||exit>W)delta-=Math.sign(delta)*2*Math.PI;
+  }
+  const r=Math.sign(delta)*turnRadius;
   const start={x:end.x+r*(1+Math.cos(end.a)),y:end.y-r*Math.sin(end.a),a:Math.PI};
   const path=pathFrom(start);path.turn(delta);
   return path;
@@ -4310,12 +4339,14 @@ function planCrossing(a,index,from,to,remaining,approaching=false){
   m.top=Math.min(from.y,to.y,g.y+20);m.bottom=Math.max(from.y,to.y,road.y+road.h-68);
   m.left=Math.min(edge,from.x-1,to.x-1);m.right=Math.max(W-edge,from.x+1,to.x+1);
   let best=Infinity,legs,pivot;
+  const budget=Math.PI+Math.abs(shortAngle(to.a-from.a));
+  const penalty=turn=>!approaching&&turn>budget+1e-6?45:0;
   const direct=oneLeg(from,to,m,Infinity);
   // Полный круг не берём, пока есть хоть один другой способ.
   const circle=net=>Math.abs(net)>Math.PI*1.05;
   let spare;
   if(direct&&circle(direct.net))spare=[direct];
-  else if(direct){best=direct.cost;legs=[direct]}
+  else if(direct){best=direct.cost+penalty(direct.c.turn);legs=[direct]}
   const flat=Math.hypot((from.x-to.x)/g.cw,(from.y-to.y)/g.ch);
   // Прямой заход уже почти без поворотов и пустого: искать дальше незачем.
   if(best<=flat+crossing.easy)return finish();
@@ -4329,7 +4360,7 @@ function planCrossing(a,index,from,to,remaining,approaching=false){
     if(!one)return;
     const two=oneLeg(q,to,m,best-crossing.gear-one.cost);
     if(!two||circle(one.net+two.net))return;
-    const cost=one.cost+two.cost+crossing.gear;
+    const cost=one.cost+two.cost+crossing.gear+penalty(one.c.turn+two.c.turn);
     if(cost<best){best=cost;legs=[one,two];pivot=q}
   }
   const heads=[4,0,1,2,3,5,6,7].map(k=>k*Math.PI/4);
@@ -4377,6 +4408,10 @@ function sandApproach(a,entry,left){
     // У крайнего кармана только одна сторона выезда. Учитываем
     // пол-оборота на дороге и последующие дуги вплоть до флажка.
     const initial=a.from<0||backing?0:Math.PI*bayPivot(a.origin,from,true,entry.a,a.opposite).side;
+    const shiftTurn=a.from>=0&&!backing?Math.PI:
+      2*Math.abs(shift(from.x-a.origin.x).angle);
+    const budget=Math.PI+Math.abs(shortAngle(entry.a-(a.from<0?Math.PI:0)));
+    const extra=shiftTurn+legs.reduce((total,l)=>total+l.path.rotation,0)-budget;
     let last=from,net=0,cost=0,bare=0,deep=0,peak=0;
     for(const {path,reverse} of legs){
       const count=Math.ceil(path.length*7.5/(g.ch*.25));
@@ -4407,12 +4442,17 @@ function sandApproach(a,entry,left){
     cost+=Math.abs(from.x-a.origin.x)/g.cw*.25+(legs.length-1)*crossing.gear+bare*120+deep*500;
     const loop=peak>=Math.PI*5/3;
     if(loop)cost+=500;
-    if(!best||cost<best.cost)best={from,legs,depth,cost,bare,deep,loop};
+    if(extra>1e-6)cost+=155+extra*10;
+    if(!best||cost<best.cost)best={from,legs,depth,cost,bare,deep,loop,extra};
   }
-  if(backing&&entry.a===0&&entry.y<y&&entry.x>=15&&entry.x<=W-15){
+  if(backing&&entry.y<y){
     const path=pathFrom(entry);
-    path.line(y-entry.y);
-    offer(start(entry.x),[{path,reverse:true}]);
+    path.turn(shortAngle(-entry.a));
+    const end=path.at(1);
+    if(end.y<=y&&end.x>=15&&end.x<=W-15){
+      path.line(y-end.y);
+      offer(start(end.x),[{path,reverse:true}]);
+    }
     if(best?.bare===0)return best;
   }
   if(!backing&&base.y<=y&&base.x>=15&&base.x<=W-15){
@@ -4422,7 +4462,7 @@ function sandApproach(a,entry,left){
     if(best?.bare===0&&best.cost<dist(from,entry)+crossing.easy)return best;
   }
   const {path}=R.sandRoute(game,left,id);
-  const cols=new Set([column(entry.x),path[0]%w]);
+  const cols=new Set([column(entry.x),path[0]%w,column(a.origin.x)]);
   for(let i=0;i<w;i+=4)if(m.cost[(h-1)*w+i]<1)cols.add(i);
   const starts=[...cols].filter(i=>i>=0&&i<w).map(i=>start(xAt(i))).sort((a,b)=>dist(a,entry)-dist(b,entry));
   m.left=15;m.right=W-15;m.top=Math.min(entry.y,g.y+8);m.bottom=Math.max(y,entry.y);
@@ -4431,12 +4471,12 @@ function sandApproach(a,entry,left){
     if(!leg)continue;
     offer(from,[crossingLeg(leg)]);
   }
-  if(best?.bare<=.5&&!best.loop)return best;
+  if(best?.bare<=.5&&!best.loop&&best.extra<1e-6)return best;
   // Длинный извилистый проезд разбиваем только там, где прямая
   // до флажка покинула бы песок. Сначала пробуем одну смену курса.
   for(const from of starts){
     offer(from,planCrossing(a,0,from,entry,left,true)?.legs);
-    if(best?.bare<=.5&&!best.loop)return best;
+    if(best?.bare<=.5&&!best.loop&&best.extra<1e-6)return best;
   }
   // Если одной промежуточной точки мало, ведём машину по цепочке
   // достигнутых клеток. Спрямляем проход до наиболее далёкой точки,
@@ -4446,7 +4486,7 @@ function sandApproach(a,entry,left){
   for(let k=0;k<path.length;){
     const end=oneLeg(p,entry,m,Infinity);
     if(end)offer(from,[...legs,crossingLeg(end)]);
-    if(best?.bare<=.5&&!best.loop)break;
+    if(best?.bare<=.5&&!best.loop&&best.extra<1e-6)break;
     let next;
     for(let j=path.length-1;j>k;j--){
       const cell=path[j],x=xAt(cell%w),dy=g.y+(Math.floor(cell/w)+.5)*g.ch;
@@ -4475,7 +4515,24 @@ function forwardReturn(p,bay,pivot,depth){
   const path=pathFrom(p);
   path.turn(align);
   const head=path.at(1),roadY=road.y+road.h-depth;
-  if(head.x<Math.min(p.x,20)-1e-6||head.x>Math.max(p.x,W-20)+1e-6||head.y>roadY-r)return;
+  // У нижнего края для выравнивания может не хватить места.
+  // Если нос уже направлен к карману, сразу доворачиваем на дорогу.
+  if(bay&&!pivot&&head.y>roadY-r&&Math.abs(p.x-bay.x)>2*r){
+    const side=Math.sign(bay.x-p.x),bend=shortAngle(side*Math.PI/2-p.a);
+    if(Math.abs(bend)<Math.PI/2){
+      const direct=pathFrom(p);
+      direct.turn(bend);
+      const corner=direct.at(1),span=side*(bay.x-corner.x)-r;
+      if(span>=0&&corner.y<=roadY&&corner.y+r<=bay.y){
+        direct.line(span);direct.turn(-side*Math.PI/2);
+        direct.line(bay.y-corner.y-r);
+        return direct;
+      }
+    }
+  }
+  // У самого края выравнивание почти вертикальной кабины сдвигает
+  // ось на долю пикселя. Из-за этого не нужен полный разворот задом.
+  if(head.x<Math.min(p.x,20)-.01||head.x>Math.max(p.x,W-20)+.01||head.y>roadY-r)return;
   if(!bay&&!pivot){
     const sign=head.x<W/2?-1:1;
     path.line(roadY-head.y-r);
@@ -4493,6 +4550,56 @@ function forwardReturn(p,bay,pivot,depth){
     if(pivot)path.turn(pivot.a);
   }
   return path;
+}
+// При обмене выбираем весь путь до точки ожидания сразу. Первая
+// дуга может уже вывести на нужный курс. При нехватке места меняем
+// передачу у дороги, пока соседние карманы заняты.
+function swapApproach(p,pivot){
+  const parked=pockets.map((_,i)=>body(stall(i),parkScale()));
+  const scale=54/62,budget=Math.PI+Math.abs(shortAngle(pivot.a-p.a));
+  const above=pivot.y-70;
+  let best=Infinity,route;
+  function options(a,b){
+    const variants=[];
+    for(const reverse of [false,true])for(const c of reverse?crossingCurves(b,a):crossingCurves(a,b)){
+      if(c.turn>budget+1e-6)continue;
+      const cost=c.turn*45+c.line*(reverse?1.15:1);
+      if(cost<best)variants.push({c,cost,reverse});
+    }
+    return variants;
+  }
+  function choose(parts){
+    const turn=parts.reduce((t,q)=>t+q.c.turn,0);
+    if(turn>budget+1e-6)return;
+    const cost=parts.reduce((t,q)=>t+q.cost,0)+(parts.length-1)*24;
+    if(cost>=best)return;
+    const legs=parts.map(crossingLeg);
+    for(const {path} of legs){
+      const n=Math.ceil(path.length*1.7);
+      for(let j=0;j<=n;j++){
+        const v=path.at(j/n);
+        if(v.x<Math.min(p.x,20)-.01||v.x>Math.max(p.x,W-20)+.01||
+           v.y<Math.min(p.y,road.y)-10||v.y>pivot.y+.01)return;
+        if(v.y>above){
+          const pose=body(v,scale);
+          if(parked.some(q=>gap(pose,q)<3.6))return;
+        }
+      }
+    }
+    route=legs;best=cost;
+  }
+  for(const a of options(p,pivot))choose([a]);
+  if(!route){
+    for(const dx of [0,-24,24,-49,49,-90,90])for(const dy of [30,52]){
+      const x=pivot.x+dx,y=pivot.y-dy;
+      if(x<18||x>W-18)continue;
+      for(let k=0;k<8;k++){
+        const q={x,y,a:k*Math.PI/4},first=options(p,q);
+        if(first.length)for(const b of options(q,pivot))for(const a of first)choose([a,b]);
+      }
+    }
+  }
+  return route;
 }
 function approach(a,remaining){
   a.origin=a.resume?position(a.waitingFor,a.waitingFor.duration):
@@ -4608,6 +4715,15 @@ function approach(a,remaining){
     const side=Math.sign(bayX-x);
     pivot={x:x-2.5*side,y:road.y+road.h-10,a:side*Math.PI/2};
   }
+  if(pivot&&remaining&&game.opening==='i'){
+    const legs=swapApproach(p,pivot);
+    if(legs){
+      time+=40;
+      for(const leg of legs)travel(leg.path,leg.reverse);
+      a.duration=time;
+      return;
+    }
+  }
   // На обмене держимся у бордюра, иначе выезжающая машина может
   // зацепить ожидающую во время выгрузки в нижнем ряду. Если при
   // повороте вперёд кузов заденет соседний карман, сдаём к нему задом.
@@ -4628,7 +4744,7 @@ function approach(a,remaining){
     return;
   }
   if(p.a!==Math.PI){
-    const turn=pourTurn(p);
+    const turn=pourTurn(p,true);
     travel(turn,true);
     p=turn.at(0);
   }
@@ -5698,17 +5814,12 @@ const sandFeel=(()=>{
     const s=a.driving.stream;
     if(s)stream(s,targets.all[s.pass.id],a.driving.shadow.angle);
   }
-  // Б27. Волну усадки рисуем под нулём, числа соседей поверх зёрен.
+  // Б27. На закрытой зоне остаётся только волна усадки.
   function sink(q){
     const {hitAt,c,path}=q;
-    const {x,y,font,anchor}=st.address&&q.countLabel||q.label;
+    const {x,y,anchor}=st.address&&q.countLabel||q.label;
     const age=clock-hitAt,k=clamp(age/420);
     if(k<1){
-      ctx.save();ctx.translate(x,y+7*k);
-      ctx.scale(1+.12*Math.sin(k*3)*(1-k)-.25*k,1-.75*smooth(k));
-      ctx.globalAlpha=1-k*k;
-      drawPlate(0,c,0,0,plateWidth(0),28,font);
-      ctx.restore();
       ctx.save();ctx.clip(path);
       oval(x,y+16,24*smooth(clamp(k*1.6)),15*k,texture[c]);
       ctx.restore();
@@ -5787,7 +5898,7 @@ const sandFeel=(()=>{
     }
   }
   // И13. На обеих картах находка в зоне 52. До последнего зерна
-  // нет ни ракушки, ни полки. Отсчёт идёт от видимого нуля.
+  // нет ни ракушки, ни полки. Отсчёт идёт от последнего зерна.
   function treasure(){
     const q=targets.all[52];
     if(!q||q.n||q.hitAt==null)return;
@@ -6399,8 +6510,35 @@ function cutPour(free,order,from,to){
 // All reservations live on the same 8 ms simulation clock. Cars already
 // on the road have priority, including their reverse leg and bay entry.
 const quantum=8;
-let rolling,supply,forecast,lastPour,carry,targets,heaps;
+const waiting=a=>a.from<0&&!a.launch&&!a.running;
+const lastNod=[];
+function waitingTruck(m){
+  return fleet.find(a=>waiting(a)&&(m==null||a.m===m))||
+    queue.find(a=>waiting(a)&&(m==null||a.m===m));
+}
+function tapTarget(p){
+  const z=hit(p);
+  if(p.y<yardBox.y||R.status(game,st)!=='play')return z;
+  const i=Math.round((p.x-W/2)/dx)+1,m=String(i),l=lane(i);
+  if(i<0||i>2||Math.abs(p.x-l.x)>dx*.49)return;
+  const pack=st.yard[i][0],lock=waitingTruck(m);
+  if(lock||clock-lastNod[i]<700)return {move:m,nod:lock?.pack??pack};
+  // Координаты проекции у второй машины отличаются от её положения
+  // в расчёте очереди. Между двумя кузовами выбираем ближайший.
+  const front=pack&&rolling.get(pack);
+  const projected=y=>yardFeel.project({...l,y},truckScale)?.y??y;
+  const y=pack?projected(front):Infinity;
+  let distance=z&&y<=H+12?Math.abs(p.y-y):Infinity,selected;
+  for(const a of [...fleet,...queue])if(a.from<0&&!a.running&&a.m===m){
+    const d=Math.abs(p.y-projected(a.y));
+    if(d<=distance&&d<=step*.57){distance=d;selected=a.pack}
+  }
+  if(selected)return {move:m,nod:selected};
+  if(z&&!inSupply(pack)&&y<=H+12&&distance<=step*.57)return z;
+}
+let stranded,rolling,supply,forecast,lastPour,carry,targets,heaps;
 function resetRows(){
+  stranded=null;lastNod.length=0;
   rolling=new Map();
   supply={first:st.cursor,lanes:[],travel:0,shift:0,limit:0,waiting:new Set()};
   st.yard.forEach((row,i)=>row.forEach((p,j)=>rolling.set(p,lane(i).y+j*pitch())));
@@ -6539,10 +6677,18 @@ function routeBody(a,t){
   return body(p,s);
 }
 function arrange(){placeLabels(targets.all,grid(),game.layouts??labels[game.index])}
-// Выбираем точку только после фактической разгрузки предшественника.
-// Бронь, опора, количество и ритм списаний остаются прежними. Вся
-// новая траектория, включая отъезд, проходит обычную проверку зазора.
-function targetFreeSand(a){
+// Борт остаётся у флажка. Для кабины выбираем сторону, где
+// есть песок и место до рамки. Дорога внизу доступна для выезда.
+function cabPenalty(p,m){
+  const {g,w,h,cost}=m;
+  const edge=Math.min(p.x-g.x,g.x+g.w-p.x,p.y-g.y);
+  const x=Math.floor((p.x-g.x)/g.cw),y=Math.floor((p.y-g.y)/g.ch);
+  let foreign=0;
+  for(let i=x-1;i<=x+1;i++)for(let j=y-1;j<=y+1;j++)
+    if(i>=0&&i<w&&j>=0&&j<h&&cost[j*w+i]>=1)foreign++;
+  return Math.max(0,18-edge)*65+Math.max(0,foreign-4)*110;
+}
+function targetFreeSand(a,filled){
   for(const [i,pass] of a.passes.entries()){
     pass.original??={entry:pass.entry,finish:pass.finish,heights:pass.heights,ms:pass.end-pass.start};
     const {entry,finish,heights,ms}=pass.original;
@@ -6575,7 +6721,7 @@ function targetFreeSand(a){
     }
     if(!i&&game.opening==='i'&&pass.curve){
       pass.access=sandApproach(a,pass.curve.entry,filled);
-      if(!q.lastCurve&&(!pass.access||pass.access.loop||pass.access.bare>.5||Math.cos(pass.curve.entry.a)>0)){
+      if(!q.lastCurve&&(!pass.access||pass.access.loop||pass.access.extra>1e-6||pass.access.bare>.5||Math.cos(pass.curve.entry.a)>0)){
         const other=pourCurve(q,pass.count,ms,pass.curve.track.pose(1));
         const next=other&&sandApproach(a,other.entry,filled);
         if(next&&(!pass.access||next.cost<pass.access.cost)){
@@ -6586,7 +6732,11 @@ function targetFreeSand(a){
     // Если у самого начала дуги весь кузов встал бы над пустой
     // соседней зоной, оставляем борт в точке падения и ищем другую
     // сторону стоянки. Даже при досыпке не сдвигаем последнее зерно.
-    if(!i&&pass.curve&&(pass.access?.deep>.5||pass.access?.loop)){
+    const area=game.opening==='i'&&sandCost(a,i,filled);
+    const penalty=p=>area?cabPenalty(p,area):0;
+    if(pass.curve&&(!i&&(pass.access?.deep>.5||pass.access?.loop)||
+        !q.lastCurve&&Math.max(penalty(pass.curve.entry),penalty(pass.curve.finish))>=320)){
+      route=null;
       resumeAt=pass.curve.entry;pass.curve=null;
     }
     if(pass.curve){
@@ -6605,11 +6755,11 @@ function targetFreeSand(a){
       pass.access=sandApproach(a,pass.entry,filled);
       // На короткой зоне важно, с какой стороны флажка стоит кабина.
       // Оставляем борт на той же точке, меняя только направление заезда.
-      if(!pass.access||pass.access.bare>.5){
+      if(!pass.access||pass.access.bare>.5||penalty(pass.entry)||penalty(pass.finish)){
         const p=pass.entry,g=grid(),target=impact(p),back={x:target.x,y:target.y+trail,a:0};
         if(back.y<g.y+g.h-3){
           const route=sandApproach(a,back,filled);
-          if(route&&(!pass.access||route.cost<pass.access.cost)){
+          if(route&&(!pass.access||route.deep<=Math.max(.5,pass.access.deep)&&route.cost+penalty(back)<pass.access.cost+penalty(pass.entry))){
             pass.entry=back;pass.access=route;
             pass.heights=pass.heights.map(y=>y+back.y-p.y);
             pass.finish={...back,y:pass.heights.at(-1)};
@@ -6617,7 +6767,7 @@ function targetFreeSand(a){
         }
         // У короткой стоянки без кривой пробуем поставить кабину
         // сбоку от точки падения. Борт остаётся над тем же песком.
-        if(!pass.access||pass.access.bare>1){
+        if(!pass.access||pass.access.bare>1||penalty(pass.entry)||penalty(pass.finish)){
           const angles=[2,-2,1,-1,3,-3];
           if(!a.upperLane)angles.push(2.5,-2.5,1.5,-1.5,4,2.25,-2.25);
           for(const angle of angles){
@@ -6625,13 +6775,27 @@ function targetFreeSand(a){
             const side={x:target.x+trail*Math.sin(h),y:target.y+trail*Math.cos(h),a:h};
             if(side.x<20||side.x>W-20||side.y>g.y+g.h-(a.upperLane?5:0)||side.y<g.y)continue;
             const route=sandApproach(a,side,filled);
-            if(route&&(!pass.access||route.cost<pass.access.cost)){
+            if(route&&(!pass.access||route.deep<=Math.max(.5,pass.access.deep)&&route.cost+penalty(side)<pass.access.cost+penalty(pass.entry))){
               pass.entry=pass.finish=side;pass.access=route;
               pass.heights=pass.heights.map(()=>side.y);
-              if(route.bare<.5)break;
+              if(route.bare<.5&&!penalty(side))break;
             }
           }
         }
+      }
+    }
+    if(i&&area&&!pass.curve&&penalty(pass.entry)){
+      const target=impact(pass.entry);
+      let best=penalty(pass.entry);
+      for(const angle of [0,2,-2,1,-1,3,-3,4]){
+        const h=angle*Math.PI/4;
+        const p={x:target.x+trail*Math.sin(h),y:target.y+trail*Math.cos(h),a:h};
+        if(p.y>road.y||penalty(p)>=best)continue;
+        const path=planCrossing(a,i,source,p,filled);
+        if(!path)continue;
+        route=path;pass.entry=pass.finish=p;pass.heights=heights.map(()=>p.y);
+        best=penalty(p);
+        if(!best)break;
       }
     }
     // У самой дороги даже дуга выгрузки может пересечься с машиной,
@@ -6668,13 +6832,15 @@ function available(a,delay=0){
     for(let i=0;i<n;i++,j++){
       if(j<0)continue;
       if(j>=b.path.length&&b.exchange==null)break;
-      if(gap(a.path[i]??a.path.at(-1),b.path[j]??b.path.at(-1))<3)return false;
+      if(gap(a.path[i]??a.path.at(-1),b.path[j]??b.path.at(-1))<3){
+        a.blocker=b;return false;
+      }
     }
   }
   return true;
 }
 function clearPath(a,delay=0){
-  if(!a.path&&(!a.waitingFor||a.resume)){targetFreeSand(a);updateReturn(a);a.plannedAt=clock}
+  if(!a.path&&(!a.waitingFor||a.resume)){targetFreeSand(a,a.roadSand);updateReturn(a);a.plannedAt=clock}
   a.path??=reservationPath(a);
   if(!available(a,delay)){
     // Короткая дорога на низком экране: при обмене зазор на дуге
@@ -6682,11 +6848,14 @@ function clearPath(a,delay=0){
     // на верхнюю полосу и заново бронируем весь проезд.
     if(!a.upperLane||!a.passes[0]?.access||
       !fleet.some(b=>b.exchange!=null&&b.ms>=b.duration))return false;
-    if(a.turnDepth===70&&a.opposite){
+    // На 360 точках при повороте из соседнего кармана заднее
+    // колесо проходит ещё ближе к ожидающей машине, чем борт.
+    const limit=76;
+    if(a.turnDepth===limit&&a.opposite){
       if(a.clearCurb)return false;
       a.clearCurb=true;
     }else{
-      if(a.opposite)a.turnDepth=Math.min(70,a.passes[0].access.depth+4);
+      if(a.opposite)a.turnDepth=Math.min(limit,a.passes[0].access.depth+4);
       a.opposite=!a.opposite;
     }
     a.path=null;
@@ -6701,40 +6870,50 @@ function clearPath(a,delay=0){
   dirty=true;
   return true;
 }
+function missingSand(a,id){
+  a.blocker=fleet.find(b=>b.steps.some((s,i)=>i>=b.settled&&s.id===id))||
+    queue.find(b=>b!==a&&b.stops.some(s=>s.id===id));
+  return false;
+}
+// Выясняем, чей ещё не выгруженный песок соединяет проезд.
+// Проверяем только окончания рейсов до рассматриваемого заказа.
+function missingRoute(a,id,left){
+  for(const list of [fleet,queue])for(const b of list){
+    if(b===a)return false;
+    for(const stop of b.stops)left[stop.id]=Math.min(left[stop.id],game.zones[stop.id].n-stop.offset-stop.amount);
+    if(R.open(game,left,id)){a.blocker=b;return false}
+  }
+  return false;
+}
 function supported(a,delay=0){
-  // Для выезда со двора учитываем только те шаги других машин, которые
-  // точно завершатся до дороги. Для досыпки нужна уже видимая кучка.
-  const left=filled.slice();
-  if(delay&&game.opening!=='i'){
-    if(a.stops.some(s=>s.offset&&left[s.id]!==game.zones[s.id].n-s.offset))return false;
+  // Независимый рейс можно начать, пока другая машина заканчивает
+  // опору. Даже от кармана до поля ей нужно не меньше 500 мс.
+  // Досыпка же ждёт саму кучку и её окончательную форму.
+  const left=filled.slice(),sand=game.opening==='i';
+  const missing=a.stops.find(s=>s.offset&&left[s.id]!==game.zones[s.id].n-s.offset);
+  if(missing)return missingSand(a,missing.id);
+  function project(until){
     for(const b of fleet)if(b.running){
-      for(let j=b.settled;j<b.steps.length&&b.steps[j].end<=b.ms+delay;j++)left[b.steps[j].id]--;
+      for(let j=b.settled;j<b.steps.length&&b.steps[j].end<=b.ms+until;j++){
+        const p=b.steps[j];
+        left[p.id]-=p.amount;
+      }
     }
   }
+  if(sand||delay)project(delay+(sand?480:0));
+  a.roadSand=sand?left.slice():filled;
   for(const {id,offset,amount,x,entry} of a.stops){
     const z=game.zones[id],window=entry??z.windows.find(w=>w.x===x);
-    if(left[id]!==z.n-offset)return false;
-    if(game.opening==='i'?!R.open(game,left,id):window.below.some(i=>left[i]))return false;
+    if(left[id]!==z.n-offset)return missingSand(a,id);
+    if(game.opening==='i'){
+      if(!R.open(game,left,id))return missingRoute(a,id,left);
+    }else{
+      const below=window.below.find(i=>left[i]);
+      if(below!=null)return missingSand(a,below);
+    }
     left[id]-=amount;
   }
   return true;
-}
-function admit(){
-  while(queue.length&&(fleet.length<3||queue[0].waitingFor)){
-    const a=queue[0];
-    if(a.waitingFor){
-      const first=a.waitingFor;
-      if(bays[a.to]||first.ms<first.duration||a.resume&&!supported(a)||!clearPath(a))break;
-      fleet.splice(fleet.indexOf(first),1);
-      a.running=true;
-    }else if(a.from>=0){
-      if(!bays[a.from]||!supported(a)||!clearPath(a))break;
-      bays[a.from]=null;a.running=true;
-    }else{
-      a.y=Math.max(a.y,tail(+a.m)+pitch());
-    }
-    queue.shift();a.ms=0;fleet.push(a);
-  }
 }
 // Сдвиг ряда не ускоряется вместе с рейсами. Позиция привязана
 // к машине, включая уже принятые касания в движущейся очереди.
@@ -6754,10 +6933,10 @@ function approachGate(a,lead,dt){
   const first=lead===undefined||lead+pitch()<=head;
   if(a.y<=head&&first&&!a.launch){
     const delay=208-quantum;
-    // Последние сантиметры парковки пересекают зону разгона
-    // соседнего ряда, которую ещё не видит бронь на дороге.
-    const waiting=beforeExchange(a)||a.to>=0&&fleet.some(b=>b!==a&&b.to>=0&&
-      (a===queue[0]||fleet.indexOf(b)<fleet.indexOf(a)));
+    // Разные карманы можно занимать одновременно. Их заезды, как и
+    // пересечения на поле, проверяет общая бронь в clearPath.
+    const waiting=beforeExchange(a)||a.to>=0&&fleet.some(b=>b!==a&&b.to>=0&&(game.opening!=='i'||b.to===a.to));
+    if(waiting)a.blocker=fleet.find(b=>b.exchange!=null||b.waitingFor||b.to>=0);
     if(!waiting&&supported(a,delay)&&clearPath(a,delay)){
       a.launch=208;
     }else{
@@ -6792,11 +6971,56 @@ function lineUp(dt){
   rollSupply(dt);
 }
 function dispatch(){
-  admit();
   lineUp(0);
 }
+// Машина может обойти более ранний заказ только в независимом ряду.
+// Размен блокирует обгон с обеих сторон до завершения всей операции.
+function dependsOn(a,b){
+  return a.waitingFor||b.waitingFor||a.exchange!=null||b.exchange!=null||
+    a.from<0&&b.from<0&&a.m===b.m||
+    a.from>=0&&(a.from===b.from||a.from===b.to)||
+    a.to>=0&&(a.to===b.from||a.to===b.to);
+}
+function causeOf(a){
+  const seen=new Set();
+  while(a&&!seen.has(a)){
+    if((a.running||a.launch)&&a.ms<a.duration)return a;
+    seen.add(a);
+    a=a.blocker??a.waitingFor;
+  }
+}
+function nextFinish(){
+  let best;
+  for(const a of fleet)if(a.ms<a.duration&&(!best||a.duration-a.ms<best.duration-best.ms))best=a;
+  return best;
+}
+function admit(front,dt){
+  for(let j=0;j<queue.length;j++){
+    const a=queue[j];a.blocker=null;
+    if(!a.waitingFor&&fleet.length>=(game.opening==='i'?5:3)){a.blocker=nextFinish();continue}
+    for(let k=0;k<j;k++)if(dependsOn(a,queue[k])){a.blocker=queue[k];break}
+    if(a.blocker)continue;
+    if(a.waitingFor){
+      const first=a.waitingFor;
+      if(first.ms<first.duration){a.blocker=first;continue}
+      if(bays[a.to]||a.resume&&!supported(a)||!clearPath(a))continue;
+      fleet.splice(fleet.indexOf(first),1);
+      a.running=true;
+    }else if(a.from>=0){
+      if(!bays[a.from]){
+        a.blocker=fleet.find(b=>b.to===a.from);continue;
+      }
+      if(!supported(a)||!clearPath(a))continue;
+      bays[a.from]=null;a.running=true;
+    }else{
+      if(inSupply(a.pack)||a.y>lane(+a.m).y)continue;
+      approachGate(a,front.get(a.m),dt);
+      if(!a.launch&&!a.running)continue;
+    }
+    a.ms=0;queue.splice(j--,1);fleet.push(a);
+  }
+}
 function stepTraffic(dt=quantum){
-  admit();
   const front=new Map();
   for(const a of fleet){
     if(!a.running&&!inSupply(a.pack))approachGate(a,front.get(a.m),dt);
@@ -6806,18 +7030,10 @@ function stepTraffic(dt=quantum){
     const parking=!!st.address&&a.running&&a.to>=0&&a.ms>=a.leave;
     if(a.from<0&&!parking)front.set(a.m,poseOf(a).y);
   }
-  // Пока один рейс заканчивается, следующая машина может пройти
-  // свои 208 мс по двору. На дороге по-прежнему максимум три машины.
-  const next=queue[0];
-  if(next?.from<0&&fleet.length===3&&
-     (next.launch||fleet.some(b=>b.running&&b.duration-b.ms<=208-quantum))){
-    next.ms=0;
-    if(next.launch||next.y<=lane(+next.m).y)approachGate(next,front.get(next.m),dt);
-  }
+  admit(front,dt);
   // Сначала все сверяют бронь на один момент, затем вместе двигаются.
   // Иначе расчёт зазора зависит от порядка машин в массиве.
   for(const a of fleet)if(a.launch)advanceLaunch(a);
-  if(next?.launch)advanceLaunch(next);
   for(const a of fleet)if(a.running){
     if(a.ms>=a.duration)continue;
     a.ms+=quantum;
@@ -6901,13 +7117,15 @@ function load(index){
   resetRows();life.reset();
   yardFeel?.reset();
 }
-function move(m){
+function move(m,selected){
+  if(selected&&(waitingTruck(m)||st.yard[m][0]!==selected)){
+    log.push({move:m,result:'blocked'});return;
+  }
   if(!R.legal(game,st).includes(m)){log.push({move:m,result:'blocked'});return}
   const trace=[],prior=st.bays,oldCursor=st.cursor;
   const before=st;
   st=R.apply(game,st,m,trace);rememberMove(before);
   dirty=true;
-  if(st.lost)st.overflow=trace.some(a=>a.left&&a.to<0);
   if(st.cursor!==oldCursor)rolling.set(game.pool[oldCursor],takeReserve(oldCursor,+m));
   const first=trace[0];
   first.y=rolling.get(first.pack);rolling.delete(first.pack);
@@ -6924,6 +7142,10 @@ function move(m){
   // только благодаря ей. Тогда обмен начинается с последнего рейса.
   const last=trace[previous],swap=prior[last.to]?last.to:-1;
   const departing=swap<0?null:trace.slice(previous+1).find(a=>a.from===swap&&a.to<0);
+  if(st.lost&&last.left&&last.to<0){
+    st.overflow=true;
+    stranded={c:last.pack.c,n:last.left};
+  }
   if(departing){
     last.exchange=swap;last.to=-1;
     for(const a of trace.slice(previous+1,trace.indexOf(departing)+1))a.upperLane=true;
@@ -6962,7 +7184,6 @@ function frame(time){
     if(a.from>=0&&!a.waitingFor&&a.ms<=a.moves[0].end)life.headlights(a);
     if(!a.running)lamps(poseOf(a),truckScale,true);
   }
-  yardFeel?.barriers();
   ctx=guide;guide.clearRect(0,0,W,H);
   life.drawBackdrop();
   yardFeel?.entryDust();
@@ -6974,6 +7195,7 @@ function frame(time){
   hints(grid(),sandSettings.calm,sandSettings.zoneRim,sandSettings.outline,plates,ticking);
   highlightDestination();
   askPicture.backdrop();
+  if(!rollingOut())yardFeel.lights();
   scene.ground(guide);
   for(const a of fleet)if(a.running)sandFeel.ground(a);
   life.pop();
@@ -6981,6 +7203,9 @@ function frame(time){
   askPicture.obstacle();
   regionNumbers(plates);askPicture.number();zoneReveal.splash();ctx=overlay;
   drawAmounts();
+  if(rollingOut()){
+    ctx.fillStyle='#14354369';ctx.fillRect(0,yardBox.y,W,H-yardBox.y);
+  }
   scene.finish();
   life.finish();
   sandFeel.treasure();
@@ -7020,13 +7245,21 @@ function onPlus(p){
 window.addEventListener('pointerdown',sandFeel.cancelShake,true);
 canvas.addEventListener('pointerdown',e=>{
   e.preventDefault();
-  const p=pos(e),z=hit(p);
+  if(rollingOut())return;
+  const p=pos(e),z=tapTarget(p);
   canvas.setPointerCapture(e.pointerId);
   askPicture.clear();
   if(onPlus(p)&&(st.retry||R.status(game,st)==='play')){
     holds.set(e.pointerId,{...p,plus:true,at:clock});return;
   }
-  if(z){Sfx.play('pick');holds.set(e.pointerId,{...p,move:z.move,at:clock});return}
+  if(z){
+    if('nod' in z){
+      lastNod[z.move]=clock;yardFeel.nod(z.nod);
+      holds.set(e.pointerId,{...p,nod:true,row:z.move});return;
+    }
+    Sfx.play('pick');
+    holds.set(e.pointerId,{...p,move:z.move,pack:st.yard[z.move][0],at:clock});return;
+  }
   const ending=endedAt||life.winding;
   if(!ending&&askPicture.ask(p))return;
   if(endedAt&&st.lost)yardFeel?.skip();
@@ -7039,6 +7272,7 @@ function track(e){
 }
 canvas.addEventListener('pointermove',track);
 function addParking(){
+  if(rollingOut())return;
   const next=R.openBay(game,st);
   if(next===st)return;
   if(st.lost)restoreTurn(next);
@@ -7052,14 +7286,16 @@ function addParking(){
 bayButton.onclick=addParking;
 function release(e,cancel){
   const h=holds.get(e.pointerId);
+  if(rollingOut()){holds.delete(e.pointerId);return}
   if(!h){if(!cancel&&!sandSettings.open)life.skip();return}
   track(e);holds.delete(e.pointerId);
   if(cancel||h.cancel)log.push({move:h.move,result:'cancelled'});
+  else if(h.nod){log.push({move:h.row,result:'waiting'});return}
   else if(h.plus){
     if(!onPlus(pos(e)))return;
     return addParking();
   }else{
-    move(h.move);
+    move(h.move,h.pack);
     if(log.at(-1)?.result!=='applied')return;
     life.sent(h.move);
   }
@@ -7090,6 +7326,7 @@ function updateLevels(){
 }
 updateLevels();
 levelSign.onclick=()=>{
+  if(rollingOut())return;
   holds.clear();
   levelRows.querySelector('[aria-current]')?.removeAttribute('aria-current');
   const current=levelRows.children[li];
