@@ -1182,23 +1182,71 @@ function* winningRoute(R,g,start){
   }
   return (yield* visit(start))?path:null;
 }
-if(typeof module!=='undefined')module.exports={boosters,winningRoute};
+// Одного победного пути недостаточно. Проверяем все продолжения,
+// включая выезды со стоянки. При нехватке времени ход остаётся игроку.
+function outcomeFixed(R,g,start,limit=4000){
+  if(R.status(g,start)!=='play'||g.pool.length-start.cursor+
+    start.yard.reduce((n,row)=>n+row.length,0)>16)return false;
+  const safe=new Set();
+  function visit(s){
+    const key=R.key(g,s);
+    if(safe.has(key))return true;
+    if(limit--<=0)return false;
+    const moves=R.legal(g,s);
+    if(!moves.length)return false;
+    for(const m of moves){
+      const next=R.apply(g,s,m);
+      if(next.lost||(R.status(g,next)!=='win'&&!visit(next)))return false;
+    }
+    safe.add(key);
+    return true;
+  }
+  return visit(start);
+}
+function finishingMove(R,g,s){
+  const moves=R.legal(g,s);
+  return moves.find(m=>R.score(g,s,m)===s.yard[m][0].n)??moves[0];
+}
+if(typeof module!=='undefined')module.exports={boosters,winningRoute,outcomeFixed,finishingMove};
 const undoButton=document.querySelector('#undo'),hintButton=document.querySelector('#hint');
-let boosts,suggestion,search;
+let boosts,suggestion,search,finish;
+// Все самостоятельные рейсы относятся к одному последнему выбору игрока.
+function scheduleFinish(){
+  const active=finish||outcomeFixed(R,game,st);
+  finish=active&&R.status(game,st)==='play'
+    ?{move:finishingMove(R,game,st),after:clock+1500,lights:false}:null;
+  if(finish)clearSuggestion();
+  updateBoosts();
+}
+function advanceFinish(){
+  if(!finish)return;
+  if(holds.size||levelPicker.open||sandSettings.open||queue.length||fleet.some(a=>!a.running)){
+    finish.lights=false;
+    return;
+  }
+  if(!finish.lights&&clock>=finish.after-400){
+    finish.lights=true;
+    finish.after=clock+400;
+  }
+  if(clock>=finish.after){
+    move(finish.move);
+    scheduleFinish();
+  }
+}
 function updateBoosts(){
   for(const [button,count,label] of [[undoButton,boosts.undos,'Отменить ход'],[hintButton,boosts.hints,'Подсказка']]){
     button.querySelector('span').textContent=count;
     button.setAttribute('aria-label',label+'. Осталось '+count);
   }
   undoButton.disabled=!boosts.canUndo(st);
-  hintButton.disabled=!boosts.hints||!!search||R.status(game,st)!=='play';
+  hintButton.disabled=!!finish||!boosts.hints||!!search||R.status(game,st)!=='play';
 }
 function clearSuggestion(){
   search=suggestion=null;
   undoButton.classList.remove('suggest');
 }
 function rememberMove(before){
-  boosts.remember(before);
+  if(!finish)boosts.remember(before);
   clearSuggestion();updateBoosts();
 }
 function restoreTurn(state){
@@ -1220,6 +1268,7 @@ function restoreTurn(state){
 undoButton.onclick=()=>{
   const before=boosts.undo(st);
   if(before===st)return;
+  finish=null;
   restoreTurn(before);
   log.push({move:null,result:'undo'});
 };
@@ -1848,7 +1897,7 @@ function landscape(){
       const x=p.x+p.w/2,y=p.y+p.h*.47;
       round(x-10,y-2,20,4,2,colors.letter);
       round(x-2,y-10,4,20,2,colors.letter);
-    }
+    }else text('P',p.x+p.w/2,p.y+p.h*.49,23,colors.letter);
     round(p.x+p.w*.3,bottomOf(p)-7,p.w*.4,4,2,'#ffcc65');
   }
   round(x-5,y-5,w+10,h+10,13,'#b97436');
@@ -1892,30 +1941,6 @@ function reserveCount(){
 function pocketEdge(p,alarm){
   round(p.x+1,p.y+1,p.w-2,p.h-2,8,null,alarm?'#ff874a':'#ffdb37',3);
 }
-// Бронь уже принадлежит следующему грузу, даже если предыдущий
-// самосвал ещё ждёт выезда. Рисуем её под движущимися машинами.
-function reservedTruck(i,pack){
-  const p=stall(i),s=parkScale(),color=platePaint(pack.c);
-  ctx.save();ctx.translate(p.x,p.y);ctx.scale(s,s);
-  ctx.globalAlpha=.65;
-  for(const side of [-1,1])for(const y of [-20,15])
-    round(side*14-3,y-6,6,12,2,'#193342');
-  round(-14,-30,28,36,3,color,'#fff7dc',1.5);
-  round(-11,-27,22,30,2,null,'#17334366',1.5);
-  round(-13,8,26,18,4,color,'#fff7dc',1.5);
-  round(-10,15,20,6,2,'#183647');
-  ctx.restore();
-}
-function drawParking(){
-  for(const [i,pack] of st.bays.entries()){
-    if(!pack){
-      const p=stall(i);
-      text('P',p.x,p.y,23,yardPaint().letter);
-    }else if(!bays[i]||queue.some(a=>a.from===i)){
-      reservedTruck(i,pack);
-    }else life.park(i);
-  }
-}
 function yard(time){
   yardFeel?.enter();
   const held=Array.from(holds.values()).at(-1)?.move;
@@ -1943,10 +1968,13 @@ function yard(time){
       }
       if(pose.y>=edge)continue;
       vehicle(pack,pose,pack.n,truckScale,'yard');
+      if(!j&&finish?.lights&&finish.move===String(i))lamps(pose,truckScale,true);
     }
   }
-  if(loss&&(!endedAt||!yardFeel)&&time%240<150)
-    for(let i=0;i<st.bays.length;i++)pocketEdge(pockets[i],true);
+  for(let i=0;i<bays.length;i++){
+    if(bays[i])life.park(i);
+    if(loss&&(!endedAt||!yardFeel)&&time%240<150)pocketEdge(pockets[i],true);
+  }
   if(!loss&&pockets[preview[0]?.to])pocketEdge(pockets[preview[0].to],false);
 }
 function parkScale(){return Math.min(truckScale,(pockets[0].h-1)/67)}
@@ -2062,9 +2090,9 @@ const life=(()=>{
   }
   function update(){
     ensureAudio();
-    const full=st.bays.every(Boolean);
+    const full=bays.every(Boolean);
     if(full)fullAt??=clock;else fullAt=null;
-    audio?.muffle(bays.every(Boolean));
+    audio?.muffle(full);
     const before=closed;
     for(const q of targets.all){
       const prior=q.lastCount??q.cells.length;
@@ -2384,9 +2412,11 @@ const life=(()=>{
     const pack=bays[i],p=stall(i),s=parkScale();
     if(parked[i]?.pack!==pack)parked[i]={pack,at:clock};
     const age=clock-parked[i].at;
+    const wake=queue.some(a=>!a.waitingFor&&a.from===i&&supported(a));
+    if(wake)parked[i].wake??=clock;
     p.y+=2.4*Math.sin(age*.015)*clamp(1-age/435);
     vehicle(pack,p,pack.n,s,'parking');
-    lights(p,s,1-ease((age-270)/240));
+    lights(p,s,Math.max(wake?ease((clock-parked[i].wake)/90):0,1-ease((age-270)/240)));
   }
   function headlights(a){
     if(!a.running)return;
@@ -6375,6 +6405,7 @@ function load(index){
       !(mode==='g'&&game.supportYard)&&!(mode==='i'&&game.sandCut);
     button.setAttribute('aria-pressed',String(mode===(game.opening??'a')));
   }
+  finish=null;
   st=R.initial(game);boosts=boosters(R,game);clearSuggestion();updateBoosts();
   filled=st.remaining.slice();bays=st.bays.slice();
   askPicture.clear();clock=performance.now();
@@ -6427,6 +6458,7 @@ function tick(time,afterWin=levelRoad.frame){
 }
 function frame(time){
   if(tick(time))return requestAnimationFrame(frame);
+  advanceFinish();
   overlay.clearRect(0,0,W,H);scene.begin();ctx=overlay;
   if(dirty)landscape();
   life.update();askPicture.update();
@@ -6439,7 +6471,6 @@ function frame(time){
   yardFeel?.barriers();
   ctx=guide;guide.clearRect(0,0,W,H);
   life.drawBackdrop();
-  drawParking();
   yardFeel?.entryDust();
   life.surface();
   zoneReveal.update();
@@ -6528,7 +6559,12 @@ function release(e,cancel){
       if(search||!suggestion){clearSuggestion();updateBoosts()}
     }
     Sfx.play('pick');log.push({move:null,result:'bay'});
-  }else{move(h.move);if(log.at(-1)?.result==='applied')life.sent(h.move)}
+  }else{
+    move(h.move);
+    if(log.at(-1)?.result!=='applied')return;
+    life.sent(h.move);
+  }
+  if(!cancel&&!h.cancel)scheduleFinish();
 }
 canvas.addEventListener('pointerup',e=>release(e,false));
 canvas.addEventListener('pointercancel',e=>release(e,true));
