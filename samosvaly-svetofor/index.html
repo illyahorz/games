@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Самосвалы · Пять способов выехать со двора</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#173d4c;--muted:#506872;--sea:#09675d;--rule:#d5dfdb;--milk:#fffef9}
+body{margin:0;background:#f3f2e9;color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+main{width:min(1190px,96%);margin:auto;padding:24px 10px 36px}
+header,.row,nav,.controls{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,3vw,40px);letter-spacing:-.04em;line-height:1.08;margin-top:5px}
+h2{font-size:clamp(23px,2.3vw,31px);line-height:1.1;letter-spacing:-.035em;margin:12px 0}
+.eyebrow{font-size:12px;letter-spacing:.12em;font-weight:800;color:var(--sea);text-transform:uppercase}
+.reco{padding:12px 18px;border-left:4px solid #e9a633;max-width:495px;font-size:15px;background:#fff8db;border-radius:0 13px 13px 0}
+button,a{font:inherit;font-weight:700;cursor:pointer;min-height:44px;display:inline-flex;align-items:center;justify-content:center;color:inherit;text-decoration:none;border:1px solid #c9d7d3;background:var(--milk);border-radius:13px;padding:9px 14px;line-height:1.15}
+button:hover,a:hover{border-color:var(--sea)}:focus-visible{outline:3px solid #eea637;outline-offset:3px}
+nav{margin:20px 0 12px;gap:8px}nav button{flex:auto;gap:8px;font-size:15px;padding:9px 10px}
+nav b{color:var(--sea);font-size:14px}nav [aria-pressed=true],.play{background:var(--sea);color:white;border-color:var(--sea)}nav [aria-pressed=true] b{color:#ffda86}
+.card{display:grid;grid-template-columns:minmax(305px, .71fr) 1fr;gap:clamp(16px,3vw,40px);background:var(--milk);padding:clamp(16px,2.2vw,30px);border-radius:24px;box-shadow:0 3px 0 #dee3da;border:1px solid #dce3da}
+aside{align-self:center}aside p{margin-bottom:14px}
+.focus{border-radius:13px;background:#edf6f0;padding:14px 16px;font-size:16px;margin:15px 0}
+.focus strong{display:block;color:var(--sea);margin-bottom:3px}
+table{border-collapse:collapse;width:100%;margin-top:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 4px;border-bottom:1px solid var(--rule);text-align:center}
+th:first-child,td:first-child{text-align:left}
+th{font-size:13px;color:var(--muted)}td:not(:first-child){font-weight:750}
+small,.note{font-size:13px;color:var(--muted);line-height:1.35}aside small{display:block;margin:9px 0 16px}
+.play{width:100%;padding:13px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-width:min(100%,max(402px,66vh));margin:auto}
+.phone{position:relative;aspect-ratio:393/750;overflow:hidden;border-radius:16px;background:#214861;box-shadow:0 0 0 2px #173d4c}
+iframe{position:absolute;left:0;top:0;width:393px;height:750px;border:none;transform-origin:0 0;pointer-events:none}
+h3{text-align:center;font-size:16px;margin-bottom:9px}.new h3{color:var(--sea)}
+.fact{text-align:center;display:block;font-size:13px;line-height:1.4;padding:9px 0 2px;min-height:47px;font-variant-numeric:tabular-nums}
+.fact b{color:#af4916}.new .fact b{color:var(--sea)}
+.controls{margin:10px auto 0;justify-content:center;gap:8px}.controls button{font-size:14px;padding:8px 12px}
+progress{accent-color:var(--sea);flex:1;max-width:150px;min-width:40px;height:6px}
+details{margin:22px 0 0;color:var(--muted);font-size:15px}summary{cursor:pointer;font-weight:700}details p{margin:12px 0}
+@media(min-width:861px) and (max-height:950px){
+ main{padding-top:12px}.reco{padding:8px 14px}nav{margin:12px 0 10px}.card{padding:15px 24px}
+ .pair{max-width:min(100%,max(404px,61vh))}.controls{margin-top:3px}
+ aside p{margin-bottom:8px}.focus{margin:10px 0;padding:10px 14px}table{margin-top:8px}
+}
+@media(max-width:860px){
+main{width:100%;padding:16px}header{display:block}.reco{max-width:none;margin-top:14px}
+nav{overflow-x:auto;padding:3px 2px;scrollbar-width:thin;margin-top:13px}nav button{white-space:nowrap}
+.card{display:flex;flex-direction:column;gap:12px}aside{display:contents}
+.intro{order:0}.show{order:1}.review{order:2}.pair{max-width:540px}.focus{margin:8px 0 0}aside p{margin-bottom:6px}
+}
+@media(max-width:790px){
+ nav{gap:5px}nav button{padding:6px 2px;flex:1;flex-direction:column;gap:3px}
+ nav button span{display:none}nav button:after{content:attr(data-mini);font-size:12px}
+}
+@media(max-width:500px){
+main{padding:12px 8px}.card{padding:12px;border-radius:16px}header{padding:0 5px}.pair{gap:10px}.phone{border-radius:9px}
+.reco,.focus{padding:10px 12px}body,.focus,.reco{font-size:14px}.fact{font-size:12px;min-height:58px}.controls button{padding:8px 10px}
+}
+</style>
+<main>
+<header>
+<div><div class="eyebrow">Самосвалы на поле · 5 вариантов</div><h1>Почему машина ждёт?</h1></div>
+<div class="reco"><strong>Наш выбор — D.</strong> Свет показывает, кого ждём. При касании раз в секунду медиана ожидания выезда снижается с 35–50 до 4,4–5 секунд. Одновременно ждут до трёх машин вместо 25–26. Скорость та же.</div>
+</header>
+<nav aria-label="Выберите вариант"></nav>
+<article class="card">
+<aside>
+<div class="intro"><div id="tag" class="eyebrow"></div><h2></h2><p id="feel"></p>
+<div class="focus"><strong id="level"></strong><span id="watch"></span></div></div>
+<div class="review"><p id="risk"></p>
+<table><thead><tr><th>Оценки из 10</th><th>Claude</th><th>Astra</th></tr></thead><tbody></tbody></table>
+<small>Выше — приятнее и понятнее. В строке риска 1 означает наименьший риск. Это оценки двух моделей.</small>
+<a class="play" target="_blank" rel="noopener">Поиграть самому ↗</a>
+</div>
+</aside>
+<section class="show" aria-label="Одна партия в двух версиях">
+<div class="pair">
+<div><h3>Как сейчас</h3><div class="phone"></div><span class="fact"></span></div>
+<div class="new"><h3>Как станет</h3><div class="phone"></div><span class="fact"></span></div>
+</div>
+<div class="controls"><button id="pause">Пауза</button><progress max="14000" value="0"></progress><button id="again">С начала</button></div>
+</section>
+</article>
+<details><summary>Почему образуется очередь и как проверяли</summary>
+<p>Сейчас ход засчитывается в момент отпускания пальца. Место на стоянке и песок уже распределены, хотя грузовик ещё виден во дворе. Повтор по нему отправляет следующую машину ряда. На первом уровне четыре нажатия подряд по левой полосе могут закончить игру ещё до выезда второй машины.</p>
+<p>Диспетчер ждёт, пока предыдущая машина высыплет песок, освободит карман или проедет пересечение. В лимит трёх рейсов попадают и те, кто ещё не тронулся. Шлагбаум появляется после 0,3 секунды и выглядит одинаково для всех причин.</p>
+<p>На уровнях 1–5 прошли по три победных пути с касаниями каждые 2,5 секунды, даже если машина ещё на месте. У выезда ждали 503 из 555 выбранных машин. Медиана ожидания по уровням составила 4,6–6,6 секунды. Это проверка при непрерывных касаниях, в обычной игре можно сделать паузу.</p>
+<p>Если касаться раз в секунду на победном пути, сейчас одновременно ждут до 26 машин. В вариантах C и D ждут максимум три. Медиана от касания до выезда на этих путях сократилась с 35–50 до 4,4–5 секунд. Повтор по ждущей машине в вариантах B–E защищает ряд от случайного хода ещё 0,7 секунды. Каждое следующее касание в этой серии продлевает защиту.</p>
+<p id="checks">В обоих окнах работает сама игра. Жёлтый круг показывает касание. Сценарий повторяется каждые 14 секунд игрового времени. Скорости и правила выгрузки одинаковые. Прогресс не записывается.</p>
+</details>
+</main>
+<script>
+const cards={
+ a:['Без лимита','Сколько поместится','Едут все, кому хватает места на дороге. На пяти победных путях разница во времени партии составила всего 0–1 секунду.','Следите за тёмной 68 в правом ряду. На мгновение в игре справа едут четыре машины. Три повтора по ожидающей машине в обоих окнах становятся ходами.','Теснее на поворотах. Ожидание из-за песка и пересечений остаётся, повторные касания всё ещё тратят ходы.',[3,4,7]],
+ b:['Точный выбор','Только тот кузов, которого коснулись','Пока самосвал ждёт, он отвечает на повторное касание кивком. Машину за ним всё ещё можно отправить, если коснуться её самой.','Трижды нажимаем на зелёную 60 под шлагбаумом. Слева следом уезжают ещё три машины. Справа они остаются во дворе.','При одном касании в секунду в очереди оставалось до девяти машин. Соседняя полоса иногда ждёт вместе с занятой.',[8,7,2]],
+ c:['По одной из ряда','Соседний ряд может выехать','Каждый ряд принимает только одну ожидающую машину. Если другой рейс не мешает ей, он может поехать первым.','После трёх повторов по зелёной 60 нажимаем слева на тёмную 87. Можно выбрать другую машину, пока средняя полоса занята.','Шлагбаум остался. По нему не видно, какую машину ждём. При общем кармане порядок сохраняется.',[8,7,4]],
+ d:['Видно, кого ждём','Свет под машиной впереди','Зелёная 60 уже выбрана. Пока она стоит с включёнными фарами, свет под зелёной 54 показывает, чью выгрузку нужно дождаться.','Три раза касаемся зелёной 60, затем нажимаем на тёмную 87 слева. Справа очередь не растёт от повторов. Соседний ряд принимает ход.','На светлом песке пятно слабее заметно. Если ждут несколько машин, свет может переместиться. Одновременно видно не больше двух пятен.',[9,9,4]],
+ e:['Одна на весь двор','Одна ждёт, остальные стоят','Когда одна машина ждёт выезда, остальные слегка темнеют. Теперь нельзя случайно заказать целую очередь.','Нажимаем на ожидающую зелёную 60, затем на тёмную 87 слева. Справа даже другая полоса пока закрыта.','Пока двор закрыт, выбор другой машины придётся повторить. При попытке хода каждую секунду двор отказывал до 103 раз за партию.',[4,8,2]]
+};
+const claude={a:[2,2,6],b:[6,6,2],c:[8,6,4],d:[9,8,4],e:[4,6,2]};
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+let mode,frames=[],active=true,elapsed=0,previous=0,painted=new Set(),ready=new Set(),rewind=false;
+for(const [id,[short]] of Object.entries(cards)){
+ const b=document.createElement('button');b.innerHTML='<b>'+id.toUpperCase()+'</b><span>'+short+'</span>';
+ b.dataset.mini={a:'Лимит',b:'Кузов',c:'Ряды',d:'Свет',e:'Двор'}[id];b.setAttribute('aria-label',id.toUpperCase()+' '+short);
+ b.onclick=()=>select(id);b.dataset.mode=id;$('nav').append(b);
+}
+function fit(){
+ for(const frame of frames)frame.style.transform='scale('+frame.parentElement.getBoundingClientRect().width/393+')';
+}
+new ResizeObserver(fit).observe($('.pair'));
+function select(id){
+ if(!Object.hasOwn(cards,id))id='d';
+ mode=id;history.replaceState(null,'','#'+id);
+ const [short,title,feel,watch,risk,scores]=cards[id];
+ $('#tag').textContent='Вариант '+id.toUpperCase()+(id==='d'?' · рекомендуем':'');
+ for(const b of all('nav button'))b.setAttribute('aria-pressed',b.dataset.mode===id);
+ $('nav [aria-pressed=true]').scrollIntoView({block:'nearest',inline:'center'});
+ $('h2').textContent=title;$('#feel').textContent=feel;$('#watch').textContent=watch;$('#risk').textContent=risk;
+ $('#level').textContent=id==='a'?'Панда с детёнышем':'Парусник в бухте';
+ $('tbody').innerHTML=['Ощущение от игры','Понятность','Риск сбоев'].map((n,i)=>'<tr><td>'+n+'</td><td>'+(claude[id]?.[i]??'—')+'</td><td>'+scores[i]+'</td></tr>').join('');
+ $('.play').href='game.html?traffic='+id;
+ ready.clear();painted.clear();previous=elapsed=0;rewind=false;active=true;$('#pause').textContent='Пауза';
+ $('progress').value=0;
+ frames=all('.phone').map((el,i)=>{
+   const f=document.createElement('iframe');f.title=i?'Как станет':'Как сейчас';f.tabIndex=-1;
+   f.width=393;f.height=750;
+   el.replaceChildren(f);
+   requestAnimationFrame(()=>{
+     if(f.isConnected)f.src='game.html?traffic='+(i?id:'now')+'&show='+id;
+   });
+   all('.fact')[i].textContent='Загружаем игру…';return f;
+ });
+ fit();
+}
+window.addEventListener('message',e=>{
+ const i=frames.findIndex(f=>f.contentWindow===e.source);
+ if(i<0)return;
+ const {kind,count,extra,neighbor,peak}=e.data||{};
+ if(kind==='problem'){all('.fact')[i].textContent=e.data.message+' '+e.data.line;return}
+ if(kind==='ready'){ready.add(i);painted.add(i);return}
+ if(kind!=='paint')return;
+ painted.add(i);
+ const more=mode==='a'?'На дороге одновременно до '+peak:neighbor==null?'':neighbor?'Левый ряд принял ход':'Левый ряд закрыт';
+ const label='Повторов '+count+' из 3 · <b>лишних машин '+extra+'</b>'+(more?'<br>'+more:'');
+ const box=all('.fact')[i];if(box.innerHTML!==label)box.innerHTML=label;
+});
+function animate(now){
+ const dt=previous?Math.min(60,now-previous):0;
+ if(!active||document.hidden||ready.size!==2)previous=now;
+ if(ready.size===2&&painted.size===2&&!document.hidden&&(active||rewind)){
+   previous=now;
+   if(rewind||elapsed>=14000){elapsed=0;rewind=false}
+   else elapsed=Math.min(14000,elapsed+dt);
+   $('progress').value=elapsed;painted.clear();
+   for(const frame of frames)frame.contentWindow.postMessage({kind:'tick',t:Math.floor(elapsed)},'*');
+ }
+ requestAnimationFrame(animate);
+}
+$('#pause').onclick=()=>{active=!active;$('#pause').textContent=active?'Пауза':'Продолжить'};
+$('#again').onclick=()=>{rewind=true;active=true;$('#pause').textContent='Пауза'};
+select(location.hash.slice(1));requestAnimationFrame(animate);
+</script>
+</html>
