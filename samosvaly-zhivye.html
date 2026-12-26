@@ -638,12 +638,18 @@ function toyScene(canvas){
   function enamel(pack){
     const c=paint[pack.c];
     if(!colors.has(c)){
-      const tone=k=>new T.Color(c).lerp(new T.Color(k<0?0:0xffffff),Math.abs(k)).convertSRGBToLinear();
-      const black=pack.c==='K';
-      colors.set(c,{side:tone(black?.12:-.34),body:tone(black?.26:-.06),
-        rim:black?colour('#a9bcc6'):tone('GD'.includes(pack.c)?.5:.45),
-        roof:black?colour('#d3dee2'):tone(.55),base:tone(black?.07:-.12),
-        high:tone(black?.16:.04),light:tone(.42),low:tone(-.22)});
+      const tone=k=>new T.Color(c).lerp(new T.Color(k<0?0:0xffffff),Math.abs(k));
+      const black=pack.c==='K',match=paperMatch[pack.c];
+      function metal(k){
+        const color=typeof k==='string'?new T.Color(k):tone(k);
+        if(match)color.lerp(new T.Color(match[0]),match[1]);
+        return color.convertSRGBToLinear();
+      }
+      const sand=k=>tone(k).convertSRGBToLinear();
+      colors.set(c,{side:metal(black?.12:-.34),body:metal(black?.26:-.06),
+        rim:metal(black?'#a9bcc6':'GD'.includes(pack.c)?.5:.45),
+        roof:metal(black?'#d3dee2':.55),base:sand(black?.07:-.12),
+        high:sand(black?.16:.04),light:sand(.42),low:sand(-.22)});
     }
     return colors.get(c);
   }
@@ -3373,10 +3379,22 @@ function leader(label,boxes,pad=3){
   }
   return {x:x+end*dx,y:y+end*dy,full:end===1};
 }
+// Вид сверху. У белого и тёмного борт заметно отличается от пустой
+// зоны даже с учётом светлой вуали бумаги. Сам груз сохраняет paint.
+const paperMatch={W:['#d2dee1',.5],K:['#848e90',.4]};
+function platePaint(c){
+  const match=paperMatch[c];
+  if(!match)return paint[c];
+  const [target,f]=match;
+  return '#'+paint[c].slice(1).replace(/../g,(v,i)=>{
+    const channel=parseInt(v,16),goal=parseInt(target.slice(i+1,i+3),16);
+    return Math.round(channel+(goal-channel)*f).toString(16).padStart(2,'0');
+  });
+}
 function drawPlate(n,c,x,y,w,h,font){
   round(x-w/2,y-h/2,w,h,6.5,'#102331');
   round(x-w/2+1.25,y-h/2+1.25,w-2.5,h-2.5,5.25,'white');
-  round(x-w/2+2.5,y-h/2+2.5,w-5,h-5,4,paint[c]);
+  round(x-w/2+2.5,y-h/2+2.5,w-5,h-5,4,platePaint(c));
   text(n,x,y,font,'white',4,'#183247');
 }
 // На время выгрузки сразу учитываем весь путь кузова. Выноска стоит
