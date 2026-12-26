@@ -600,16 +600,26 @@ const Rules=(()=>{
         if(a.left)a.to=from;
       }
     }
-    const first=trip(pack,-1);
+    let current=trip(pack,-1);
     release();
-    if(first.left){
-      first.to=bays.indexOf(null);
-      if(first.to<0){
+    // Пока все карманы заняты, не требуем промежуточной парковки.
+    // Соседняя машина могла открыть новый участок для остатка.
+    // Каждый повтор обязательно высыпает хотя бы одну порцию.
+    while(g.opening==='i'&&current.left&&!bays.includes(null)){
+      const rest={c:pack.c,n:current.left};
+      if(destination(g,remaining,rest,baySource(g,0),address)<0)break;
+      current=trip(rest,0);
+      current.resume=true;
+      release();
+    }
+    if(current.left){
+      current.to=bays.indexOf(null);
+      if(current.to<0){
         const loss={yard,cursor,remaining,bays,address,lost:true};
         if(bays.length===3)loss.retry={before:s,move:m};
         return loss;
       }
-      bays[first.to]={c:pack.c,n:first.left};
+      bays[current.to]={c:pack.c,n:current.left};
       release();
     }
     return {yard,cursor,remaining,bays,address,lost:yard.every(row=>!row.length)&&remaining.some(Boolean)};
@@ -4355,7 +4365,7 @@ function sandApproach(a,entry,left){
     Math.min(road.y-4,road.y+road.h-depth-turnRadius);
   // Если от флажка надо смотреть на дорогу, из кармана можно
   // двигаться к нему задом без двух встречных полуоборотов.
-  const backing=a.from>=0&&Math.cos(entry.a)>1e-6;
+  const backing=a.from>=0&&!a.resume&&Math.cos(entry.a)>1e-6;
   const start=x=>({x,y,a:backing?0:Math.PI});
   const column=x=>Math.floor((x-g.x)/g.cw);
   const xAt=i=>g.x+(i+.5)*g.cw;
@@ -4485,7 +4495,8 @@ function forwardReturn(p,bay,pivot,depth){
   return path;
 }
 function approach(a,remaining){
-  a.origin=a.from<0?stage(+a.m):stall(a.from);
+  a.origin=a.resume?position(a.waitingFor,a.waitingFor.duration):
+    a.from<0?stage(+a.m):stall(a.from);
   a.moves=[];
   let time=0,p={...a.origin,a:Math.PI},cruise=false;
   function travel(path,reverse=false,ms=0,pouring=false){
@@ -4513,6 +4524,12 @@ function approach(a,remaining){
     if(high.y<p.y)travel(uphill(p,high));
     p=high;
   }
+  function resumeFromCurb(to){
+    const turn=pathFrom(a.origin);
+    turn.turn(shortAngle(Math.PI-a.origin.a));
+    travel(turn,false,200);
+    travel(uphill(turn.at(1),to),false,300);
+  }
   for(const [index,pass] of a.passes.entries()){
     const {entry,finish,first,count,heights}=pass;
     if(first){
@@ -4527,7 +4544,8 @@ function approach(a,remaining){
       time+=190;
     }else if(remaining&&pass.access){
       const {from,legs,depth}=pass.access;
-      if(from.a===0){
+      if(a.resume)resumeFromCurb(from);
+      else if(from.a===0){
         const back=pathFrom(from),dx=a.origin.x-from.x,{angle}=shift(dx);
         back.line(Math.max(0,road.y+road.h-depth-turnRadius-from.y));
         back.turn(-angle);back.line(Math.abs(dx)-2*turnRadius);back.turn(angle);
@@ -4551,7 +4569,8 @@ function approach(a,remaining){
         Math.min(a.origin.x,high.x)-turnRadius<36;
       const direct=a.from>=0&&lead===start&&blockedSide&&Math.abs(bend)>=Math.PI*2/3&&
         forwardReturn(entry,a.origin,null,depth);
-      if(direct)travel(direct,true,500);
+      if(a.resume)resumeFromCurb(high);
+      else if(direct)travel(direct,true,500);
       else{
         if(a.from>=0){
           const [back,out]=bayPaths(a.origin,high,true,depth,entry.a);
@@ -6615,6 +6634,16 @@ function targetFreeSand(a){
         }
       }
     }
+    // У самой дороги даже дуга выгрузки может пересечься с машиной,
+    // ожидающей обмена. Оставляем борт в точке засыпки и ставим
+    // кабину над ней, затем проверяем зазор на всём рейсе заново.
+    if(!i&&a.clearCurb){
+      const t=impact(pass.entry);
+      pass.entry=pass.finish={x:t.x,y:t.y-trail,a:Math.PI};
+      pass.heights=heights.map(()=>pass.entry.y);
+      pass.curve=null;pass.pourTime=ms;
+      pass.access=sandApproach(a,pass.entry,filled);
+    }
     if(i)pass.legs=(route??planCrossing(a,i,source,pass.entry,filled))?.legs;
     q.preparePour?.(pass);
   }
@@ -6622,7 +6651,7 @@ function targetFreeSand(a){
 }
 function updateReturn(a){
   const back=queue.find(b=>b.waitingFor===a);
-  if(back)Object.assign(back,enterBay(a,back.to));
+  if(back&&!back.resume)Object.assign(back,enterBay(a,back.to));
 }
 function reservationPath(a){
   return Array.from({length:Math.ceil(a.duration/quantum)+1},(_,i)=>routeBody(a,i*quantum));
@@ -6645,16 +6674,21 @@ function available(a,delay=0){
   return true;
 }
 function clearPath(a,delay=0){
-  if(!a.path&&!a.waitingFor){targetFreeSand(a);updateReturn(a);a.plannedAt=clock}
+  if(!a.path&&(!a.waitingFor||a.resume)){targetFreeSand(a);updateReturn(a);a.plannedAt=clock}
   a.path??=reservationPath(a);
   if(!available(a,delay)){
     // Короткая дорога на низком экране: при обмене зазор на дуге
     // может оказаться меньше трёх точек. Сдвигаем только поворот
     // на верхнюю полосу и заново бронируем весь проезд.
-    if(!a.upperLane||!a.passes[0]?.access||a.turnDepth===70&&a.opposite||
+    if(!a.upperLane||!a.passes[0]?.access||
       !fleet.some(b=>b.exchange!=null&&b.ms>=b.duration))return false;
-    if(a.opposite)a.turnDepth=Math.min(70,a.passes[0].access.depth+4);
-    a.opposite=!a.opposite;
+    if(a.turnDepth===70&&a.opposite){
+      if(a.clearCurb)return false;
+      a.clearCurb=true;
+    }else{
+      if(a.opposite)a.turnDepth=Math.min(70,a.passes[0].access.depth+4);
+      a.opposite=!a.opposite;
+    }
     a.path=null;
     return clearPath(a,delay);
   }
@@ -6690,7 +6724,7 @@ function admit(){
     const a=queue[0];
     if(a.waitingFor){
       const first=a.waitingFor;
-      if(bays[a.to]||first.ms<first.duration||!clearPath(a))break;
+      if(bays[a.to]||first.ms<first.duration||a.resume&&!supported(a)||!clearPath(a))break;
       fleet.splice(fleet.indexOf(first),1);
       a.running=true;
     }else if(a.from>=0){
@@ -6875,19 +6909,29 @@ function move(m){
   dirty=true;
   if(st.lost)st.overflow=trace.some(a=>a.left&&a.to<0);
   if(st.cursor!==oldCursor)rolling.set(game.pool[oldCursor],takeReserve(oldCursor,+m));
-  const first=trace[0],swap=prior[first.to]?first.to:-1;
-  const departing=swap<0?null:trace.find(a=>a.from===swap&&a.to<0);
+  const first=trace[0];
   first.y=rolling.get(first.pack);rolling.delete(first.pack);
+  // Заезд от бордюра продолжает тот же рейс. Пока машина стоит,
+  // выезжающие со стоянки используют верхнюю полосу, как при обмене.
+  let previous=0;
+  for(const [i,a] of trace.entries())if(a.resume){
+    a.waitingFor=trace[previous];
+    a.waitingFor.exchange=0;
+    for(let j=previous+1;j<i;j++)trace[j].upperLane=true;
+    previous=i;
+  }
+  // После повторной выгрузки занятый карман может освободиться
+  // только благодаря ей. Тогда обмен начинается с последнего рейса.
+  const last=trace[previous],swap=prior[last.to]?last.to:-1;
+  const departing=swap<0?null:trace.slice(previous+1).find(a=>a.from===swap&&a.to<0);
   if(departing){
-    // Рейс с остатком заканчивается у въезда в занятый карман.
-    // Оттуда он продолжится, когда предыдущая машина освободит место.
-    first.exchange=swap;first.to=-1;
-    for(const a of trace.slice(1,trace.indexOf(departing)+1))a.upperLane=true;
+    last.exchange=swap;last.to=-1;
+    for(const a of trace.slice(previous+1,trace.indexOf(departing)+1))a.upperLane=true;
   }
   for(const a of trace){
     a.m=m;plan(a);approach(a);
     queue.push(a);
-    if(a===departing)queue.push(enterBay(first,swap));
+    if(a===departing)queue.push(enterBay(last,swap));
   }
 
   log.push({move:m,result:'applied'});
