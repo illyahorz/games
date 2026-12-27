@@ -4728,6 +4728,22 @@ function approach(a,remaining){
   // зацепить ожидающую во время выгрузки в нижнем ряду. Если при
   // повороте вперёд кузов заденет соседний карман, сдаём к нему задом.
   let forward=forwardReturn(p,a.to>=0?bay:null,pivot,depth);
+  // У нижней зоны бывает тесно для выравнивания и следующей дуги.
+  // Вместо двух полуоборотов сдаём вдоль оси ровно до начала дуги.
+  if(!forward&&remaining&&game.opening==='i'&&a.to>=0&&!pivot&&Math.cos(p.a)>0){
+    const roadY=road.y+road.h-depth;
+    const rise=turnRadius*(1+Math.abs(Math.sin(p.a)));
+    const back=(p.y+rise-roadY+.01)/Math.cos(p.a);
+    const start={x:p.x-back*Math.sin(p.a),y:p.y-back*Math.cos(p.a),a:p.a};
+    if(back>0&&back<=2*turnRadius&&start.x>=20&&start.x<=W-20){
+      forward=forwardReturn(start,bay,null,depth);
+      if(forward){
+        const reverse=pathFrom(start);
+        reverse.line(back);
+        travel(reverse,true);
+      }
+    }
+  }
   if(forward&&pivot){
     const parked=pockets.map((_,i)=>body(stall(i),parkScale()));
     for(let t=0;t<forward.length;t++){
@@ -4738,7 +4754,7 @@ function approach(a,remaining){
   if(forward){
     // Между движением задней оси при выгрузке и движением центра
     // кузова нужна неподвижная точка, как при переключении передачи.
-    time+=40;
+    if(!a.moves.at(-1).reverse)time+=40;
     travel(forward);
     a.duration=time;
     return;
@@ -6843,11 +6859,11 @@ function clearPath(a,delay=0){
   if(!a.path&&(!a.waitingFor||a.resume)){targetFreeSand(a,a.roadSand);updateReturn(a);a.plannedAt=clock}
   a.path??=reservationPath(a);
   if(!available(a,delay)){
-    // Короткая дорога на низком экране: при обмене зазор на дуге
-    // может оказаться меньше трёх точек. Сдвигаем только поворот
-    // на верхнюю полосу и заново бронируем весь проезд.
+    // Перестраиваем путь только из-за самой машины у бордюра.
+    // Если мешает другой рейс, ждём его проезда. Иначе за один такт
+    // зря перебираются все дуги, а кабина уходит на пустое над целью.
     if(!a.upperLane||!a.passes[0]?.access||
-      !fleet.some(b=>b.exchange!=null&&b.ms>=b.duration))return false;
+      a.blocker.exchange==null||a.blocker.ms<a.blocker.duration)return false;
     // На 360 точках при повороте из соседнего кармана заднее
     // колесо проходит ещё ближе к ожидающей машине, чем борт.
     const limit=76;
