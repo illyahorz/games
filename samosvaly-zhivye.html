@@ -7285,8 +7285,10 @@ function directRoute(a,first,returning=false){
     time+=span;p=pass.finish;pass.end=time-a.arrive;
   }
   a.leave=time;
-  if(a.to>=0)link(stall(a.to));
-  else if(a.left)link(stop(+a.m));
+  if(a.to>=0){
+    link(stall(a.to));
+    a.moves.at(-1).bay=a.to;
+  }else if(a.left)link(stop(+a.m));
   else{
     const side=p.x<W/2?-1:1;
     link({x:side<0?-46:W+46,y:road.y+road.h/2,a:side*Math.PI/2});
@@ -7326,6 +7328,69 @@ function extendDirect(a,order){
   a.left=order.left;a.to=order.to;
   directRoute(a,first,returning);
 }
+// По правилам место свободно, но предыдущая машина может ещё ждать
+// опору. Время до выезда переносим на подъезд к зоне. Если этого мало,
+// замедляем заезд сменщицы, сохраняя время обеих выгрузок.
+function spaceBays(){
+  const ahead=400; // время на выезд из кармана до прибытия следующей машины
+  const visits=st.bays.map(()=>[]);
+  for(const a of fleet){
+    // Отрицательные часы означают ожидание первого выезда. В середине
+    // рейса ту же паузу задаёт разница между концом заезда и выездом.
+    if(a.from>=0&&a.ms<0)visits[a.from].push({a,out:a.moves[0]});
+    for(const [j,leg] of a.moves.entries()){
+      if(leg.bay==null)continue;
+      const out=a.moves[j+1];
+      if(!out||out.start>a.ms)visits[leg.bay].push({a,leg,out});
+    }
+  }
+  const eta=v=>v.leg?v.leg.end-v.a.ms:0;
+  function slack(leg){
+    // При следующем касании предел остаётся от исходного времени.
+    leg.normal??=leg.end-leg.start;
+    return Math.max(0,leg.normal/minApproachRate-(leg.end-leg.start));
+  }
+  for(const row of visits){
+    // Последней встаёт машина, у которой пока нет следующего адреса.
+    row.sort((u,v)=>Number(!u.out)-Number(!v.out)||eta(u)-eta(v));
+    for(let i=1;i<row.length;i++){
+      const prev=row[i-1],next=row[i],{a,out}=prev;
+      if(!out||a===next.a)continue;
+      const gap=out.start-a.ms-eta(next)+ahead;
+      if(gap<=0)continue;
+      const spare=Math.min(gap,slack(out),out.start-a.ms-Math.max(0,eta(prev)));
+      if(spare>0){
+        if(prev.leg)out.start-=spare;
+        else{
+          // Сдвигаем начало шкалы рейса вместе со всеми отметками,
+          // кроме старта. По игровым часам меняется только выезд.
+          a.ms+=spare;a.arrive+=spare;a.leave+=spare;a.duration+=spare;
+          for(const leg of a.moves){
+            if(leg!==out)leg.start+=spare;
+            leg.end+=spare;
+          }
+          for(const step of a.steps)step.end+=spare;
+        }
+      }
+      if(gap>spare&&next.leg&&next.leg.start>=next.a.ms){
+        const {a:incoming,leg}=next;
+        let extra=Math.min(gap-spare,slack(leg),next.out?next.out.start-leg.end:Infinity);
+        // При прямом рейсе из двора можно замедлить и выкат, пока
+        // машина ещё не тронулась. Начавшийся участок не меняем.
+        if(!incoming.passes.length&&incoming.runout&&incoming.ms===0&&extra<gap-spare){
+          const run=incoming.moves[0],more=Math.min(gap-spare-extra,slack(run));
+          run.end+=more;incoming.runout+=more;incoming.leave+=more;
+          leg.start+=more;extra+=more;
+        }
+        leg.end+=extra;
+        if(!next.out){
+          incoming.duration+=extra;
+          if(!incoming.passes.length)incoming.arrive+=extra;
+        }
+      }
+    }
+  }
+}
 // Освобождения карманов идут раньше постановки новой машины.
 // Сохраняем прежнего владельца до обработки его рейса в этом же ходе.
 function directOrders(trace,m,collecting=false){
@@ -7348,6 +7413,7 @@ function directOrders(trace,m,collecting=false){
     if(order.from>=0&&!order.resume)owners[order.from]=order.left?source||order:undefined;
     if(current?.to>=0&&!owners[current.to]&&!bays[current.to])owners[current.to]=current;
   }
+  if(!collecting)spaceBays();
   if(st.lost&&current?.left&&current.to<0){
     st.overflow=true;
     stranded={c:current.pack.c,n:current.left};
