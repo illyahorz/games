@@ -4732,7 +4732,12 @@ function approach(a,remaining){
   // Вместо двух полуоборотов сдаём вдоль оси ровно до начала дуги.
   if(!forward&&remaining&&game.opening==='i'&&a.to>=0&&!pivot&&Math.cos(p.a)>0){
     const roadY=road.y+road.h-depth;
-    const rise=turnRadius*(1+Math.abs(Math.sin(p.a)));
+    // Если кабина уже смотрит в сторону кармана, forwardReturn
+    // сразу поворачивает к нему. Нужен только остаток четверти
+    // окружности, без предварительного выравнивания к дороге.
+    const dx=bay.x-p.x,side=Math.sin(p.a);
+    const direct=dx*side>0&&Math.abs(dx)>2*turnRadius;
+    const rise=turnRadius*(1+(direct?-1:1)*Math.abs(side));
     const back=(p.y+rise-roadY+.01)/Math.cos(p.a);
     const start={x:p.x-back*Math.sin(p.a),y:p.y-back*Math.cos(p.a),a:p.a};
     if(back>0&&back<=2*turnRadius&&start.x>=20&&start.x<=W-20){
@@ -6990,8 +6995,12 @@ function dispatch(){
   lineUp(0);
 }
 // Машина может обойти более ранний заказ только в независимом ряду.
-// Размен блокирует обгон с обеих сторон до завершения всей операции.
 function dependsOn(a,b){
+  // Пока остаток заезжает от бордюра в освободившийся карман,
+  // из другого уже можно ехать на последнюю выгрузку. Готовность
+  // песка и зазор между машинами по-прежнему проверяются в admit.
+  if(game.opening==='i'&&b.waitingFor&&!b.resume&&a.from>=0&&a.to<0&&
+    !a.waitingFor&&a.exchange==null)return a.from===b.to;
   return a.waitingFor||b.waitingFor||a.exchange!=null||b.exchange!=null||
     a.from<0&&b.from<0&&a.m===b.m||
     a.from>=0&&(a.from===b.from||a.from===b.to)||
