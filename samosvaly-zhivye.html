@@ -9,25 +9,32 @@ body{margin:0;overflow:hidden;background:#214861;display:grid;justify-items:cent
 main{position:relative;width:min(100vw,64dvh);height:100dvh;overflow:hidden}
 main>canvas{position:absolute;inset:0;width:100%;height:100%}
 button{position:absolute;top:calc(4% + 1px);right:3%;border:2px solid #fff;border-radius:16px;background:#fff8df;color:#20516a;box-shadow:0 4px #297493;width:44px;height:44px;cursor:pointer;display:grid;place-items:center}
-.sfx{left:3%;right:auto}
-main{--boost:clamp(56px,7.6dvh,68px);--half:calc(var(--boost)/2);--stride:calc(var(--boost) + 17px)}
-main.dunes>button.boost:not(.again){top:calc(4dvh + 91px - var(--boost) - 13px);right:auto;width:var(--boost);height:var(--boost);border-radius:32%;border:3px solid #fffdf1;background:linear-gradient(#fffbe4,#ffdc81);box-shadow:0 4px #b96527,0 6px 3px #68390733,inset 0 -4px #ffc154}
+.sfx{left:var(--space);right:auto}
+main{
+  --boost:clamp(56px,7.6dvh,min(68px,calc((100vw - 160px)/3)));
+  --space:calc((100% - 132px - 3*var(--boost))/7);
+  --half:calc(var(--boost)/2);
+  --stride:calc(var(--boost) + var(--space));
+  --middle:calc(50% + 22px + var(--space)/2);
+}
+main.dunes>button.boost:not(.again){top:var(--controls-y);right:auto;width:var(--boost);height:var(--boost);border-radius:32%;border:3px solid #fffdf1;background:linear-gradient(#fffbe4,#ffdc81);box-shadow:0 4px #b96527,0 6px 3px #68390733,inset 0 -4px #ffc154}
 main.dunes>button.boost:not(.again):active{box-shadow:0 1px #b96527,inset 0 3px #ffbf59}
 main.dunes>button.boost:not(.again):disabled{background:#c8dddc;box-shadow:0 4px #668e95,inset 0 -4px #aec9ca;border-color:#eef5f0}
 .boost svg{width:calc(var(--boost)*.63);height:calc(var(--boost)*.63);margin:-3px 0 0 -2px}
 .boost:disabled svg{filter:grayscale(1);opacity:.58}
-#bay-boost{left:calc(50% - var(--half) - var(--stride))}
-#undo{left:calc(50% - var(--half))}
-#hint{left:calc(50% - var(--half) + var(--stride))}
-.boost span{position:absolute;bottom:-8px;right:-8px;background:#28746d;color:white;border:2px solid white;border-radius:50%;width:26px;height:26px;font:900 17px/22px Arial;box-shadow:0 2px #17445a44}
+#bay-boost{left:calc(var(--middle) - var(--half) - var(--stride))}
+#undo{left:calc(var(--middle) - var(--half))}
+#hint{left:calc(var(--middle) - var(--half) + var(--stride))}
+.boost span{position:absolute;bottom:-7px;right:-5px;background:#28746d;color:white;border:2px solid white;border-radius:50%;width:26px;height:26px;font:900 17px/22px Arial;box-shadow:0 2px #17445a44}
 .boost:disabled{background:#d8e5df;color:#789699;cursor:default}
 .boost:disabled span{background:#e9ede3;color:#627a7f}
 #undo.suggest{box-shadow:0 0 0 4px #ffc321,0 0 16px 7px #fffde1}
 #level-picker #settings{margin-left:auto;margin-right:6px}
 dialog{position:fixed;padding:0;border:0;border-radius:20px;background:#fff8df;color:#20516a;box-shadow:0 5px #297493,0 9px 22px #15364a40;font:900 20px Arial,sans-serif}
 dialog::backdrop{background:#13344738}
-main.dunes{--controls-y:clamp(3px,env(safe-area-inset-top,0px),4dvh + 32px - var(--boost))}
-main.dunes>button{top:var(--controls-y)}
+main.dunes{--controls-y:clamp(3px,env(safe-area-inset-top,0px),4dvh + 36px - var(--boost))}
+main.dunes>button:not(.again){top:calc(var(--controls-y) + var(--half) - 22px)}
+main.dunes #restart:not(.again){right:var(--space)}
 main.dunes #sand-options{top:calc(var(--controls-y) + 56px)}
 #sand-options{inset:calc(4dvh + 57px) auto auto calc(50% - min(47vw,30.08dvh));margin:0;max-height:calc(96dvh - 72px);overflow-y:auto;overscroll-behavior:contain}
 dialog,dialog *{touch-action:pan-y}
@@ -39,7 +46,9 @@ dialog,dialog *{touch-action:pan-y}
 .chooser small{font:700 13px Arial;color:#527181}
 .chooser button:disabled{opacity:.5;cursor:default}
 .chooser header button{margin-right:-8px}
-#level-sign{right:auto;background:transparent;border:0;box-shadow:none}
+#level-sign{left:calc(44px + 2*var(--space));right:auto;font:900 19px Arial;padding:0 0 6px}
+#level-sign::after{content:"";position:absolute;bottom:5px;width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+main.dunes:has(#level-sign.finishing)>button.boost{visibility:hidden}
 #level-sign[hidden],main.dunes:has(#level-sign[hidden])>button.boost{display:none}
 #level-picker{max-width:96vw;max-height:96dvh}
 #level-rows{max-height:min(70dvh,576px);overflow-y:auto;overscroll-behavior:contain;margin-top:5px}
@@ -64,7 +73,7 @@ button:active{transform:translateY(4px);box-shadow:none}
 #loss-reason{bottom:calc(46% + 15px);left:50%;transform:translateX(-50%);color:#fffdf0;background:#194359}
 #loss-reason::after,#bay-rescue::before{content:"";position:absolute;border:8px solid transparent}
 #loss-reason::after{top:100%;left:calc(50% - 11vw - 8px);border-top-color:#fff6cf}
-#bay-rescue{top:calc(4dvh + 97px);left:calc(50% - var(--stride) - 81px);background:#ffdb68;color:#173949}
+#bay-rescue{top:calc(4dvh + 54px);left:calc(var(--middle) - var(--stride) - 81px);background:#ffdb68;color:#173949}
 #bay-rescue::before{bottom:100%;left:71px;border-bottom-color:#fff6cf}
 @keyframes rescue{from{outline:3px solid #ffcb43}to{outline:6px solid #fff4a1;filter:drop-shadow(0 0 8px #ffad00)}}
 #restart.again.road{right:calc(50% - 108px);top:calc(58.35% - 32px);bottom:auto;transform:translateX(var(--roll-x));border-radius:50%}
@@ -1333,6 +1342,7 @@ function rollingOut(){
 }
 function updateBoosts(){
   const auto=rollingOut(),extra=st.bays.length===3;
+  levelSign.classList.toggle('finishing',auto);
   bayButton.classList.remove('rescue');
   bayButton.disabled=auto||!extra||(!st.retry&&R.status(game,st)!=='play');
   for(const [button,count,label] of [[bayButton,Number(extra),'Добавить место стоянки'],[undoButton,boosts.undos,'Отменить ход'],[hintButton,boosts.hints,'Подсказка']]){
@@ -2028,7 +2038,7 @@ const stop=i=>({x:lane(i).x,y:road.y+road.h/2,a:Math.PI});
 const grid=()=>({...picture,cw:picture.w/game.w,ch:picture.h/game.h});
 function layout(){
   W=canvas.clientWidth;H=canvas.clientHeight;
-  const edge=.03*W,top=.04*H+91;
+  const edge=.03*W,top=.04*H+48;
   const rh=H*.087,ph=H*.09,bottom=H*.957,yh=H*.24;
   yardBox=rect(.03*W,bottom-yh,.94*W,yh);
   road=rect(0,yardBox.y-ph-rh,W,rh);
@@ -2218,6 +2228,8 @@ const life=(()=>{
 
   function reset(){
     levelRoad.reset();levelSign.hidden=false;
+    levelSign.textContent=li+1;
+    levelSign.setAttribute('aria-label','Выбрать уровень. Сейчас '+(li+1)+' · '+game.name);
     earned=[];finishedSand=card=null;
     if(!winAt||dayTurn?.from===li)dayTurn=null;
     signAt=dayTurn?clock:null;
@@ -2344,17 +2356,11 @@ const life=(()=>{
     [0xffe6b2,0xfbdca4,0xf0bf86,0xebb27a],
     [0xf0cb89,0xecbf80,0xdfa56c,0xd99a63]
   ];
-  // Вывеска над рядом помощи.
+  // На въезде вывеска занимает свободную дорогу, а на финише — место бустеров.
   let skyLayer;
   function buildSky(top){
-    const button=levelSign,style=getComputedStyle(button);
-    const right=W*.97-44;
-    const signY=parseFloat(style.top)+22;
-    const signW=Math.min(264,2*right-W-16),signX=W/2;
-    levelSign.style.left=(signX-signW/2)+'px';
-    levelSign.style.width=signW+'px';
-    const signH=32;
-    const sx=(signX+signW/2+right)/2;
+    const signW=Math.min(264,W-64),signH=32;
+    const sx=W*.8;
     const dawn=Math.min(top*.87,top-32+8*Math.sin(sx*.031));
     const dunes=[0,1].map(k=>{
       const path=new Path2D();path.moveTo(0,top);
@@ -2371,7 +2377,7 @@ const life=(()=>{
       });
     }
     const day=strips(zenith,horizon);
-    return {W,top,sx,dawn,dunes,signX,signY,signW,signH,signs:new Map(),day,dusk:strips(evening[0],evening[1])};
+    return {W,top,sx,dawn,dunes,signW,signH,signs:new Map(),day,dusk:strips(evening[0],evening[1])};
   }
   // Ж7, Ж8. Палитра меняется только над рамой.
   function sky(p){
@@ -2452,7 +2458,8 @@ const life=(()=>{
   // Д4. Обе надписи заранее центрируем по фактическим границам глифов.
   let signAt;
   function signFace(){
-    const {signW:w,signH:h,signs}=skyLayer;
+    const {signW,signH:h,signs}=skyLayer;
+    const w=rollingOut()?164:signW;
     const name=rollingOut()?'Доезжаем':game.name;
     const grade=yardFeel.entering&&!rollingOut()?game.difficulty:'';
     const signKey=li+name+grade;
@@ -2493,7 +2500,10 @@ const life=(()=>{
     return face;
   }
   function sign(){
-    const {signX,signY}=skyLayer;
+    const finish=rollingOut();
+    if(!finish&&(!yardFeel.entering||st.cursor||endedAt))return;
+    const signX=finish?undoButton.offsetLeft+undoButton.offsetWidth/2:W/2;
+    const signY=finish?undoButton.offsetTop+undoButton.offsetHeight/2:road.y+road.h/2;
     const age=signAt==null?Infinity:Math.max(0,clock-signAt);
     const flip=winAt?Math.cos(clamp((clock-winAt-280)/400)*Math.PI/2):
       Math.sin(clamp(age/400)*Math.PI/2);
@@ -6980,14 +6990,16 @@ function shortPour(q,pass,ms,penalty){
     }
     if(!fits(0))return;
     let start=0,end=0;
-    if(!resume)while(fits(start-1))start--;
     while(fits(end+1))end++;
+    // Оставляем начало у флажка для следующего заезда. Если до
+    // края меньше двух клеток, продлеваем прямую в обратную сторону.
+    if(!resume&&(pass.count===q.n||end<2*grid().ch))while(fits(start-1))start--;
     const distance=end-start;
     if(distance>(best?.distance??0))
       best={surface,distance,pace:6.05,pose:u=>pose(mix(start,end,u))};
   }
   offer(impact(p),p.a);
-  if(!resume&&(!best||best.distance<12)){
+  if(!resume&&(!best||best.distance<2*grid().ch)){
     const center=deepestPocket(mask,stride);
     if(center){
       const drop={x:l+center.x+.5,y:t+center.y+.5};
