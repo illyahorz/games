@@ -6963,6 +6963,39 @@ function cabPenalty(p,m){
     if(i>=0&&i<w&&j>=0&&j<h&&cost[j*w+i]>=1)foreign++;
   return Math.max(0,18-edge)*65+Math.max(0,foreign-4)*110;
 }
+// Если в зоне не помещается длинная дуга, проводим борт через
+// свободную часть вдоль выбранного курса. Короткий путь делится
+// между грузами так же, как основная линия, с общей точкой стыка.
+function shortPour(q,pass,ms,penalty){
+  const surface=pourMask(q),{l,t,stride,mask}=surface;
+  const p=pass.entry,limit=Math.max(220,penalty(p)),resume=q.shortFinish||q.lastCurve;
+  let best;
+  function offer(drop,a){
+    const ux=Math.sin(a),uy=Math.cos(a);
+    const pose=d=>({x:drop.x+ux*(trail+d),y:drop.y+uy*(trail+d),a});
+    function fits(d){
+      const x=1+Math.floor(drop.x+ux*d-l),y=1+Math.floor(drop.y+uy*d-t);
+      const cab=pose(d);
+      return x>0&&x<stride-1&&mask[y*stride+x]&&cab.y<=road.y+road.h-40&&penalty(cab)<=limit;
+    }
+    if(!fits(0))return;
+    let start=0,end=0;
+    if(!resume)while(fits(start-1))start--;
+    while(fits(end+1))end++;
+    const distance=end-start;
+    if(distance>(best?.distance??0))
+      best={surface,distance,pace:6.05,pose:u=>pose(mix(start,end,u))};
+  }
+  offer(impact(p),p.a);
+  if(!resume&&(!best||best.distance<12)){
+    const center=deepestPocket(mask,stride);
+    if(center){
+      const drop={x:l+center.x+.5,y:t+center.y+.5};
+      for(let k=0;k<8;k++)offer(drop,k*Math.PI/4);
+    }
+  }
+  return best&&portion(best,0,Math.min(1,pass.count/q.n),ms);
+}
 function targetFreeSand(a,filled){
   for(const [i,pass] of a.passes.entries()){
     pass.original??={entry:pass.entry,finish:pass.finish,heights:pass.heights,ms:pass.end-pass.start};
@@ -7004,13 +7037,11 @@ function targetFreeSand(a,filled){
         }
       }
     }
-    // Если у самого начала дуги весь кузов встал бы над пустой
-    // соседней зоной, оставляем борт в точке падения и ищем другую
-    // сторону стоянки. Даже при досыпке не сдвигаем последнее зерно.
+    // Край кабины не отменяет проезд. Перестраиваем только сам
+    // подъезд, пересекающий середину пустой зоны или делающий петлю.
     const area=game.opening==='i'&&sandCost(a,i,filled);
     const penalty=p=>area?cabPenalty(p,area):0;
-    if(pass.curve&&(!i&&(pass.access?.deep>.5||pass.access?.loop)||
-        !q.lastCurve&&Math.max(penalty(pass.curve.entry),penalty(pass.curve.finish))>=320)){
+    if(!i&&pass.curve&&(pass.access?.deep>0||pass.access?.loop)){
       route=null;
       resumeAt=pass.curve.entry;pass.curve=null;
     }
@@ -7030,11 +7061,11 @@ function targetFreeSand(a,filled){
       pass.access=sandApproach(a,pass.entry,filled);
       // На короткой зоне важно, с какой стороны флажка стоит кабина.
       // Оставляем борт на той же точке, меняя только направление заезда.
-      if(!pass.access||pass.access.bare>.5||penalty(pass.entry)||penalty(pass.finish)){
+      if(!pass.access||pass.access.deep>0||pass.access.bare>.5||penalty(pass.entry)||penalty(pass.finish)){
         const p=pass.entry,g=grid(),target=impact(p),back={x:target.x,y:target.y+trail,a:0};
         if(back.y<g.y+g.h-3){
           const route=sandApproach(a,back,filled);
-          if(route&&(!pass.access||route.deep<=Math.max(.5,pass.access.deep)&&route.cost+penalty(back)<pass.access.cost+penalty(pass.entry))){
+          if(route&&(!pass.access||route.deep<=pass.access.deep&&route.cost+penalty(back)<pass.access.cost+penalty(pass.entry))){
             pass.entry=back;pass.access=route;
             pass.heights=pass.heights.map(y=>y+back.y-p.y);
             pass.finish={...back,y:pass.heights.at(-1)};
@@ -7050,7 +7081,7 @@ function targetFreeSand(a,filled){
             const side={x:target.x+trail*Math.sin(h),y:target.y+trail*Math.cos(h),a:h};
             if(side.x<20||side.x>W-20||side.y>g.y+g.h-(a.upperLane?5:0)||side.y<g.y)continue;
             const route=sandApproach(a,side,filled);
-            if(route&&(!pass.access||route.deep<=Math.max(.5,pass.access.deep)&&route.cost+penalty(side)<pass.access.cost+penalty(pass.entry))){
+            if(route&&(!pass.access||route.deep<=pass.access.deep&&route.cost+penalty(side)<pass.access.cost+penalty(pass.entry))){
               pass.entry=pass.finish=side;pass.access=route;
               pass.heights=pass.heights.map(()=>side.y);
               if(route.bare<.5&&!penalty(side))break;
@@ -7082,6 +7113,15 @@ function targetFreeSand(a,filled){
       pass.heights=heights.map(()=>pass.entry.y);
       pass.curve=null;pass.pourTime=ms;
       pass.access=sandApproach(a,pass.entry,filled);
+    }
+    if(area&&!pass.curve&&(i||!a.clearCurb&&pass.entry.y===pass.finish.y)){
+      const curve=shortPour(q,pass,ms,penalty);
+      const access=curve&&!i?sandApproach(a,curve.entry,filled):null;
+      if(curve&&(i||access&&!access.loop&&access.deep<=Math.max(.5,pass.access?.deep??0))){
+        pass.curve=curve;pass.entry=curve.entry;pass.finish=curve.finish;pass.pourTime=curve.ms;
+        if(i)route=null;
+        else pass.access=access;
+      }
     }
     if(i)pass.legs=(route??planCrossing(a,i,source,pass.entry,filled))?.legs;
     q.preparePour?.(pass);
