@@ -86,6 +86,11 @@ button:active{transform:translateY(4px);box-shadow:none}
       <button data-amount="fill">Убывает при засыпке</button>
       <button data-amount="order">Сразу при касании</button>
     </div>
+    <header id="departure-label">Выезд со двора</header>
+    <div class="sand-switch" role="group" aria-labelledby="departure-label">
+      <button data-departure="wait">С ожиданием</button>
+      <button data-departure="instant">Сразу</button>
+    </div>
     <div id="lighthouse-opening" hidden>
       <header id="opening-label">Когда открывается зона</header>
       <div class="sand-switch" role="group" aria-labelledby="opening-label">
@@ -1305,19 +1310,22 @@ function finishingMove(R,g,s,moves=R.legal(g,s)){
 }
 if(typeof module!=='undefined')module.exports={boosters,winningRoute,canRescue,outcomeFixed,finishingMove};
 const bayButton=document.querySelector('#bay-boost'),undoButton=document.querySelector('#undo'),hintButton=document.querySelector('#hint');
-let boosts,suggestion,search,finish;
+let boosts,suggestion,search,finish,checkAfterTrip;
 // Все самостоятельные рейсы относятся к одному последнему выбору игрока.
 function scheduleFinish(){
+  checkAfterTrip=!finish&&inTransit();
+  if(checkAfterTrip){updateBoosts();return}
   const active=finish||outcomeFixed(R,game,st);
   finish=active&&R.status(game,st)==='play'?{move:finishingMove(R,game,st)}:null;
   if(finish)clearSuggestion();
   updateBoosts();
 }
 function advanceFinish(){
+  if(checkAfterTrip&&!inTransit())scheduleFinish();
   if(!finish||holds.size||levelPicker.open||sandSettings.open)return;
   const ready=R.legal(game,st).filter(m=>!waitingTruck(m)&&!inSupply(st.yard[m][0]));
   if(!ready.length)return;
-  move(finishingMove(R,game,st,ready));
+  move(finishingMove(R,game,st,ready),null,true);
   scheduleFinish();
 }
 function rollingOut(){
@@ -1343,7 +1351,7 @@ function rememberMove(before){
   clearSuggestion();updateBoosts();
 }
 function restoreTurn(state){
-  st=state;filled=st.remaining.slice();bays=st.bays.slice();
+  checkAfterTrip=false;st=state;filled=st.remaining.slice();bays=st.bays.slice();
   sandFeel.restore(filled);
   forecast=frontier(R,game,filled);
   fleet=[];queue=[];heaps=[];carry=0;lastPour=-Infinity;
@@ -1368,6 +1376,17 @@ undoButton.onclick=()=>{
 
 hintButton.onclick=()=>{
   askPicture.clear();
+  if(inTransit()){
+    const pending=search={};
+    updateBoosts();
+    function ready(){
+      if(search!==pending)return;
+      if(inTransit())return requestAnimationFrame(ready);
+      search=null;updateBoosts();
+      if(!hintButton.disabled)hintButton.onclick();
+    }
+    return requestAnimationFrame(ready);
+  }
   const job=search=winningRoute(R,game,st);
   function resume(){
     if(search!==job)return;
@@ -1585,7 +1604,8 @@ function responder(game,st,q){
     const pack=line[row];
     if(pack?.c!==q.c)continue;
     const stops=[];
-    R.pour(game,st.remaining.slice(),pack,lane,stops,st.address&&{...st.address});
+    if(typeof inTransit==='function'&&inTransit())stops.push(...reserveTrip(R,game,filled,st.remaining.slice(),pack,-1,lane).stops);
+    else R.pour(game,st.remaining.slice(),pack,lane,stops,st.address&&{...st.address});
     if(stops[0]?.id===q.id)return pack;
   }
 }
@@ -1608,7 +1628,8 @@ function blocker(game,left,id){
       }
       return Infinity;
     }
-    const choices=[...now].sort((i,j)=>left[i]-left[j]||i-j);
+    const choices=[...now].sort((i,j)=>game.zones[j].bottom-game.zones[i].bottom||
+      game.zones[j].y-game.zones[i].y||left[i]-left[j]||i-j);
     let best,steps=Infinity;
     for(const i of choices){
       const n=depth([i],now);
@@ -1656,8 +1677,38 @@ function blocker(game,left,id){
   }
   return [...(choices[id]??[])].filter(i=>R.open(game,left,i)).sort((a,b)=>left[a]-left[b]||a-b)[0];
 }
+// Выделяем только одну из закрытых зон цвета машины. Длинная граница
+// с готовым песком заметнее для игрока. Край дороги за песок не считаем.
+function nearSand(g,left,c){
+  const ids=g.byColor[c].filter(i=>left[i]&&!R.open(g,left,i));
+  if(!ids.length)return;
+  const sand=new Set();
+  for(const [i,z] of g.zones.entries())if(!left[i])for(const k of z.cells)sand.add(k);
+  let pick,best=0;
+  for(const i of ids){
+    let edges=0;
+    for(const k of g.zones[i].cells){
+      if(k%g.w&&sand.has(k-1))edges++;
+      if(k%g.w<g.w-1&&sand.has(k+1))edges++;
+      if(sand.has(k+g.w))edges++;
+      if(sand.has(k-g.w))edges++;
+    }
+    if(edges>best){best=edges;pick=i}
+  }
+  return pick;
+}
 const askPicture=(()=>{
   let answer,help,probe;
+  function explain(q){
+    const id=blocker(game,game.opening==='i'?filled:targets.visible,q.id);
+    if(id!==undefined)help={closed:q,zone:targets.all[id],at:clock};
+  }
+  function parked(a){
+    if(game.opening!=='i'||a.left!==a.pack.n||a.from>=0&&!a.waitingFor)return;
+    if(a.waitingFor?.stops.length||help&&clock-help.at<1000)return;
+    const id=nearSand(game,filled,a.pack.c);
+    if(id!==undefined)explain(targets.all[id]);
+  }
   function ask(p){
     answer=help=null;
     let best=Infinity,zone;
@@ -1673,8 +1724,7 @@ const askPicture=(()=>{
       probe??=document.createElement('canvas').getContext('2d');
       const q=targets.all.find(b=>b.n&&!zoneReveal.visible(b)&&probe.isPointInPath(b.path,p.x,p.y));
       if(q){
-        const id=blocker(game,game.opening==='i'?st.remaining:targets.visible,q.id);
-        if(id!==undefined)help={zone:targets.all[id],at:clock};
+        explain(q);
         return true;
       }
     }
@@ -1722,13 +1772,17 @@ const askPicture=(()=>{
   function obstacle(){
     if(!help)return;
     const t=clock-help.at;
-    if(!help.zone.n||t>=1000){help=null;return}
-    ctx.save();ctx.globalAlpha*=Math.min(1,t/130,(1000-t)/180);ctx.lineJoin='round';
-    ctx.lineWidth=4.7;ctx.strokeStyle='#734727';ctx.stroke(help.zone.path);
-    ctx.lineWidth=2.7;ctx.strokeStyle='#fff9b2';ctx.stroke(help.zone.path);
+    const {zone,closed}=help;
+    if(!zone.n||t>=1000||R.open(game,filled,closed.id)){help=null;return}
+    ctx.save();ctx.lineJoin='round';
+    ctx.globalAlpha*=Math.min(1,t/130,(1000-t)/180);
+    ctx.lineWidth=3.4;ctx.strokeStyle='#1b3749c9';ctx.stroke(closed.path);
+    ctx.globalAlpha*=Math.sin(Math.PI*t/500)**2;
+    ctx.strokeStyle=ctx.fillStyle=paint[zone.c];ctx.lineWidth=3;
+    ctx.stroke(zone.path);ctx.globalAlpha*=.62;ctx.fill(zone.path);
     ctx.restore();
   }
-  return {ask,update,truck,backdrop,number,obstacle,clear(){answer=help=null}};
+  return {ask,parked,update,truck,backdrop,number,obstacle,clear(){answer=help=null}};
 })();
 // А1. Выборка точек нужна только на время росчерка. Проходим те же
 // кривые, что и у постоянной границы, от стыка с закрытой зоной.
@@ -1897,6 +1951,9 @@ const sandSettings=(()=>{
   const flourish=choice('flourish',defaults.flourish);
   const marks=choice('marks','off');
   const sandSound=choice('pour','usual',()=>life.selectSand(sandSound()),'sandSound');
+  const departure=choice('departure','wait',()=>{
+    if(typeof fleet!=='undefined'&&!fleet.length&&!queue.length)instant=departure()==='instant';
+  });
   const amount=choice('amount','fill');
   const opening=choice('opening','i',()=>{
     const current=levels[li];
@@ -1929,6 +1986,7 @@ const sandSettings=(()=>{
   return {
     get sandSound(){return sandSound()},
     get opening(){return opening()},
+    get immediate(){return departure()==='instant'},
     get ticking(){return amount()==='fill'},
     get flourish(){return flourish()==='on'},
     get marks(){return marks()==='on'},
@@ -2083,7 +2141,7 @@ function yard(time){
   yardFeel?.enter();
   const held=Array.from(holds.values()).at(-1)?.move;
   const preview=[];
-  const next=held&&R.legal(game,st).includes(held)?R.apply(game,st,held,preview):null;
+  const next=held&&!inTransit()&&R.legal(game,st).includes(held)?R.apply(game,st,held,preview):null;
   const loss=endedAt&&st.lost?st:next?.lost?next:null;
   for(let i=0;i<game.yard.length;i++){
     const line=st.yard[i],p=lane(i);
@@ -2093,7 +2151,7 @@ function yard(time){
       if(a.y>=edge)break;
       const pose=poseOf(a);
       vehicle(a.pack,pose,a.pack.n,truckScale,'yard');
-      if(!rollingOut()){
+      if(!instant&&!rollingOut()){
         lamps(pose,truckScale,true);
         const box=trucks.at(-1);
         ctx.save();ctx.globalAlpha=.85;
@@ -3624,7 +3682,9 @@ function makeField(g,{game,targets,paint}){
 // Удержание показывает цель следующего заказа в обоих режимах счётчика.
 function focusZone(game,R,st,targets,held){
   if(held==null||!R.legal(game,st).includes(held))return;
-  const id=R.target(game,st,held);
+  const id=typeof inTransit==='function'&&inTransit()
+    ?reserveTrip(R,game,filled,st.remaining.slice(),st.yard[held][0],-1,held).stops[0]?.id
+    :R.target(game,st,held);
   return st.address?targets.all[id]:targets.groups.find(q=>q.id===id);
 }
 // Дальнюю точку показываем только после последнего зерна предыдущей
@@ -4639,6 +4699,7 @@ function swapApproach(p,pivot){
   return route;
 }
 function approach(a,remaining){
+  const alongCurb=typeof instant!=='undefined'&&instant;
   a.origin=a.resume?position(a.waitingFor,a.waitingFor.duration):
     a.from<0?stage(+a.m):stall(a.from);
   a.moves=[];
@@ -4671,7 +4732,7 @@ function approach(a,remaining){
   function resumeFromCurb(to){
     const turn=pathFrom(a.origin);
     turn.turn(shortAngle(Math.PI-a.origin.a));
-    travel(turn,false,200);
+    if(!alongCurb||turn.length)travel(turn,false,200);
     travel(uphill(turn.at(1),to),false,300);
   }
   for(const [index,pass] of a.passes.entries()){
@@ -4750,7 +4811,11 @@ function approach(a,remaining){
     const waits=[0,1].map(i=>(stall(i).x+stall(i+1).x)/2);
     const x=a.exchange===2||a.exchange===1&&p.x>bayX?waits[1]:waits[0];
     const side=Math.sign(bayX-x);
-    pivot={x:x-2.5*side,y:road.y+road.h-10,a:side*Math.PI/2};
+    // На узкой дороге поперечная остановка перекрывает поворот из
+    // соседнего кармана. Для быстрого выезда ждём вдоль промежутка
+    // между карманами, носом к полю, с запасом для сдачи назад.
+    pivot=alongCurb?{x,y:road.y+road.h+14,a:Math.PI}:
+      {x:x-2.5*side,y:road.y+road.h-10,a:side*Math.PI/2};
   }
   if(pivot&&remaining&&game.opening==='i'){
     const legs=swapApproach(p,pivot);
@@ -4760,6 +4825,18 @@ function approach(a,remaining){
       a.duration=time;
       return;
     }
+  }
+  if(alongCurb&&pivot){
+    // Для короткого въезда может не найтись дуги. Сдаём прямо
+    // в тот же промежуток, перестраиваясь выше стоянки.
+    if(p.a!==Math.PI){
+      const turn=pourTurn(p,true);
+      travel(turn,true);p=turn.at(0);
+    }
+    clearRoad();
+    travel(uphill(pivot,p),true);
+    a.duration=time;
+    return;
   }
   // На обмене держимся у бордюра, иначе выезжающая машина может
   // зацепить ожидающую во время выгрузки в нижнем ряду. Если при
@@ -4833,7 +4910,8 @@ function approach(a,remaining){
 }
 function position(a,ms){
   const leg=a.moves.find(l=>ms<=l.end)||a.moves.at(-1);
-  const u=clamp((ms-leg.start)/(leg.end-leg.start));
+  if(leg.pause&&ms>leg.pause.at)ms=Math.max(leg.pause.at,ms-leg.pause.extra);
+  const u=clamp((ms-leg.start)/(leg.end-leg.start-(leg.pause?.extra??0)));
   const t=leg.pouring?u:leg.launchRamp?bayStart(u,leg.launchRamp):ramp(u,leg.ramp??.1);
   const p=leg.path.at(leg.reverse?1-t:t);
   return p;
@@ -6565,9 +6643,130 @@ function cutPour(free,order,from,to){
 
 
 
+// В движении опору даёт только уже высыпанный песок (seen).
+// Из ёмкости зоны сразу вычитаем ещё и заказанный груз (free).
+function reserveTrip(R,g,actual,free,pack,from,m){
+  const seen=actual.slice(),stops=[],cw=369.42/g.w,ch=323/g.h;
+  // Расстояние до ближайшей клетки в тех же координатах, что у R.pour.
+  let x=from<0?(+m+.5)*369.42/3:from===3?11:(from+.895)*369.42/3;
+  let y=323+(from<0?181.75:102),left=pack.n;
+  while(left){
+    const ids=g.byColor[pack.c].filter(i=>free[i]&&R.open(g,seen,i));
+    if(!ids.length)break;
+    const distance=i=>Math.min(...g.zones[i].cells.map(k=>
+      Math.hypot((k%g.w+.5)*cw-x,(Math.floor(k/g.w)+.5)*ch-y)));
+    const [id]=ids.sort((a,b)=>{
+      const p=g.zones[a],q=g.zones[b];
+      const rank=Number(free[a]===p.n)-Number(free[b]===q.n);
+      if(rank)return rank;
+      const d=distance(a)-distance(b);
+      return Math.abs(d)>=1e-6?d:q.y-p.y||p.x-q.x||a-b;
+    });
+    const z=g.zones[id],amount=Math.min(left,free[id]);
+    const entry=g.opening==='i'?{x:R.sandRoute(g,seen,id).cell%g.w+.5,stop:z.top}:R.entrance(z,seen);
+    const stop={id,x:entry.x,amount,offset:z.n-free[id],load:left};
+    if(g.opening)stop.entry=entry;
+    stops.push(stop);
+    seen[id]-=amount;free[id]-=amount;left-=amount;
+    x=z.x*cw;y=z.y*ch;
+  }
+  return {pack,from,to:-1,stops,left};
+}
+
+// Для отмены досыпаем все принятые до касания заказы и выпускаем
+// освободившиеся машины. Исходный снимок и его массивы не меняются.
+function afterOrders(R,g,state){
+  const remaining=state.remaining.slice(),bays=state.bays.slice();
+  for(let i=0;i<bays.length;i++){
+    const p=bays[i];
+    if(!p)continue;
+    const n=R.pour(g,remaining,p,-1-i);
+    if(n===p.n)continue;
+    bays[i]=n?{c:p.c,n}:null;
+    i=-1;
+  }
+  return {...state,remaining,bays};
+}
+
+let instant,curb;
+function inTransit(){
+  return instant&&(!!curb||filled.some((n,id)=>n!==st.remaining[id]));
+}
+function quickChoice(m,trace){
+  const yard=st.yard.map(row=>row.slice()),remaining=st.remaining.slice(),slots=st.bays.slice();
+  let cursor=st.cursor;
+  const pack=yard[m].shift();
+  if(cursor<game.pool.length)yard[m].push(game.pool[cursor++]);
+  const a=reserveTrip(R,game,filled,remaining,pack,-1,m);
+  trace.push(a);
+  if(a.left){
+    a.to=emptySlot(slots);
+    if(a.to>=0)slots[a.to]={c:pack.c,n:a.left};
+    else{
+      // До решения о тупике даём всем едущим открыть опору или карман.
+      a.exchange=0;
+      curb={a,m,yard:st.yard,cursor:st.cursor};
+    }
+  }
+  return {...st,remaining,bays:slots,yard,cursor};
+}
+function emptySlot(slots){
+  const i=slots.findIndex((p,j)=>!p&&!bays[j]);
+  return i<0?slots.indexOf(null):i;
+}
+function queueTrip(a,m){
+  a.m=m;plan(a);approach(a);queue.push(a);
+}
+function releaseReady(){
+  // Сначала расходуют открывшуюся ёмкость уже стоящие машины.
+  // Если к карману только едут, ждём физического заезда.
+  for(let i=0;i<bays.length;i++){
+    const pack=st.bays[i];
+    if(!pack||!bays[i]||queue.some(b=>b.from===i||b.to===i))continue;
+    const remaining=st.remaining.slice();
+    const a=reserveTrip(R,game,filled,remaining,pack,i);
+    if(!a.stops.length)continue;
+    const slots=st.bays.slice();
+    if(a.left)a.to=i;
+    slots[i]=a.left?{c:pack.c,n:a.left}:null;
+    st={...st,remaining,bays:slots};
+    a.upperLane=!!curb;
+    queueTrip(a,String(i));
+  }
+  if(!curb)return;
+  const {a:first,m,yard,cursor}=curb;
+  if(!first.running||first.ms<first.duration)return;
+  const pack={c:first.pack.c,n:first.left},remaining=st.remaining.slice();
+  const a=reserveTrip(R,game,filled,remaining,pack,0);
+  const slots=st.bays.slice(),slot=emptySlot(slots);
+  if(a.stops.length){
+    a.resume=true;a.waitingFor=first;
+    if(a.left&&slot<0){a.exchange=0;curb.a=a}
+    else{
+      if(a.left){a.to=slot;slots[slot]={c:pack.c,n:a.left}}
+      curb=null;
+    }
+    st={...st,remaining,bays:slots};
+    queueTrip(a,m);
+  }else if(slot>=0){
+    slots[slot]=pack;
+    st={...st,bays:slots};
+    queue.push(enterBay(first,slot));
+    curb=null;
+  }else if(fleet.length===1&&!queue.length){
+    // Для «+» переигрываем только настоящий остаток на нынешнем поле.
+    const before={...st,cursor,yard:yard.map((row,i)=>i===+m?[pack,...row.slice(1)]:row)};
+    st={...st,lost:true,overflow:true};
+    if(slots.length===3)st.retry={before,move:m};
+    stranded=pack;
+    fleet=[];curb=null;
+  }
+}
+if(typeof module!=='undefined')module.exports={reserveTrip,afterOrders};
 // All reservations live on the same 8 ms simulation clock. Cars already
 // on the road have priority, including their reverse leg and bay entry.
 const quantum=8;
+const convoyGap=.35;
 const waiting=a=>a.from<0&&!a.launch&&!a.running;
 const lastNod=[];
 function waitingTruck(m){
@@ -6579,7 +6778,13 @@ function tapTarget(p){
   if(p.y<yardBox.y||R.status(game,st)!=='play')return z;
   const i=Math.round((p.x-W/2)/dx)+1,m=String(i),l=lane(i);
   if(i<0||i>2||Math.abs(p.x-l.x)>dx*.49)return;
-  const pack=st.yard[i][0],lock=waitingTruck(m);
+  const pack=st.yard[i][0];
+  if(instant){
+    if(curb)return {move:m,nod:curb.a.pack};
+    if(z&&pack&&!inSupply(pack))return z;
+    return;
+  }
+  const lock=waitingTruck(m);
   if(lock||clock-lastNod[i]<700)return {move:m,nod:lock?.pack??pack};
   // Координаты проекции у второй машины отличаются от её положения
   // в расчёте очереди. Между двумя кузовами выбираем ближайший.
@@ -6597,7 +6802,7 @@ function tapTarget(p){
 let stranded,rolling,supply,forecast,lastPour,carry,targets,heaps;
 let finishRamp;
 function resetRows(){
-  finishRamp=0;
+  finishRamp=0;instant=!!sandSettings.immediate;curb=null;
   stranded=null;lastNod.length=0;
   rolling=new Map();
   supply={first:st.cursor,lanes:[],travel:0,shift:0,limit:0,waiting:new Set()};
@@ -6669,8 +6874,11 @@ function rollSupply(dt){
   // У каждой колонки своя вторая машина. Даже если уже выбрали
   // несколько раз подряд, не начинаем въезд поверх предыдущей.
   supply.limit=0;
-  let blocked=false;
+  let blocked=false,visible=0;
   function checkRow(p,y,k){
+    // Передний кузов может немного сдать назад перед поперечным
+    // потоком. Для третьей машины места в таком ряду пока нет.
+    if(instant&&k===i&&!inSupply(p)&&++visible>=2)blocked=true;
     if(inSupply(p)||y<=head+(k===i?0:pitch())+.01)return;
     blocked=true;
     if(k===i&&supply.travel){
@@ -6698,18 +6906,25 @@ function inSupply(pack){return supply.waiting.has(pack)}
 function enterBay(first,to){
   const end=position(first,first.duration),start={...end,a:shortAngle(end.a)},bay=stall(to);
   const path=pathFrom(start);
-  // Левый карман расположен за первым обычным. Оставляем
-  // над припаркованной машиной просвет в две дуги.
-  if(to===3){path.turn(start.a);path.turn(-start.a)}
+  if(instant){
+    // Сначала выезжаем из промежутка снова на дорогу.
+    path.line(start.y-road.y-road.h+40-turnRadius);
+    path.turn(-Math.sign(bay.x-start.x)*Math.PI/2);
+  }else if(to===3){
+    // В левый карман заезжаем над первым обычным.
+    path.turn(start.a);path.turn(-start.a);
+  }
+  // Место могло освободиться справа от машины, ждавшей у бордюра.
+  else if(Math.sin(start.a)*(bay.x-start.x)<0)path.turn(2*start.a);
   const lead=path.at(1);
   path.line(Math.abs(lead.x-bay.x)-turnRadius);
-  path.turn(-start.a);path.line(bay.y-lead.y-turnRadius);
+  path.turn(shortAngle(-lead.a));path.line(bay.y-lead.y-turnRadius);
   const leg=cruiseLeg(path,0,false,100),duration=leg.end;
   return {pack:{c:first.pack.c,n:first.left},left:first.left,from:to,to,waitingFor:first,
     m:first.m,origin:start,pixels:[],passes:[],steps:[],stops:[],settled:0,
     arrive:duration,leave:0,duration,moves:[leg]};
 }
-function stage(i){return {...lane(i),y:yardBox.y-15}}
+function stage(i){return {...lane(i),y:instant?road.y+road.h+12:yardBox.y-15}}
 function tail(i){
   let y=-Infinity;
   for(const a of fleet)if(a.from<0&&+a.m===i)y=Math.max(y,poseOf(a).y);
@@ -6881,6 +7096,7 @@ function reservationPath(a){
   return Array.from({length:Math.ceil(a.duration/quantum)+1},(_,i)=>routeBody(a,i*quantum));
 }
 function available(a,delay=0){
+  let first=Infinity;
   const booked=queue[0]?.launch?[...fleet,queue[0]]:fleet;
   for(const b of booked)if((b.running||b.launch)&&b!==a&&b!==a.waitingFor){
     // В последний такт разгона машина уже проходит первые 8 мс пути.
@@ -6889,23 +7105,78 @@ function available(a,delay=0){
     // после остановки её габариты остаются в проверке наезда.
     let j=(b.ms+delay-wait)/quantum;
     const n=a.exchange==null?a.path.length:Math.max(a.path.length,b.path.length-j);
-    for(let i=0;i<n;i++,j++){
+    for(let i=0;i<n&&i<first;i++,j++){
       if(j<0)continue;
       if(j>=b.path.length&&b.exchange==null)break;
-      if(gap(a.path[i]??a.path.at(-1),b.path[j]??b.path.at(-1))<3){
-        a.blocker=b;return false;
+      if(gap(a.path[i]??a.path.at(-1),b.path[j]??b.path.at(-1))<(instant?convoyGap:3)){
+        a.blocker=b;
+        if(!instant)return false;
+        first=i;break;
       }
     }
   }
-  return true;
+  if(instant)a.conflict=first;
+  return first===Infinity;
+}
+// Бронь не требует ждать весь рейс у двора. Если машины встретятся,
+// находим первый свободный момент для хвоста пути и последнюю точку
+// до пересечения, в которой можно пропустить уже едущие машины.
+function followTraffic(a,delay){
+  if(a.from>=0||a.blocker?.exchange!=null||a.arrive<180)return false;
+  if(a.checkAgain>clock)return false;
+  a.checkAgain=clock+96;
+  const first=a.conflict;
+  let ticks=0;
+  for(let tries=0;tries<16;tries++){
+    const b=a.blocker,p=a.path[Math.min(a.conflict,a.path.length-1)];
+    let j=(b.ms+delay-(b.launch?b.launch-quantum:0))/quantum+a.conflict+ticks;
+    if(b.exchange!=null)return false;
+    do{ticks++;j++}while(j<b.path.length&&gap(p,b.path[j])<convoyGap);
+    if(!available(a,delay+ticks*quantum))continue;
+    // Первые 120 мс меняется масштаб. Последние 56 мс открывается кузов.
+    for(let i=Math.min(first-1,Math.floor((a.arrive-56)/quantum));i>=15;i-=3){
+      const stop=a.path[i];
+      const busy=fleet.some(car=>{
+        const start=i+(car.ms+delay-(car.launch?car.launch-quantum:0))/quantum;
+        for(let t=start;t<=start+ticks;t++){
+          if(t<0)continue;
+          if(t>=car.path.length&&car.exchange==null)break;
+          if(gap(stop,car.path[t]??car.path.at(-1))<convoyGap)return true;
+        }
+        return false;
+      });
+      if(busy)continue;
+      // Один и тот же интервал для кузова, следов, указателя поворота,
+      // высыпания и всех следующих броней. Скорость отрезков прежняя.
+      const at=i*quantum,extra=ticks*quantum;
+      for(const leg of a.moves)if(leg.end>at){
+        if(leg.start>=at)leg.start+=extra;
+        else leg.pause={at,extra};
+        leg.end+=extra;
+      }
+      a.path.splice(i,0,...Array(ticks).fill(stop));
+      a.arrive+=extra;a.leave+=extra;a.duration+=extra;
+      for(const step of a.steps)step.end+=extra;
+      a.blocker=null;
+      return true;
+    }
+    return false;
+  }
+  return false;
 }
 function clearPath(a,delay=0){
   if(!a.path&&(!a.waitingFor||a.resume)){targetFreeSand(a,a.roadSand);updateReturn(a);a.plannedAt=clock}
   a.path??=reservationPath(a);
-  if(!available(a,delay)){
+  const free=available(a,delay),blockedBy=a.blocker;
+  if(!free&&!(instant&&followTraffic(a,delay))){
+    a.blocker=blockedBy;
     // Перестраиваем путь только из-за самой машины у бордюра.
     // Если мешает другой рейс, ждём его проезда. Иначе за один такт
     // зря перебираются все дуги, а кабина уходит на пустое над целью.
+    if(instant&&a.from>=0&&!a.waitingFor&&a.blocker.exchange!=null&&!a.upperLane){
+      a.upperLane=true;a.path=null;
+      return clearPath(a,delay);
+    }
     if(!a.upperLane||!a.passes[0]?.access||
       a.blocker.exchange==null||a.blocker.ms<a.blocker.duration)return false;
     // На 360 точках при повороте из соседнего кармана заднее
@@ -6923,7 +7194,7 @@ function clearPath(a,delay=0){
   }
   // Пока машина уступала дорогу, кучка могла осесть. Перед выездом
   // уточняем точку и проверяем обновлённый путь целиком в том же кадре.
-  if(a.plannedAt!==clock&&a.stops.some(s=>s.offset)){
+  if(free&&a.plannedAt!==clock&&a.stops.some(s=>s.offset)){
     a.path=null;
     return clearPath(a,delay);
   }
@@ -6977,8 +7248,8 @@ function supported(a,delay=0){
 }
 // Позиция привязана к машине, включая уже принятые касания в движущейся очереди.
 function roll(y,i,dt){
-  const head=lane(i).y,stageY=stage(i).y;
-  return y>head?Math.max(head,y-pitch()*dt/310):Math.max(stageY,y-(head-stageY)*dt/208);
+  const head=lane(i).y,stageY=yardBox.y-15;
+  return y>head?Math.max(head,y-pitch()*dt/310):Math.max(stage(i).y,y-(head-stageY)*dt/208);
 }
 // Б3. Проверяем дорогу на момент прибытия к старой точке stage.
 // Открытый проезд бронируется на время обычного разгона в 208 мс.
@@ -6991,13 +7262,14 @@ function approachGate(a,lead,dt){
   const i=+a.m,head=lane(i).y;
   const first=lead===undefined||lead+pitch()<=head;
   if(a.y<=head&&first&&!a.launch){
-    const delay=208-quantum;
+    const run=208;
+    const delay=run-quantum;
     // Разные карманы можно занимать одновременно. Их заезды, как и
     // пересечения на поле, проверяет общая бронь в clearPath.
     const waiting=beforeExchange(a)||a.to>=0&&fleet.some(b=>b!==a&&b.to>=0&&(game.opening!=='i'||b.to===a.to));
     if(waiting)a.blocker=fleet.find(b=>b.exchange!=null||b.waitingFor||b.to>=0);
     if(!waiting&&supported(a,delay)&&clearPath(a,delay)){
-      a.launch=208;
+      a.launch=run;
     }else{
       // Выбранная машина чуть подаётся вперёд, оставаясь на площадке.
       a.y=head-.5;
@@ -7013,17 +7285,52 @@ function advanceLaunch(a){
   a.launch-=quantum;
   if(!a.launch){a.y=a.origin.y;a.running=true}
 }
-function lineUp(dt){
-  const tails=[0,1,2].map(tail);
+// На прямой от двора до дороги можно двигаться, пока сама зона ещё
+// занята. Смотрим, где находится задний борт впереди именно в этом
+// проезде. Машина, повернувшая в соседний карман, ряд уже не держит.
+function convoy(dt){
+  const tails=[-Infinity,-Infinity,-Infinity],half=36*truckScale;
+  for(const a of fleet){
+    // Смотрим вперёд на длину кузова. Машина уступает повороту
+    // постепенно, до того как через её ряд пройдёт задний борт.
+    const start=Math.min(a.ms/quantum,a.path.length-1);
+    for(let j=start;j<a.path.length&&j<=start+40;j+=4){
+      const p=a.path[j],i=Math.round((p.x-W/2)/dx)+1;
+      if(i<0||i>2||p.y<road.y+road.h-80)continue;
+      const c=Math.abs(p.v),u=Math.abs(p.u);
+      if(Math.abs(p.x-lane(i).x)<p.l*u+p.w*c+truckScale*20+2){
+        const rear=p.y+p.l*c+p.w*u;
+        tails[i]=Math.max(tails[i],rear-pitch()*quantum*(j-start)/310);
+      }
+    }
+  }
   for(const a of queue)if(a.from<0){
     const i=+a.m;
-    if(!a.launch)a.y=Math.max(roll(a.y,i,dt),tails[i]+pitch(),lane(i).y+(inSupply(a.pack)?3*pitch():0));
+    const nose=Math.max(stage(i).y,tails[i]+half+1.5);
+    if(!inSupply(a.pack))a.y=Math.max(roll(a.y,i,dt),nose);
+    tails[i]=a.y+half;
+  }
+  return tails.map(y=>y-half);
+}
+function lineUp(dt){
+  const tails=instant?convoy(dt):[0,1,2].map(tail);
+  if(!instant)for(const a of queue)if(a.from<0){
+    const i=+a.m;
+    if(!a.launch){
+      const head=lane(i).y;
+      const limit=inSupply(a.pack)?head+3*pitch():head;
+      a.y=Math.max(roll(a.y,i,dt),tails[i]+pitch(),limit);
+    }
     tails[i]=a.y;
   }
   for(const [i,row] of st.yard.entries()){
     for(const [j,pack] of row.entries()){
       const target=lane(i).y+(inSupply(pack)?3:j)*pitch();
-      const y=Math.max(target,tails[i]+pitch(),rolling.get(pack)-pitch()*dt/310);
+      const behind=tails[i]+pitch();
+      // Пока игрок ещё выбирает, оставляем перед бампером запас
+      // на трогание. Принятая машина сразу сокращает его в колонне.
+      const stop=instant&&!j?Math.max(behind,Math.min(behind+12,rolling.get(pack))):behind;
+      const y=Math.max(target,stop,rolling.get(pack)-pitch()*dt/310);
       rolling.set(pack,y);tails[i]=y;
     }
   }
@@ -7034,11 +7341,18 @@ function dispatch(){
 }
 // Машина может обойти более ранний заказ только в независимом ряду.
 function dependsOn(a,b){
+  // Ожидающая у бордюра машина уже получила свободный карман.
+  // Независимый выезд из другого кармана может упираться в неё саму.
+  // Проверяем занятость своего места и траекторию, без взаимного ожидания.
+  if(instant&&a.waitingFor&&!a.resume&&b.from>=0&&!b.waitingFor)
+    return a.to===b.from||a.to===b.to;
   // Пока остаток заезжает от бордюра в освободившийся карман,
   // из другого уже можно ехать на последнюю выгрузку. Готовность
   // песка и зазор между машинами по-прежнему проверяются в admit.
   if(game.opening==='i'&&b.waitingFor&&!b.resume&&a.from>=0&&a.to<0&&
     !a.waitingFor&&a.exchange==null)return a.from===b.to;
+  if(instant&&a.from<0&&a.exchange==null&&(b.waitingFor||b.exchange!=null))
+    return b.from<0&&a.m===b.m||a.to>=0&&(a.to===b.from||a.to===b.to);
   return a.waitingFor||b.waitingFor||a.exchange!=null||b.exchange!=null||
     a.from<0&&b.from<0&&a.m===b.m||
     a.from>=0&&(a.from===b.from||a.from===b.to)||
@@ -7060,7 +7374,7 @@ function nextFinish(){
 function admit(front,dt){
   for(let j=0;j<queue.length;j++){
     const a=queue[j];a.blocker=null;
-    if(!a.waitingFor&&fleet.length>=(game.opening==='i'?5:3)){a.blocker=nextFinish();continue}
+    if(!instant&&!a.waitingFor&&fleet.length>=(game.opening==='i'?5:3)){a.blocker=nextFinish();continue}
     for(let k=0;k<j;k++)if(dependsOn(a,queue[k])){a.blocker=queue[k];break}
     if(a.blocker)continue;
     if(a.waitingFor){
@@ -7077,10 +7391,42 @@ function admit(front,dt){
       bays[a.from]=null;a.running=true;
     }else{
       if(inSupply(a.pack)||a.y>lane(+a.m).y)continue;
-      approachGate(a,front.get(a.m),dt);
-      if(!a.launch&&!a.running)continue;
+      if(instant){
+        if(a.y>a.origin.y||a.exchange!=null&&beforeExchange(a))continue;
+        if(a.to>=0&&fleet.some(b=>b.to===a.to))continue;
+        if(!supported(a)||!clearPath(a))continue;
+        a.running=true;
+      }else{
+        approachGate(a,front.get(a.m),dt);
+        if(!a.launch&&!a.running)continue;
+      }
     }
     a.ms=0;queue.splice(j--,1);fleet.push(a);
+  }
+}
+// Если выезд всё ещё занят после перебора дуг, отводим ожидающую
+// машину задним ходом глубже между карманами. Остановка и сдвиг
+// проходят по тем же часам и проверке дороги, что и обычный рейс.
+function yieldCurb(dt){
+  for(const b of fleet)if(b.exchange!=null&&b.ms>=b.duration){
+    const other=queue.find(a=>a.blocker===b&&a.from>=0&&!a.waitingFor);
+    b.blockedFor=other?(b.blockedFor||0)+dt:0;
+    if(b.blockedFor<1500)continue;
+    const p=poseOf(b);
+    const end={...p,y:stall(0).y};
+    if(end.y<=p.y)continue;
+    const path=pathFrom(end);
+    path.line(end.y-p.y);
+    const leg=cruiseLeg(path,b.ms,true,180),duration=leg.end;
+    const route=reservationPath({...b,moves:[...b.moves,leg],duration});
+    const retreat={path:route.slice(b.ms/quantum),waitingFor:b,exchange:b.exchange};
+    if(!available(retreat))continue;
+    b.moves.push(leg);b.duration=duration;b.path=route;
+    b.blockedFor=0;
+    for(const a of queue)if(a.waitingFor===b){
+      a.path=null;
+      if(!a.resume)Object.assign(a,enterBay(b,a.to));
+    }
   }
 }
 function stepTraffic(dt=quantum){
@@ -7094,9 +7440,11 @@ function stepTraffic(dt=quantum){
     if(a.from<0&&!parking)front.set(a.m,poseOf(a).y);
   }
   admit(front,dt);
+  if(instant)yieldCurb(dt);
   // Сначала все сверяют бронь на один момент, затем вместе двигаются.
   // Иначе расчёт зазора зависит от порядка машин в массиве.
   for(const a of fleet)if(a.launch)advanceLaunch(a);
+  let changed=false;
   for(const a of fleet)if(a.running){
     if(a.ms>=a.duration)continue;
     a.ms+=quantum;
@@ -7113,6 +7461,7 @@ function stepTraffic(dt=quantum){
     while(a.settled<a.steps.length&&a.ms>=a.steps[a.settled].end){
       const p=a.steps[a.settled++];
       filled[p.id]-=p.amount;
+      if(!filled[p.id])changed=true;
       const before=targets.groups,source=targets.drop(a);
       if(game.near&&before!==targets.groups)for(const q of targets.groups){
         if(!before.includes(q)&&!q.opening)q.opening={source,at:clock};
@@ -7122,9 +7471,16 @@ function stepTraffic(dt=quantum){
         lastPour=clock;life.place();
       }
     }
-    if(a.ms>=a.duration&&a.to>=0)bays[a.to]={c:a.pack.c,n:a.left};
+    if(a.ms>=a.duration){
+      changed=true;
+      if(a.to>=0){
+        bays[a.to]={c:a.pack.c,n:a.left};
+        if(typeof askPicture!=='undefined')askPicture.parked(a);
+      }
+    }
   }
   fleet=fleet.filter(a=>a.ms<a.duration||a.exchange!=null);
+  if(instant&&changed&&!st.lost)releaseReady();
   lineUp(dt);
 }
 // Считаем машины, а не задания. Из стоянки может быть заказано
@@ -7138,6 +7494,12 @@ function trucksLeft(){
   return count;
 }
 function trafficRate(){return 1+.45*smooth(finishRamp/400)}
+// Рейс может закончиться раньше, чем освободившийся ряд получит
+// пополнение. Двор продолжает двигаться и на пустой дороге.
+function trafficMoving(){
+  return fleet.length||queue.length||supply.waiting.size||supply.shift||
+    st.yard.some((row,i)=>row.some((p,j)=>rolling.get(p)>lane(i).y+j*pitch()+.01));
+}
 function advance(dt,automatic=false){
   const elapsed=Math.min(dt,50);
   finishRamp=automatic&&trucksLeft()<=4?Math.min(400,finishRamp+elapsed):0;
@@ -7145,7 +7507,7 @@ function advance(dt,automatic=false){
   // Ускоряем только накопление шагов. Часы ввода и звука не меняются.
   carry+=elapsed*trafficRate();
   const start=new Map(fleet.filter(a=>a.running).map(a=>[a,poseOf(a)]));
-  while(carry>=quantum&&(fleet.length||queue.length)){
+  while(carry>=quantum&&trafficMoving()){
     // Bound the chord seen by the player as well as individual physics steps.
     let brake=false;
     for(const a of fleet)if(a.running){
@@ -7163,7 +7525,7 @@ function advance(dt,automatic=false){
     carry-=quantum;
     stepTraffic();
   }
-  if(!fleet.length&&!queue.length)carry=0;
+  if(!trafficMoving())carry=0;
 }
 
 function load(index){
@@ -7182,7 +7544,7 @@ function load(index){
       !(mode==='g'&&game.supportYard)&&!(mode==='i'&&game.sandCut);
     button.setAttribute('aria-pressed',String(mode===(game.opening??'a')));
   }
-  finish=null;
+  finish=null;checkAfterTrip=false;
   st=R.initial(game);boosts=boosters(R,game);clearSuggestion();updateBoosts();
   filled=st.remaining.slice();bays=st.bays.slice();
   askPicture.clear();clock=performance.now();
@@ -7195,14 +7557,16 @@ function load(index){
   resetRows();life.reset();
   yardFeel?.reset();
 }
-function move(m,selected){
-  if(selected&&(waitingTruck(m)||st.yard[m][0]!==selected)){
+function move(m,selected,automatic=false){
+  if(curb||selected&&(st.yard[m][0]!==selected||(instant?inSupply(selected):waitingTruck(m)))){
     log.push({move:m,result:'blocked'});return;
   }
   if(!R.legal(game,st).includes(m)){log.push({move:m,result:'blocked'});return}
   const trace=[],prior=st.bays,oldCursor=st.cursor;
   const before=st;
-  st=R.apply(game,st,m,trace);rememberMove(before);
+  const busy=!automatic&&inTransit();
+  st=busy?quickChoice(m,trace):R.apply(game,st,m,trace);
+  rememberMove(busy?afterOrders(R,game,before):before);
   dirty=true;
   if(st.cursor!==oldCursor)rolling.set(game.pool[oldCursor],takeReserve(oldCursor,+m));
   const first=trace[0];
@@ -7229,8 +7593,7 @@ function move(m,selected){
     for(const a of trace.slice(previous+1,trace.indexOf(departing)+1))a.upperLane=true;
   }
   for(const a of trace){
-    a.m=m;plan(a);approach(a);
-    queue.push(a);
+    queueTrip(a,m);
     if(a===departing)queue.push(enterBay(last,swap));
   }
 
@@ -7242,6 +7605,7 @@ function tick(time,afterWin=levelRoad.frame,automatic=rollingOut()){
   if(endedAt&&!st.lost&&time-endedAt>=680)return afterWin();
   if(endedAt)return;
   advance(dt,automatic);
+  if(!fleet.length&&!queue.length)instant=!!sandSettings.immediate;
   if(!filled.some(Boolean))settledAt??=time;
   if(!fleet.length&&!queue.length&&(st.lost||time-settledAt>=240)&&R.status(game,st)!=='play'){
     endedAt=time;
@@ -7260,7 +7624,7 @@ function frame(time){
     drive(a);
     yardFeel?.signal(a);
     if(a.from>=0&&!a.waitingFor&&a.ms<=a.moves[0].end)life.headlights(a);
-    if(!a.running)lamps(poseOf(a),truckScale,true);
+    if(!instant&&!a.running)lamps(poseOf(a),truckScale,true);
   }
   ctx=guide;guide.clearRect(0,0,W,H);
   life.drawBackdrop();
@@ -7273,7 +7637,7 @@ function frame(time){
   hints(grid(),sandSettings.calm,sandSettings.zoneRim,sandSettings.outline,plates,ticking);
   highlightDestination();
   askPicture.backdrop();
-  if(!rollingOut())yardFeel.lights();
+  if(!instant&&!rollingOut())yardFeel.lights();
   scene.ground(guide);
   for(const a of fleet)if(a.running)sandFeel.ground(a);
   life.pop();
@@ -7356,6 +7720,7 @@ function addParking(){
   if(st.lost)restoreTurn(next);
   else{
     st=next;bays.push(null);dirty=true;
+    if(curb)releaseReady();
     if(search||!suggestion){clearSuggestion();updateBoosts()}
   }
   Sfx.play('pick');log.push({move:null,result:'bay'});
