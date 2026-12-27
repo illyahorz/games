@@ -1,0 +1,34 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Самосвалы: 27 уровней, было и стало</title><style>
+:root{color-scheme:light}*{box-sizing:border-box}body{font:16px/1.5 system-ui,-apple-system,sans-serif;color:#26343b;background:#faf6ec;margin:0 auto;max-width:1240px;padding:24px 16px 60px}
+h1{font-size:28px;line-height:1.2;margin:0 0 14px}h2{margin:46px 0 12px;font-size:23px}h3{margin:0 0 12px;font-size:20px}h4{margin:12px 0 6px;font-size:16px}p{margin:0 0 10px}li{margin-bottom:8px}a{color:#1c5cab}
+.sum{background:#fff;border:1px solid #ddd3bd;border-radius:12px;padding:16px 18px 8px;margin:0 0 18px}.sum ol{margin:0;padding-left:22px}
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch}table{border-collapse:collapse;background:#fff;font-size:14px}td,th{border:1px solid #ddd3bd;padding:6px 8px;text-align:left;vertical-align:top}thead th{background:#f1e8d3}
+.big{max-height:80vh;overflow:auto;border:1px solid #ddd3bd}.big table{min-width:1900px}.big thead th{position:sticky;top:0;z-index:2}.big tbody th{position:sticky;left:0;background:#fff;box-shadow:-8px 0 0 #fff;z-index:1;min-width:120px}.big thead th.k{left:0;z-index:3;box-shadow:-8px 0 0 #efe6d0}.big td.s{white-space:nowrap;text-align:center}.big td.p{min-width:120px}td.d{background:#fff0cc}.num{text-align:center}
+.mini{width:100%;font-size:14px}.mini th{font-weight:500}.mini td{text-align:center}td.up{background:#eaf3e6}td.dn{background:#f8e9e2}
+.card{background:#fff;border:1px solid #ddd3bd;border-radius:12px;padding:16px;margin:0 0 20px}.cl{font-size:13px;font-weight:500;border-radius:4px;padding:2px 8px;vertical-align:3px}.cl.e{background:#eaf3e6}.cl.m{background:#f3ecd9}.cl.h{background:#f8e0d6}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;margin-top:8px}.two>div{min-width:0}.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:14px}figure{margin:0;border-top:4px solid #a9aca8;padding-top:6px}figure.now{border-color:#2a78d6}img{width:100%;height:auto;display:block;border-radius:6px}figcaption{font-size:14px;margin-top:6px}.q{color:#6a7174}
+.chart{position:relative;background:#fff;border:1px solid #ddd3bd;border-radius:12px;padding:10px}.chart svg{min-width:900px;width:100%;height:auto;display:block}.ax{font-size:12px;fill:#5b6468}.v{font-size:12px;fill:#26343b;font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}.o{color:#7b8184;margin-right:6px}.mini+h4,.two table{margin-top:10px}.n{font-size:13px;fill:#26343b}.hit:hover{fill:rgba(42,120,214,.08)}#tip{position:fixed;display:none;background:#26343b;color:#fff;font-size:13px;padding:6px 9px;border-radius:6px;pointer-events:none;z-index:9}
+.nav a{display:inline-block;padding:4px 9px;margin:0 4px 6px 0;background:#fff;border:1px solid #ddd3bd;border-radius:6px;text-decoration:none}
+@media(max-width:760px){.two{grid-template-columns:1fr}.shots{grid-template-columns:1fr 1fr}body{padding:16px 10px 40px}.big tbody th{min-width:96px}h1{font-size:24px}}
+</style></head><body>
+<h1>Самосвалы: 27 уровней, было и стало</h1>
+<div class="sum">{{SUM}}</div>
+<div class="chart tw">{{SVG}}</div><div id="tip"></div>
+<h2>Главная таблица</h2>
+<p>Сборка 881c8443. Лёгкость 10 значит «совсем легко». В клетках с оценками первым стоит Claude, вторым Astra. Жёлтым отмечено расхождение в 3 балла и больше. Название ведёт к карточке уровня. Таблица листается вбок.</p>
+<div class="big"><table><thead><tr><th>Место</th><th class="k">Уровень</th><th>Подпись</th><th>Машин / мелких</th><th>Ходов</th><th>Партия, с</th><th>От последнего выбора до победы, с</th><th>Победы: по цвету / на ход / средний, %</th><th>Худший отрезок, % поражений</th><th>Начало: проиграли к 14-му ходу, %</th><th>Начало: стоянка полна за 10 ходов, %</th><th>Хвост: сами едут, обычно / у каждого десятого не меньше</th><th>Лёгкость</th><th>Интерес</th><th>Честность</th><th>Начало</th><th>Конец</th><th>Подпись верна</th><th>Живая проба 2, лёгкость / интерес</th><th>Живая проба 1, лёгкость / интерес</th></tr></thead><tbody>
+{{ROWS}}</tbody></table></div>
+<h3 style="margin-top:20px">Как читать</h3>
+<ul><li><b>Три модели игрока.</b> «По цвету» берёт любую машину, чей цвет сейчас нужен. «На один ход» старается оставить меньше остатков. «Средний» часто смотрит ещё на ход вперёд. Это программы, не живые люди.</li>
+<li><b>Мелкие</b> везут от 25 до 50. <b>Худший отрезок</b> показывает, сколько всех партий на один ход гибнет за четыре хода подряд. Начало и хвост тоже для этой модели.</li>
+<li><b>Ходов</b> столько же, сколько машин, но последние машины уезжают сами: это <b>хвост</b>.</li>
+<li><b>Время</b> измерено одинаково для обеих сборок: касание раз в 4 секунды, пять побед средней модели. Человек, который думает дольше, сыграет дольше.</li>
+<li><b>Буквы в отзывах Astra</b> значат цвет: A салатовый, B голубой, D коричневый, G зелёный, K чёрный, O оранжевый, R красный, W белый, Y жёлтый. K50 это чёрная машина с грузом 50. «По эффекту» значит, что прежняя беда ослабла другим способом.</li>
+<li><b>Живые пробы</b> прошли на старых очередях. Первая ещё старше второй. На новых очередях руками сыграны только уровни, отмеченные в карточках.</li></ul>
+<h2>Где критики расходятся</h2>{{DIFF}}
+<h2>По каждому уровню</h2><p class="nav">{{NAV}}</p>
+{{CARDS}}
+<h2>Что осталось, по важности</h2>{{TODO}}
+<h2>Что не проверено</h2>{{NOT}}
+<script>const t=document.getElementById('tip');document.querySelectorAll('.hit').forEach(r=>{const s=e=>{t.textContent=r.dataset.t;t.style.display='block';t.style.left=Math.min(innerWidth-t.offsetWidth-8,e.clientX+12)+'px';t.style.top=e.clientY-40+'px'};r.addEventListener('pointermove',s);r.addEventListener('pointerdown',s);r.addEventListener('pointerleave',()=>t.style.display='none')})</script>
+</body></html>
