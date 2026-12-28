@@ -126,6 +126,11 @@ button:active{transform:translateY(4px);box-shadow:none}
       <button data-parking="open">Когда зона откроется</button>
       <button data-parking="now">Сразу</button>
     </div>
+    <header id="flight-label">Летящие песчинки</header>
+    <div class="sand-switch" role="group" aria-labelledby="flight-label">
+      <button data-flight="usual">Как сейчас</button>
+      <button data-flight="handful">Горсть</button>
+    </div>
     <div id="lighthouse-opening" hidden>
       <header id="opening-label">Когда открывается зона</header>
       <div class="sand-switch" role="group" aria-labelledby="opening-label">
@@ -1828,6 +1833,142 @@ const askPicture=(()=>{
   }
   return {ask,parked,update,truck,backdrop,number,obstacle,clear(){answer=help=null}};
 })();
+// «Горсть». У каждого открытия собственные зёрна и время старта.
+// После отмены или смены картинки старые цели больше не рисуются.
+const grainFlight=(()=>{
+  const atlas=new Map();
+  const rgb=hex=>hex.slice(1).match(/../g).map(v=>parseInt(v,16));
+  const blend=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+  const color=a=>'rgb('+a.join(',')+')';
+  const sun=[255,235,181];
+
+  // У маленьких крупинок читается силуэт, у больших ещё и светлая грань.
+  // Каждый ряд атласа содержит восемь разных сколов, без обводки.
+  function tiles(start,end,t){
+    const key=[start,end,t].join(':');
+    if(atlas.has(key))return atlas.get(key);
+    const tile=document.createElement('canvas');
+    tile.width=8*32;tile.height=64;
+    const c=tile.getContext('2d');
+    function tint(code,i){
+      const lit={K:'#158bbb',G:'#0ab486',W:'#d6a348',D:'#c37838'};
+      if(i===3&&(code==='K'||code==='G'))return sun;
+      const base=rgb(lit[code]||paint[code]);
+      const tone=[-.26,.03,.34,.13,-.12,.47,.04,-.17][i];
+      return blend(base,tone<0?[71,50,23]:sun,Math.abs(tone));
+    }
+    for(let i=0;i<8;i++)for(let big=0;big<2;big++){
+      c.setTransform(1,0,0,1,16+i*32,16+big*32);
+      const shade=blend(tint(start,i),tint(end,i),t);
+      const shadow=c.createRadialGradient(0,3,6,0,3,13);
+      shadow.addColorStop(0,'#5836045c');
+      shadow.addColorStop(1,'#58360400');
+      c.fillStyle=shadow;c.fillRect(-16,-16,32,32);
+      c.rotate(i*2.39);c.beginPath();
+      c.moveTo(-9,-4);c.lineTo(-3,-8);c.lineTo(7,-6+i%3);
+      c.lineTo(10,2);c.lineTo(2,7+i%4);c.lineTo(-8,5);c.closePath();
+      c.fillStyle=color(shade);
+      c.fill();
+      if(big){
+        c.beginPath();c.moveTo(-9,-4);c.lineTo(-3,-8);c.lineTo(7,-6+i%3);c.lineTo(-2,-3);
+        c.fillStyle=color(blend(shade,[255,252,221],.48));c.fill();
+      }
+    }
+    if(atlas.size>=128)atlas.clear();
+    atlas.set(key,tile);
+    return tile;
+  }
+  function seedFor(seed){
+    return ()=>{
+      let n=seed+=0x6D2B79F5;
+      n=Math.imul(n^n>>>15,n|1);n^=n+Math.imul(n^n>>>7,n|61);
+      return ((n^n>>>14)>>>0)/4294967296;
+    };
+  }
+  function nearest(points,x,y){
+    let best,d=Infinity;
+    for(const p of points){
+      const k=(p[0]-x)**2+(p[1]-y)**2;
+      if(k<d){best=p;d=k}
+    }
+    return best;
+  }
+  // Находим реальные места посадки в изгибах и узких частях рисунка.
+  function landing(q,g,rand){
+    const points=[];
+    for(const cell of q.cells){
+      const {x,y}=center(cell,g);
+      for(let n=0;n<3;n++){
+        const u=x+(rand()-.5)*g.cw,v=y+(rand()-.5)*g.ch;
+        if(guide.isPointInPath(q.path,2*u,2*v))points.push([u,v]);
+      }
+    }
+    if(!points.length)points.push([q.label.x,q.label.y]);
+    return points;
+  }
+  function plan(q){
+    const {source,at}=q.opening,g=grid(),rand=seedFor(7001+q.id*101+source.id);
+    const split=targets.all.filter(b=>b.opening?.source===source&&b.opening.at===at).length;
+    const count=Math.max(14,Math.round(172/split));
+    const sites=landing(q,g,rand),anchor=q.label.anchor||q.label;
+    const [x,y]=nearest(sites,anchor.x,anchor.y);
+    const edge=source.rings.flatMap(r=>revealRing(r,new Set([q.id]),field.project));
+    const [sx,sy]=nearest(edge,x,y);
+    const steps=source.c===q.c?0:8;
+    const shades=Array.from({length:steps+1},(_,i)=>tiles(source.c,q.c,i/8));
+    const dots=[];
+    for(let i=0;i<count;i++){
+      // Сохраняем последовательность случайных чисел из одобренного ролика.
+      const jitter=rand()-.5;
+      rand();
+      const rank=i*17%20;
+      const size=rank<16?1+rand()*.8:rank<19?1.8+rand()*.7:2.5+rand();
+      const ox=sx+jitter*5,oy=sy+rand()*4-2;
+      rand();
+      const wait=rand()*119,span=415+rand()*115;
+      const [tx,ty]=sites[Math.floor(rand()*sites.length)];
+      let rise=12+rand()*22;
+      // Высоту веера ограничиваем местным верхом, даже в вогнутой зоне.
+      while(rise>3&&!guide.isPointInPath(q.path,2*tx,2*(ty-rise)))rise-=3;
+      rise*=.33+rand()*.67;
+      dots.push({sx:ox,sy:oy,x:tx,y:ty,rise,wait,span,width:size*1.6,index:i%8});
+    }
+    return {dots,shades,amount:q.n};
+  }
+  function prepare(q){
+    const e=q.opening,t=clock-e.at;
+    if(e.skip||!q.n||t>=900){
+      if(e.flight)delete e.flight;
+      return;
+    }
+    const f=e.flight??=plan(q);
+    f.alpha=q.n!==f.amount?1:smooth(clamp((t-336)/112));
+  }
+  function draw(){
+    if(!game.near||endedAt)return;
+    for(const q of targets.all){
+      const event=q.opening,f=event?.flight;
+      if(!f)continue;
+      const t=clock-event.at;
+      ctx.save();ctx.clip(q.path);
+      for(const d of f.dots){
+        const elapsed=t-d.wait,rest=elapsed-d.span;
+        if(elapsed<=0||rest>=171)continue;
+        const u=clamp(elapsed/d.span);
+        const rain=smooth(clamp((u-.44)/.56)),fan=smooth(clamp(u/.54));
+        const x=mix(d.sx,d.x,fan);
+        let y=mix(d.sy,d.y-d.rise,fan)+rain*d.rise;
+        if(rest>0)y-=Math.sin(Math.PI*clamp(rest/158))*2.3;
+        const tile=f.shades[Math.round(smooth(clamp((u-.28)/.63))*(f.shades.length-1))];
+        const w=d.width;
+        ctx.globalAlpha=smooth(1-clamp(rest/171))*clamp(elapsed/42);
+        ctx.drawImage(tile,d.index*32,w>=4?32:0,32,32,x-w/2,y-w/2,w,w);
+      }
+      ctx.restore();
+    }
+  }
+  return {prepare,draw};
+})();
 // А1. Выборка точек нужна только на время росчерка. Проходим те же
 // кривые, что и у постоянной границы, от стыка с закрытой зоной.
 function revealRing(ring,closed,project){
@@ -1877,15 +2018,16 @@ const zoneReveal=(()=>{
       if(game.opening!=='i'&&!q.opening&&!targets.groups.includes(q)){
         const entry=stop.entry??q.windows.find(w=>w.x===stop.x);
         const source=entry.below.map(id=>targets.all[id]).find(b=>b.n);
-        if(source)q.opening={source,at:clock};
+        if(source)q.opening={source,at:clock,handful:sandSettings.handful};
       }
       if(q.opening)q.opening.departed=true;
     }
     const next=targets.all.filter(q=>{
-      if(!q.n)return false;
       const event=q.opening;
-      if(!event)return targets.groups.includes(q);
+      if(!event)return !!q.n&&targets.groups.includes(q);
       if(!sandSettings.ticking&&!st.remaining[q.id])event.skip=true;
+      if(event.handful)grainFlight.prepare(q);
+      if(!q.n)return false;
       return event.departed||q.n<q.cells.length||clock-event.at>=390;
     });
     if(next.length!==open.length||next.some((q,i)=>q!==open[i]))open=next;
@@ -1894,7 +2036,7 @@ const zoneReveal=(()=>{
     if(!game.near||endedAt)return;
     for(const q of targets.all){
       const event=q.opening;
-      if(!event||event.skip)continue;
+      if(!event||event.skip||event.handful)continue;
       const age=clock-event.at;
       if(age>=520)continue;
       const end=q.countLabel||q.label;
@@ -1916,6 +2058,7 @@ const zoneReveal=(()=>{
   }
   function update(){
     if(game.near)openings();else open=groups;
+
     if(board!==field){board=field;previous=groups;for(const q of groups)delete q.reveal}
     if(groups!==previous){
       const closed=new Set(previous.filter(q=>!(st.address?st.remaining[q.id]:q.n)).map(q=>q.id));
@@ -2537,6 +2680,7 @@ const sandSettings=(()=>{
   const sandSound=choice('pour','usual',()=>life.selectSand(sandSound()),'sandSound');
   const departure=choice('departure','limited');
   const parking=choice('parking','open');
+  const flight=choice('flight','usual');
   const amount=choice('amount','fill');
   const opening=choice('opening','i',()=>{
     const current=levels[li];
@@ -2573,6 +2717,7 @@ const sandSettings=(()=>{
     get limited(){return departure()!=='unlimited'},
     get combined(){return departure()==='combined'},
     get waitForZone(){return parking()==='open'},
+    get handful(){return flight()==='handful'},
     get ticking(){return amount()==='fill'},
     get flourish(){return flourish()==='on'},
     get marks(){return marks()==='on'},
@@ -4548,6 +4693,9 @@ function regionNumbers(plates=groups){
   for(const plate of plates){
     const q=plate.zone||plate,label=plate.label;
     if(!label.anchor||!st.address&&q.reveal||!(st.address&&!sandSettings.ticking?st.remaining[q.id]:q.n))continue;
+    const alpha=q.opening?.flight?.alpha??1;
+    if(!alpha)continue;
+    if(alpha<1){ctx.save();ctx.globalAlpha=alpha}
     const end=leader(label,trucks);
     ctx.beginPath();ctx.moveTo(end.x,label.y);ctx.lineTo(end.x,end.y);
     ctx.lineWidth=3.5;ctx.strokeStyle='#fffce7d9';ctx.stroke();
@@ -4557,6 +4705,7 @@ function regionNumbers(plates=groups){
       oval(end.x,end.y,r,r,'#102434');
       oval(end.x,end.y,r*.56,r*.56,ivory);
     }
+    if(alpha<1)ctx.restore();
   }
   for(const plate of plates){
     const q=plate.zone||plate;
@@ -4572,7 +4721,10 @@ function regionNumbers(plates=groups){
       oval(x,y+9,14,3.5,'#3a211044');
       ctx.save();ctx.translate(0,reveal.dy);
     }
+    const alpha=q.opening?.flight?.alpha??1;
+    if(alpha<1){ctx.save();ctx.globalAlpha=alpha}
     drawPlate(n,c,x,y,w,h,font);
+    if(alpha<1)ctx.restore();
     if(reveal)ctx.restore();
     if(typeof sandSettings!=='undefined'&&sandSettings.marks)colorMarks.field(targets.all[q.id]);
     chips.push(rect(x-w/2,y-h/2+(reveal?.dy??0),w,h));
@@ -6308,9 +6460,9 @@ const sandFeel=(()=>{
         if(d>0)rim.push({x:r.x,y,d,nx:dx/d,ny:dy/d,radius:1.4+rand()*2});
       }
     }
-    waves.push({at:clock,q,p,far,grains,rim,mosaic:q.pile.model?q.pile.draw:q.pile.previous});
+    waves.push({at:clock,q,p,far,grains,rim,handful:sandSettings.handful,mosaic:q.pile.model?q.pile.draw:q.pile.previous});
   }
-  function compact({at,q,p,far,grains,rim,mosaic}){
+  function compact({at,q,p,far,grains,rim,handful,mosaic}){
     const t=clamp((clock-at)/waveMs),r=far*(1-(1-t)**1.7);
     const dark='KDG'.includes(q.c);
     ctx.save();ctx.clip(q.path);
@@ -6336,6 +6488,7 @@ const sandFeel=(()=>{
     }
     ctx.restore();
     ctx.save();
+    if(handful)ctx.clip(q.path);
     const dust=tint(paint[q.c],.35);
     for(const a of rim){
       const u=(t-1+(1-clamp(a.d/far))**(1/1.7))*waveMs/330;
@@ -6469,6 +6622,7 @@ const sandFeel=(()=>{
           hollows.fill(outside,'evenodd');
         }
         hollows.restore();
+        if(q.opening?.handful??sandSettings.handful)continue;
         // Редкие зёрна с готового края внутрь ямки. Берём цвет и
         // освещение в точке на соседнем песке, один раз при смене зон.
         const rand=random(173+q.id);
@@ -8744,7 +8898,7 @@ function stepTraffic(dt=quantum){
       filled[p.id]-=p.amount;
       const before=targets.groups,source=targets.drop(a);
       if(game.near&&before!==targets.groups)for(const q of targets.groups){
-        if(!before.includes(q)&&!q.opening)q.opening={source,at:clock};
+        if(!before.includes(q)&&!q.opening)q.opening={source,at:clock,handful:sandSettings.handful};
       }
       dirty=true;
       if(a.settled===1&&clock-lastPour>=400){
@@ -8936,7 +9090,10 @@ function frame(time){
   life.pop();
   life.wind();
   askPicture.obstacle();
-  regionNumbers(plates);askPicture.number();zoneReveal.splash();ctx=overlay;
+  grainFlight.draw();
+  regionNumbers(plates);askPicture.number();
+  zoneReveal.splash();
+  ctx=overlay;
   drawAmounts();
   scene.finish();
   life.finish();
