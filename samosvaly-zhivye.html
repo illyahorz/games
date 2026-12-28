@@ -128,8 +128,8 @@ button:active{transform:translateY(4px);box-shadow:none}
     </div>
     <header id="flight-label">Летящие песчинки</header>
     <div class="sand-switch" role="group" aria-labelledby="flight-label">
-      <button data-flight="usual">Как сейчас</button>
       <button data-flight="handful">Горсть</button>
+      <button data-flight="stream">Струйка</button>
     </div>
     <div id="lighthouse-opening" hidden>
       <header id="opening-label">Когда открывается зона</header>
@@ -1833,51 +1833,11 @@ const askPicture=(()=>{
   }
   return {ask,parked,update,truck,backdrop,number,obstacle,clear(){answer=help=null}};
 })();
-// «Горсть». У каждого открытия собственные зёрна и время старта.
-// После отмены или смены картинки старые цели больше не рисуются.
+// Геометрия полёта фиксируется в момент открытия. Внешняя табличка
+// на цель не влияет, а для внутренней оставляем свободное место.
 const grainFlight=(()=>{
-  const atlas=new Map();
-  const rgb=hex=>hex.slice(1).match(/../g).map(v=>parseInt(v,16));
-  const blend=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
-  const color=a=>'rgb('+a.join(',')+')';
-  const sun=[255,235,181];
-
-  // У маленьких крупинок читается силуэт, у больших ещё и светлая грань.
-  // Каждый ряд атласа содержит восемь разных сколов, без обводки.
-  function tiles(start,end,t){
-    const key=[start,end,t].join(':');
-    if(atlas.has(key))return atlas.get(key);
-    const tile=document.createElement('canvas');
-    tile.width=8*32;tile.height=64;
-    const c=tile.getContext('2d');
-    function tint(code,i){
-      const lit={K:'#158bbb',G:'#0ab486',W:'#d6a348',D:'#c37838'};
-      if(i===3&&(code==='K'||code==='G'))return sun;
-      const base=rgb(lit[code]||paint[code]);
-      const tone=[-.26,.03,.34,.13,-.12,.47,.04,-.17][i];
-      return blend(base,tone<0?[71,50,23]:sun,Math.abs(tone));
-    }
-    for(let i=0;i<8;i++)for(let big=0;big<2;big++){
-      c.setTransform(1,0,0,1,16+i*32,16+big*32);
-      const shade=blend(tint(start,i),tint(end,i),t);
-      const shadow=c.createRadialGradient(0,3,6,0,3,13);
-      shadow.addColorStop(0,'#5836045c');
-      shadow.addColorStop(1,'#58360400');
-      c.fillStyle=shadow;c.fillRect(-16,-16,32,32);
-      c.rotate(i*2.39);c.beginPath();
-      c.moveTo(-9,-4);c.lineTo(-3,-8);c.lineTo(7,-6+i%3);
-      c.lineTo(10,2);c.lineTo(2,7+i%4);c.lineTo(-8,5);c.closePath();
-      c.fillStyle=color(shade);
-      c.fill();
-      if(big){
-        c.beginPath();c.moveTo(-9,-4);c.lineTo(-3,-8);c.lineTo(7,-6+i%3);c.lineTo(-2,-3);
-        c.fillStyle=color(blend(shade,[255,252,221],.48));c.fill();
-      }
-    }
-    if(atlas.size>=128)atlas.clear();
-    atlas.set(key,tile);
-    return tile;
-  }
+  const pen=document.createElement('canvas').getContext('2d');
+  pen.lineJoin='round';
   function seedFor(seed){
     return ()=>{
       let n=seed+=0x6D2B79F5;
@@ -1885,7 +1845,11 @@ const grainFlight=(()=>{
       return ((n^n>>>14)>>>0)/4294967296;
     };
   }
-  function nearest(points,x,y){
+  function fits(path,x,y,r=4.5){
+    pen.lineWidth=2*r;
+    return pen.isPointInPath(path,x,y)&&!pen.isPointInStroke(path,x,y);
+  }
+  function closest(points,x,y){
     let best,d=Infinity;
     for(const p of points){
       const k=(p[0]-x)**2+(p[1]-y)**2;
@@ -1893,81 +1857,157 @@ const grainFlight=(()=>{
     }
     return best;
   }
-  // Находим реальные места посадки в изгибах и узких частях рисунка.
-  function landing(q,g,rand){
-    const points=[];
-    for(const cell of q.cells){
-      const {x,y}=center(cell,g);
-      for(let n=0;n<3;n++){
-        const u=x+(rand()-.5)*g.cw,v=y+(rand()-.5)*g.ch;
-        if(guide.isPointInPath(q.path,2*u,2*v))points.push([u,v]);
-      }
+  // Струйка целится в широкую середину, горсть раскрывается от ближнего края.
+  function landing(q,source,rand){
+    const g=grid(),cells=q.cells.map(p=>center(p,g));
+    const mx=cells.reduce((n,p)=>n+p.x,0)/cells.length;
+    const my=cells.reduce((n,p)=>n+p.y,0)/cells.length;
+    const edge=source.rings.flatMap(r=>revealRing(r,new Set(),field.project));
+    const open=zoneReveal.open;
+    const plate=q.opening.handful?null:q.countLabel||placePlate(q,[...open,q],
+      open.map(z=>z.countLabel).filter(Boolean),picture,game.w,game.h);
+    function clear(x,y){
+      return !plate||plate.anchor||Math.abs(x-plate.x)>plate.w/2+4.5||Math.abs(y-plate.y)>plate.h/2+4.5;
     }
-    if(!points.length)points.push([q.label.x,q.label.y]);
-    return points;
+    let score=-Infinity,aim;
+    const sites=[];
+    function consider(x,y){
+      if(!fits(q.path,x,y))return;
+      sites.push([x,y]);
+      const [sx,sy]=closest(edge,x,y);
+      let depth=4.5;
+      while(depth<18&&fits(q.path,x,y,depth+3))depth+=3;
+      const value=q.opening.handful
+        ?depth-.28*Math.hypot(x-mx,y-my)-.36*Math.hypot(x-sx,y-sy)
+        :depth-.32*Math.hypot(x-mx,y-my)-(clear(x,y)?0:1000);
+      if(value>score){score=value;aim={x,y,sx,sy}}
+    }
+    consider(mx,my);
+    for(const {x,y} of cells){
+      consider(x,y);
+      consider(x+(rand()-.5)*g.cw,y+(rand()-.5)*g.ch);
+    }
+    if(!aim)for(const p of cells){
+      for(let i=0;i<25;i++)consider(p.x+(i%5-2)*g.cw/5,p.y+(Math.floor(i/5)-2)*g.ch/5);
+    }
+    if(!aim){
+      // На полоске уже диаметра зерна выбираем точку внутри сглаженного контура.
+      const rim=q.rings.flatMap(r=>revealRing(r,new Set(),field.project));
+      let best=-1,x,y;
+      for(const [a,b] of rim)for(const [u,v] of [[a+2,b],[a-2,b],[a,b+2],[a,b-2]]){
+        if(!pen.isPointInPath(q.path,u,v))continue;
+        const [cx,cy]=closest(rim,u,v),depth=Math.hypot(cx-u,cy-v);
+        if(depth>best){best=depth;x=u;y=v}
+      }
+      if(best<0){x=mx;y=my}
+      const [sx,sy]=closest(edge,x,y);
+      sites.push([x,y]);aim={x,y,sx,sy};
+    }
+    return {aim,sites,clear};
+  }
+  // Одна квадратичная дуга. У вертикального стыка изгибаем её вбок,
+  // у горизонтального вверх. В тесном месте пробуем другую сторону.
+  function bend(q,source,{x,y,sx,sy}){
+    const angle=Math.atan2(y-sy,x-sx);
+    pen.lineWidth=8;
+    const near=(path,x,y)=>pen.isPointInPath(path,x,y)||pen.isPointInStroke(path,x,y);
+    for(const h of [16,12,8,4])for(const side of [1,-1]){
+      const a=angle+(Math.cos(angle)>0?-1:1)*side*Math.PI/2;
+      const dx=Math.cos(a)*h,dy=Math.sin(a)*h;
+      let clear=true;
+      for(let i=1;i<12;i++){
+        const t=i/12,k=4*t*(1-t),u=mix(sx,x,t)+dx*k,v=mix(sy,y,t)+dy*k;
+        if(!near(q.path,u,v)&&!near(source.path,u,v)){clear=false;break}
+      }
+      if(clear)return {dx,dy};
+    }
+    return {dx:Math.sin(angle)*12,dy:-Math.cos(angle)*12};
   }
   function plan(q){
-    const {source,at}=q.opening,g=grid(),rand=seedFor(7001+q.id*101+source.id);
-    const split=targets.all.filter(b=>b.opening?.source===source&&b.opening.at===at).length;
-    const count=Math.max(14,Math.round(172/split));
-    const sites=landing(q,g,rand),anchor=q.label.anchor||q.label;
-    const [x,y]=nearest(sites,anchor.x,anchor.y);
-    const edge=source.rings.flatMap(r=>revealRing(r,new Set([q.id]),field.project));
-    const [sx,sy]=nearest(edge,x,y);
-    const steps=source.c===q.c?0:8;
-    const shades=Array.from({length:steps+1},(_,i)=>tiles(source.c,q.c,i/8));
+    const {source,handful}=q.opening,rand=seedFor(7001+q.id*101+source.id);
+    const {aim,sites,clear}=landing(q,source,rand);
+    const {x,y,sx,sy}=aim;
+    q.opening.from=[sx,sy];
+    const curve=handful?null:bend(q,source,aim);
     const dots=[];
-    for(let i=0;i<count;i++){
-      // Сохраняем последовательность случайных чисел из одобренного ролика.
-      const jitter=rand()-.5;
-      rand();
-      const rank=i*17%20;
-      const size=rank<16?1+rand()*.8:rank<19?1.8+rand()*.7:2.5+rand();
-      const ox=sx+jitter*5,oy=sy+rand()*4-2;
-      rand();
-      const wait=rand()*119,span=415+rand()*115;
-      const [tx,ty]=sites[Math.floor(rand()*sites.length)];
+    for(let i=0;i<34;i++){
+      let tx=x,ty=y;
+      if(handful){
+        [tx,ty]=sites[Math.floor(rand()*sites.length)];
+      }else{
+        for(let j=0;j<10;j++){
+          const a=rand()*Math.PI*2,r=12*Math.sqrt(rand());
+          const u=x+Math.cos(a)*r,v=y+Math.sin(a)*r;
+          if(clear(u,v)&&fits(q.path,u,v)){tx=u;ty=v;break}
+        }
+      }
       let rise=12+rand()*22;
-      // Высоту веера ограничиваем местным верхом, даже в вогнутой зоне.
-      while(rise>3&&!guide.isPointInPath(q.path,2*tx,2*(ty-rise)))rise-=3;
-      rise*=.33+rand()*.67;
-      dots.push({sx:ox,sy:oy,x:tx,y:ty,rise,wait,span,width:size*1.6,index:i%8});
+      if(handful){
+        while(rise>3&&!pen.isPointInPath(q.path,tx,ty-rise))rise-=3;
+        rise*=.33+rand()*.67;
+      }
+      const wait=handful?rand()*119:(i+rand()*.55)*14;
+      const span=handful?415+rand()*115:420+rand()*45;
+      dots.push({index:i,x:tx,y:ty,wait,span,rise,spread:rand()*6.6-3.3,
+        size:.88+rand()*.24,bounce:3+rand()});
     }
-    return {dots,shades,amount:q.n};
-  }
-  function prepare(q){
-    const e=q.opening,t=clock-e.at;
-    if(e.skip||!q.n||t>=900){
-      if(e.flight)delete e.flight;
-      return;
+    let corridor;
+    if(!handful){
+      corridor=new Path2D();
+      for(const path of [q.path,source.path]){
+        corridor.addPath(path);
+        for(let i=0;i<8;i++){
+          const a=i*Math.PI/4;
+          corridor.addPath(path,new DOMMatrix().translate(7.5*Math.cos(a),7.5*Math.sin(a)));
+        }
+      }
     }
-    const f=e.flight??=plan(q);
-    f.alpha=q.n!==f.amount?1:smooth(clamp((t-336)/112));
+    return {dots,aim,curve,corridor,amount:q.n};
   }
   function draw(){
     if(!game.near||endedAt)return;
     for(const q of targets.all){
-      const event=q.opening,f=event?.flight;
-      if(!f)continue;
-      const t=clock-event.at;
-      ctx.save();ctx.clip(q.path);
+      const event=q.opening;
+      if(!event)continue;
+      const age=clock-event.at;
+      if(event.skip||!q.n||age>=(event.handful?800:1090)){
+        if(event.flight)delete event.flight;
+        continue;
+      }
+      const f=event.flight??=plan(q);
+      f.alpha=event.handful&&q.n===f.amount?smooth(clamp((age-336)/112)):1;
+      const {sx,sy,x,y}=f.aim;
+      ctx.save();
+      if(event.handful)ctx.clip(q.path);
+      else{
+        ctx.clip(f.corridor);
+      }
       for(const d of f.dots){
-        const elapsed=t-d.wait,rest=elapsed-d.span;
-        if(elapsed<=0||rest>=171)continue;
-        const u=clamp(elapsed/d.span);
-        const rain=smooth(clamp((u-.44)/.56)),fan=smooth(clamp(u/.54));
-        const x=mix(d.sx,d.x,fan);
-        let y=mix(d.sy,d.y-d.rise,fan)+rain*d.rise;
-        if(rest>0)y-=Math.sin(Math.PI*clamp(rest/158))*2.3;
-        const tile=f.shades[Math.round(smooth(clamp((u-.28)/.63))*(f.shades.length-1))];
-        const w=d.width;
-        ctx.globalAlpha=smooth(1-clamp(rest/171))*clamp(elapsed/42);
-        ctx.drawImage(tile,d.index*32,w>=4?32:0,32,32,x-w/2,y-w/2,w,w);
+        const elapsed=age-d.wait,rest=elapsed-d.span;
+        if(elapsed<=0||rest>=150)continue;
+        const t=clamp(elapsed/d.span);
+        let u,v;
+        if(event.handful){
+          const rain=smooth(clamp((t-.44)/.56)),fan=smooth(clamp(t/.54));
+          u=mix(sx+d.spread*.75,d.x,fan);
+          v=mix(sy,d.y-d.rise,fan)+rain*d.rise;
+        }else{
+          const p=t*(1.45-.45*t),k=4*p*(1-p),open=smooth(clamp((p-.68)/.32));
+          const spread=d.spread*k/Math.max(1,Math.hypot(f.curve.dx,f.curve.dy));
+          u=mix(sx,x,p)+f.curve.dx*(k+spread)+(d.x-x)*open;
+          v=mix(sy,y,p)+f.curve.dy*(k+spread)+(d.y-y)*open;
+        }
+        if(rest>0)v-=Math.sin(Math.PI*rest/150)*d.bounce;
+        ctx.globalAlpha=smooth(1-clamp(rest/150))*clamp(elapsed/28);
+        if(!event.handful&&rest>=0){ctx.save();ctx.clip(q.path)}
+        oval(u,v,3.9*d.size,3.9*d.size,'#81441db8');
+        oval(u,v-.5,3.2*d.size,3.2*d.size,d.index%2?'#ffcb62':'#fff8c5');
+        if(!event.handful&&rest>=0)ctx.restore();
       }
       ctx.restore();
     }
   }
-  return {prepare,draw};
+  return {draw};
 })();
 // А1. Выборка точек нужна только на время росчерка. Проходим те же
 // кривые, что и у постоянной границы, от стыка с закрытой зоной.
@@ -2026,35 +2066,10 @@ const zoneReveal=(()=>{
       const event=q.opening;
       if(!event)return !!q.n&&targets.groups.includes(q);
       if(!sandSettings.ticking&&!st.remaining[q.id])event.skip=true;
-      if(event.handful)grainFlight.prepare(q);
       if(!q.n)return false;
       return event.departed||q.n<q.cells.length||clock-event.at>=390;
     });
     if(next.length!==open.length||next.some((q,i)=>q!==open[i]))open=next;
-  }
-  function splash(){
-    if(!game.near||endedAt)return;
-    for(const q of targets.all){
-      const event=q.opening;
-      if(!event||event.skip||event.handful)continue;
-      const age=clock-event.at;
-      if(age>=520)continue;
-      const end=q.countLabel||q.label;
-      if(event.end!==end){
-        event.end=end;
-        const d=([x,y])=>(x-end.x)**2+(y-end.y)**2;
-        event.from=event.source.rings.flatMap(r=>revealRing(r,new Set(),field.project))
-          .reduce((a,b)=>d(a)<d(b)?a:b);
-      }
-      const [x0,y0]=event.from;
-      for(let i=0;i<34;i++){
-        const t=(age-i*2)/(365+i*2.4);
-        if(t<0||t>=1)continue;
-        const arc=4*t*(1-t),x=mix(x0,end.x,t)+Math.sin(i*82)*arc*19,y=mix(y0,end.y,t)-(15+i*1.15)*arc;
-        oval(x,y,3.9,3.9,'#81441db8');
-        oval(x,y-.5,3.2,3.2,i%2?'#ffcb62':'#fff8c5');
-      }
-    }
   }
   function update(){
     if(game.near)openings();else open=groups;
@@ -2092,7 +2107,7 @@ const zoneReveal=(()=>{
     ctx.strokeStyle='#472e2040';ctx.globalAlpha*=smooth(clamp(t/500));ctx.stroke(q.path);ctx.restore();
     return path;
   }
-  return {update,trace,splash,visible,get open(){return open}};
+  return {update,trace,visible,get open(){return open}};
 })();
 
 // Находки и сундук коллекции. Весь рисунок кодом, в поле 100×100
@@ -2680,7 +2695,7 @@ const sandSettings=(()=>{
   const sandSound=choice('pour','usual',()=>life.selectSand(sandSound()),'sandSound');
   const departure=choice('departure','limited');
   const parking=choice('parking','open');
-  const flight=choice('flight','usual');
+  const flight=choice('flight','handful');
   const amount=choice('amount','fill');
   const opening=choice('opening','i',()=>{
     const current=levels[li];
@@ -9092,7 +9107,6 @@ function frame(time){
   askPicture.obstacle();
   grainFlight.draw();
   regionNumbers(plates);askPicture.number();
-  zoneReveal.splash();
   ctx=overlay;
   drawAmounts();
   scene.finish();
