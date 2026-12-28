@@ -2749,7 +2749,7 @@ function text(t,x,y,s,c=ink,outline=0,border=ink){
 function gradient(y,h,a,b){
   const g=ctx.createLinearGradient(0,y,0,y+h);g.addColorStop(0,a);g.addColorStop(1,b);return g;
 }
-let road,picture,yardBox,pockets,field,truckScale;
+let road,picture,yardBox,pockets,field,truckScale,parkingSpan;
 const mix=(a,b,t)=>a+(b-a)*t;
 
 const rect=(x,y,w,h)=>({x,y,w,h});
@@ -2761,15 +2761,16 @@ function layout(){
   W=canvas.clientWidth;H=canvas.clientHeight;
   const edge=.03*W,top=.04*H+48;
   const rh=H*.087,ph=H*.09,bottom=H*.957,yh=H*.24;
-  dx=W*.265;step=yh/2;
+  dx=W*.28;step=yh/2;
   yardBox=rect((W-3*dx)/2,bottom-yh,3*dx,yh);
   road=rect(0,yardBox.y-ph-rh,W,rh);
   picture=rect(edge,top,W-2*edge,road.y-top-4);
   truckScale=Math.min(1.21,(step-7)/67);
-  // Все карманы по ширине крайнего проезда. Между обводкой
-  // и кузовом соседней колонны остаётся не меньше трёх точек.
+  // Ширина карманов и масштаб стоящих машин остались от сетки 0,265W.
+  // При раздвижении колонок меняются только центры проездов.
   const edges=[0,lane(0).x,lane(1).x,lane(2).x,W];
-  const span=edges[1],width=Math.min(span*.46,span-2*(20*truckScale+1.5+3));
+  parkingSpan=W*.235;
+  const width=Math.min(parkingSpan*.46,parkingSpan-2*(20*truckScale+1.5+3));
   pockets=[1,2,3,0].map(i=>{
     const center=(edges[i]+edges[i+1])/2;
     return rect(center-width/2,road.y+rh,width,ph-2);
@@ -2899,8 +2900,7 @@ function yard(time){
   if(!loss&&pockets[preview[0]?.to])pocketEdge(pockets[previewPocket(preview[0].to,next)],false);
 }
 function parkScale(){
-  // В крайнем проезде оставляем точку между двумя кузовами.
-  const room=lane(0).x/2-20*truckScale-1;
+  const room=parkingSpan/2-20*truckScale-1;
   return Math.min(truckScale,(pockets[0].h-1)/67,room/20);
 }
 function boxes(){
