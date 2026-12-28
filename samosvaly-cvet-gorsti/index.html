@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Самосвалы · Цвет горсти</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#f7f1e5;--paper:#fffaf0;--ink:#1f3546;--muted:#526674;--line:#dccfb6;--blue:#1b6685;--deep:#214861}
+*{box-sizing:border-box}
+html{scroll-padding-top:60px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.46 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{width:min(100%,1160px);margin:auto;padding:0 20px}
+header{background:var(--deep);color:#fff8e6;padding:25px 0 23px}
+h1,h2,h3,p,figure{margin:0}
+h1,h2,h3{line-height:1.14;text-wrap:balance}
+h1{font-size:clamp(26px,4vw,43px);margin-bottom:9px}
+h2{font-size:clamp(25px,3vw,34px)}
+h3{font-size:clamp(24px,2.45vw,32px)}
+header p{font-size:clamp(17px,1.8vw,21px)}
+a{color:var(--blue);text-underline-offset:3px}
+button,.try{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:10px;padding:7px 12px;cursor:pointer;border:1.5px solid #94a7ae;background:var(--paper);color:var(--ink);font-family:inherit;font-weight:650;font-size:16px;line-height:1.18;touch-action:manipulation}
+button:disabled{opacity:.4;cursor:default}
+button[aria-pressed=true],#copy{background:var(--blue);color:white;border-color:var(--blue)}
+button:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid #df9827;outline-offset:2px}
+button:hover:not(:disabled),.try:hover{box-shadow:0 1px 0 var(--blue)}
+[hidden]{display:none!important}
+.compare{padding-block:16px}
+#strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.column{display:grid;grid-template-rows:2.6em auto auto;align-items:center;gap:9px;font-size:clamp(17px,1.6vw,21px);line-height:1.15;font-weight:700}
+.column>a{display:block;position:relative;border-radius:12px}
+.column img,video{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#e1dac8}
+.column a:hover img{outline:2px solid var(--blue);outline-offset:1px}
+.column strong{max-width:18ch;text-align:center;margin:auto;text-wrap:balance}
+.column span{position:absolute;top:7px;left:7px;display:grid;place-items:center;background:var(--deep);color:white;width:27px;height:27px;font-size:16px;border-radius:8px}
+.caption{margin-top:13px;display:flex;flex-wrap:wrap;column-gap:24px;row-gap:4px;color:var(--muted);font-size:16px}
+.caption b{color:var(--deep)}
+.pager{display:none}
+.bar{position:sticky;top:0;z-index:2;border-block:1px solid var(--line);background:var(--bg)}
+.bar .wrap{display:flex;justify-content:space-between;align-items:center;min-height:50px;font-weight:650}
+.bar a{display:inline-flex;align-items:center;min-height:44px}
+article{display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);gap:0 5%;grid-template-rows:auto 1fr;padding:32px 0;border-bottom:1px solid var(--line);align-items:start}
+.player{grid-column:1;grid-row:1/3}
+.info,.decision{grid-column:2}
+.num{display:block;font-size:15px;color:#8c5608;margin-bottom:7px;font-weight:700}
+.info p{margin-top:10px}
+.minus{color:var(--muted)}
+.minus b{color:#80502c}
+.pick{color:#285631;background:#deedd7;padding:8px 10px;border-radius:9px}
+.switch,.controls,.vote{display:flex;gap:8px}
+.switch{margin-bottom:10px}
+.controls{margin-top:10px}
+.switch button,.controls button,.vote button{flex:1}
+.scene{font-size:16px;line-height:1.28;margin-bottom:10px;color:var(--muted)}
+video{width:100%}
+.try{display:flex;color:var(--blue);text-decoration:none;border-color:var(--blue);margin:18px 0 13px;min-height:49px}
+.vote{margin:0 0 12px}
+.vote button{min-height:49px}
+.yes[aria-pressed=true]{background:#2f6f3b;border-color:#2f6f3b}
+.no[aria-pressed=true]{background:#9a3d20;border-color:#9a3d20}
+label{display:block;color:var(--muted);font-size:15px}
+textarea{display:block;width:100%;padding:10px;font:inherit;font-size:16px;color:var(--ink);margin-top:5px;border:1px solid #9aa9ae;border-radius:10px;background:var(--paper);resize:vertical}
+#answers{padding:30px 0 72px}
+#answers p{margin-top:12px}
+#copy{min-height:50px;width:100%;max-width:395px;margin-top:15px}
+@media(max-width:850px){
+ .wrap{padding-inline:15px}
+ #strip{overflow-x:auto;scroll-snap-type:x mandatory;grid-template-columns:repeat(5,calc((100% - 24px)/3));padding:2px 0 8px;scrollbar-width:thin;scrollbar-color:#abbdba transparent}
+ .column{scroll-snap-align:start;font-size:18px}
+ .pager{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:15px}
+ .pager span{margin-right:auto}
+ .pager button{min-width:44px;padding:6px}
+ .caption{margin-top:6px}
+}
+@media(max-width:719px){
+ header{padding:18px 0}
+ .compare{padding-block:10px 14px}
+ #strip{grid-template-columns:repeat(5,calc((100% - 10px)/2));gap:10px}
+ .column{font-size:17px;gap:7px;grid-template-rows:3.6em auto auto}
+ .column span{font-size:14px;width:23px;height:23px;top:5px;left:5px}
+ .caption{font-size:15px}
+ article{display:flex;flex-direction:column;align-items:stretch;gap:14px;padding:22px 0}
+ .try{margin-top:0}
+ .switch button{font-size:15px;padding-inline:4px}
+ .bar .wrap{font-size:15px}
+ .info p{margin-top:7px}
+ .scene{font-size:15px}
+}
+@media(max-width:375px){.wrap{padding-inline:12px}h1{font-size:24px}.bar .wrap{font-size:14px}.column{font-size:16px}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Самосвалы · Цвет горсти</h1>
+<p>Сейчас цвет ни от чего не зависит: песчинки всегда золотые</p>
+</div></header>
+<section class="compare wrap" aria-label="Пять вариантов в один и тот же момент полёта">
+ <div id="strip"></div>
+ <div class="pager"><span>Листайте вбок</span>
+ <button id="prev" aria-label="Предыдущий цвет" aria-controls="strip"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M14 4L7 11l7 7" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+ <button id="next" aria-label="Следующий цвет" aria-controls="strip"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M8 4l7 7-7 7" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+ </div>
+ <div class="caption"><span><b>А</b> · Белый песок открывает красную зону</span><span><b>Б</b> · Тёмный песок открывает белую зону</span></div>
+</section>
+<div class="bar"><div class="wrap"><span id="progress">Ответов 0 из 5</span><a href="#answers">Скопировать ответы</a></div></div>
+<main class="wrap">
+<article id="v0"><div class="info">
+<h3>Золотой, как сейчас</h3>
+<p>Золотые зёрна показывают, что открылась новая зона.</p>
+<p class="minus"><b>Минус.</b> По цвету горсти нельзя понять, какой самосвал отправить.</p>
+<p class="pick" hidden></p>
+</div></article>
+<article id="v1"><div class="info">
+<h3>Цвет засыпанной зоны</h3>
+<p>Песчинки сохраняют цвет готовой насыпи. Видно, откуда они прилетели.</p>
+<p class="minus"><b>Минус.</b> На соседний участок часто нужен песок другого цвета.</p>
+<p class="pick" hidden></p>
+</div></article>
+<article id="v2"><div class="info">
+<h3>Цвет новой зоны</h3>
+<p>Уже в полёте видно, какого цвета машину сюда отправить.</p>
+<p class="minus"><b>Минус.</b> На светлом участке белые зёрна заметны в основном по обводке.</p>
+<p class="pick"><b>Я бы выбрал этот.</b> Песчинки одного цвета с табличкой и нужной машиной, поэтому подсказка понятна без слов.</p>
+</div></article>
+<article id="v3"><div class="info">
+<h3>Переход</h3>
+<p>Зёрна взлетают в цвете готовой насыпи и по очереди меняют цвет на тот, что нужен дальше.</p>
+<p class="minus"><b>Минус.</b> Если цвета совпадают, перехода не видно.</p>
+<p class="pick" hidden></p>
+</div></article>
+<article id="v4"><div class="info">
+<h3>Золото с цветом новой зоны</h3>
+<p>Две трети зёрен остаются золотыми. Остальные подсказывают цвет следующей машины.</p>
+<p class="minus"><b>Минус.</b> Среди золотых зёрен легко пропустить жёлтую подсказку.</p>
+<p class="pick" hidden></p>
+</div></article>
+<section id="answers">
+<h2>Ваши ответы</h2>
+<p>Можно выбрать несколько вариантов или оставить только комментарии.</p>
+<button id="copy">Скопировать ответы</button>
+<p id="status" role="status"></p><textarea id="manual" aria-label="Текст ответов" readonly rows="8" hidden></textarea>
+</section>
+</main>
+<template id="parts">
+<div class="player">
+ <div class="switch" role="group" aria-label="Сцена"><button>А · Красная</button><button>Б · Белая</button><button>В · Один цвет</button></div>
+ <p class="scene"></p>
+ <video autoplay playsinline muted loop preload="none"></video>
+ <div class="controls"><button class="pause">Пауза</button><button class="slow" aria-pressed="false">Медленнее ×3</button></div>
+</div>
+<div class="decision">
+ <a class="try" target="_blank" rel="noopener">Попробовать в игре</a>
+ <div class="vote" role="group"><button class="yes">Да</button><button class="no">Нет</button></div>
+ <label>Комментарий<textarea rows="2"></textarea></label>
+</div>
+</template>
+<script>
+const $=s=>document.querySelector(s),strip=$('#strip'),cards=[...document.querySelectorAll('article')];
+const titles=cards.map(card=>card.querySelector('h3').textContent);
+const scenes=['А · Улитка. Из белой зоны в красную.','Б · Панда. Из тёмной зоны в белую.','В · Черепаха. Обе зоны салатовые.'];
+const key='samosvaly-handful-color-feedback-v1';
+let answers={};
+try{answers=JSON.parse(localStorage.getItem(key))||{}}catch{}
+function update(save=true){
+ let count=0;
+ cards.forEach((card,i)=>{
+  const a=answers[i];
+  if(a.vote||a.comment.trim())count++;
+  card.querySelectorAll('.vote button').forEach(b=>b.setAttribute('aria-pressed',a.vote===b.textContent));
+ });
+ $('#progress').textContent='Ответов '+count+' из 5';
+ if(save){
+  $('#status').textContent='';$('#manual').hidden=true;
+  try{localStorage.setItem(key,JSON.stringify(answers))}catch{}
+ }
+}
+cards.forEach((card,i)=>{
+ card.append($('#parts').content.cloneNode(true));
+ const number=document.createElement('span');
+ number.className='num';number.textContent='Вариант '+(i+1)+' из 5';
+ card.querySelector('.info').prepend(number);
+ const find=s=>card.querySelector(s),v=find('video'),pause=find('.pause'),speed=find('.slow');
+ const buttons=[...card.querySelectorAll('.switch button')];
+ let scene=0,slow=false,paused=false,visible=false,serial=0;
+ function play(){
+  const request=++serial;
+  if(paused||!visible){v.pause();return}
+  if(v.getAttribute('src')!==v.dataset.src)v.src=v.dataset.src;
+  v.muted=true;
+  v.play().catch(()=>{
+   if(request!==serial)return;
+   paused=true;pause.textContent='Смотреть';
+  });
+ }
+ function select(n){
+  scene=n;paused=false;pause.textContent='Пауза';
+  buttons.forEach((b,j)=>b.setAttribute('aria-pressed',j===n));
+  const code='abc'[n],src=code+i;
+  find('.scene').textContent=scenes[n];
+  find('.try').href='igra.html?color='+i+'&scene='+code;
+  v.setAttribute('aria-label',titles[i]+'. '+scenes[n]);
+  v.poster=src+'.jpg';v.dataset.src=src+(slow?'-slow':'')+'.mp4';
+  if(v.getAttribute('src')===v.dataset.src)v.currentTime=0;
+  play();
+ }
+ buttons.forEach((b,n)=>b.onclick=()=>select(n));
+ pause.onclick=()=>{paused=!paused;pause.textContent=paused?'Смотреть':'Пауза';play()};
+ speed.onclick=()=>{slow=!slow;speed.setAttribute('aria-pressed',slow);speed.textContent=slow?'Обычная скорость':'Медленнее ×3';select(scene)};
+ select(0);
+ new IntersectionObserver(([e])=>{visible=e.isIntersecting;play()}).observe(v);
+ const column=document.createElement('div');column.className='column';
+ const title=document.createElement('strong');title.textContent=titles[i];column.append(title);
+ for(let n=0;n<2;n++){
+  const link=document.createElement('a');link.href='#'+card.id;
+  link.innerHTML='<img alt="" width="540" height="540" src="'+'ab'[n]+i+'.jpg"><span>'+'АБ'[n]+'</span>';
+  link.setAttribute('aria-label',titles[i]+'. '+scenes[n]+' Смотреть ролик');
+  link.onclick=()=>select(n);column.append(link);
+ }
+ strip.append(column);
+ const a=answers[i]??={vote:'',comment:''};
+ find('.vote').setAttribute('aria-label','Ваш ответ, '+titles[i]);
+ card.querySelectorAll('.vote button').forEach(b=>b.onclick=()=>{a.vote=a.vote===b.textContent?'':b.textContent;update()});
+ const area=find('textarea');area.value=a.comment;area.oninput=()=>{a.comment=area.value;update()};
+});
+function arrows(){
+ $('#prev').disabled=strip.scrollLeft<=1;
+ $('#next').disabled=strip.scrollLeft+strip.clientWidth>=strip.scrollWidth-1;
+}
+strip.onscroll=arrows;window.addEventListener('resize',arrows);arrows();
+for(const [id,sign] of [['#prev',-1],['#next',1]]){
+ $(id).onclick=()=>strip.scrollBy({left:sign*(strip.children[1].offsetLeft-strip.children[0].offsetLeft),behavior:'smooth'});
+}
+update(false);
+$('#copy').onclick=async()=>{
+ const text='Самосвалы · Цвет горсти\n'+titles.map((name,i)=>{
+  const {vote,comment}=answers[i];return (i+1)+'. '+name+' · '+(vote||'без ответа')+(comment.trim()?'. '+comment.trim():'');
+ }).join('\n');
+ const box=$('#manual');
+ const copied=()=>{$('#status').textContent='Ответы скопированы';box.hidden=true};
+ try{await navigator.clipboard.writeText(text);copied()}
+ catch{
+  box.value=text;box.hidden=false;box.focus();box.select();box.setSelectionRange(0,text.length);
+  try{if(document.execCommand('copy'))return copied()}catch{}
+  $('#status').textContent='Выделите текст ниже и скопируйте его.';
+ }
+};
+</script>
+</body>
+</html>
