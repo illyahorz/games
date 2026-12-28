@@ -2616,14 +2616,19 @@ function layout(){
   W=canvas.clientWidth;H=canvas.clientHeight;
   const edge=.03*W,top=.04*H+48;
   const rh=H*.087,ph=H*.09,bottom=H*.957,yh=H*.24;
-  dx=W/4;step=yh/2;
-  yardBox=rect(dx/2,bottom-yh,3*dx,yh);
+  dx=W*.265;step=yh/2;
+  yardBox=rect((W-3*dx)/2,bottom-yh,3*dx,yh);
   road=rect(0,yardBox.y-ph-rh,W,rh);
   picture=rect(edge,top,W-2*edge,road.y-top-4);
   truckScale=Math.min(1.21,(step-7)/67);
-  // Между машиной и обводкой кармана оставляем 3 точки с каждой стороны.
-  const bayWidth=Math.min(dx*.46,dx-2*(20*truckScale+1.5+3));
-  pockets=[1.5,2.5,3.5,.5].map(col=>rect(col*dx-bayWidth/2,road.y+rh,bayWidth,ph-2));
+  // Все карманы по ширине крайнего проезда. Между обводкой
+  // и кузовом соседней колонны остаётся не меньше трёх точек.
+  const edges=[0,lane(0).x,lane(1).x,lane(2).x,W];
+  const span=edges[1],width=Math.min(span*.46,span-2*(20*truckScale+1.5+3));
+  pockets=[1,2,3,0].map(i=>{
+    const center=(edges[i]+edges[i+1])/2;
+    return rect(center-width/2,road.y+rh,width,ph-2);
+  });
   scene.resize();
   collectButton.style.top=(road.y+road.h/2)+'px';
   for(const c of [bg,guide,overlay]){
@@ -2748,7 +2753,11 @@ function yard(time){
   }
   if(!loss&&pockets[preview[0]?.to])pocketEdge(pockets[previewPocket(preview[0].to,next)],false);
 }
-function parkScale(){return Math.min(truckScale,(pockets[0].h-1)/67)}
+function parkScale(){
+  // В крайнем проезде оставляем точку между двумя кузовами.
+  const room=lane(0).x/2-20*truckScale-1;
+  return Math.min(truckScale,(pockets[0].h-1)/67,room/20);
+}
 function boxes(){
   const {left}=canvas.getBoundingClientRect();
   const screen=b=>({...b,x:b.x+left});
@@ -7348,7 +7357,7 @@ function directPath(p,end,priorBack=0,waiting){
       const startsBack=Math.abs(s*a)>1e-7?s*a<0:gear<0;
       if(back+(startsBack?priorBack:0)>bodyLength)continue;
       if(dipsIntoYard(p,s,a,limit)||dipsIntoYard(end,t,-b,limit))continue;
-      const tight=(bendRadius-Math.abs(s))*Math.abs(a)+(bendRadius-Math.abs(t))*Math.abs(b);
+      const tight=(bendRadius-Math.abs(s))*Math.abs(a)+Math.max(0,bendRadius-Math.abs(t))*Math.abs(b);
       const cost=angle*bendRadius+length/3.16+back*.2+tight*.6+Math.max(0,angle-Math.PI)*600;
       if(best&&cost>=best.cost)continue;
       const candidate={cost,s,t,a,b,gear,length,back};
@@ -7368,6 +7377,12 @@ function directPath(p,end,priorBack=0,waiting){
   // До большого разворота проверяем ещё и короткий поворот на выезде.
   if(!best||best.risk||Math.abs(best.a)+Math.abs(best.b)>turnLimit)
     for(const s of [-13,13,-r,r,...radii])for(const t of [-13,13,-r,r,...radii])consider(s,t);
+  // На дальнем заезде поворачиваем шире, чтобы касательная проходила
+  // по дороге, не срезая угол соседнего кармана.
+  if(best?.risk&&end.a===0&&Math.abs(end.y-stall(0).y)<1){
+    const wide=1.5*bendRadius;
+    for(const s of radii)for(const t of [-wide,wide])consider(s,t);
+  }
   // Даже если центры окружностей совпали, у внешней касательной
   // на малом радиусе хватает одной длины кузова на короткую дугу.
   if(!best){
