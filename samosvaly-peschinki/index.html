@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Самосвалы · Летящие песчинки</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#f7f1e5;--ink:#1f3546;--muted:#536674;--line:#dccfb6;--blue:#1b6685;--deep:#214861}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:64px}
+body{margin:0;color:var(--ink);background:var(--bg);font:17px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{width:min(100%,900px);margin:auto;padding:0 16px}
+header{background:var(--deep);color:#fff8e6;padding:30px 0 23px}
+h1,h2,h3{line-height:1.15;text-wrap:balance;margin:0 0 10px}
+h1{font-size:clamp(29px,5vw,43px)}h2{font-size:clamp(24px,4vw,31px)}h3{font-size:22px}
+p{margin:0 0 12px;max-width:64ch}
+header p{margin:0}
+.bar{position:sticky;z-index:2;top:0;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;justify-content:space-between;min-height:50px;font-weight:600}
+a{display:inline-flex;align-items:center;min-height:44px;color:var(--blue);text-underline-offset:3px}
+button{min-height:44px;cursor:pointer;background:#fffaf0;border:1.5px solid #9aa9ae;color:var(--ink);line-height:1.2;font-family:inherit;font-size:16px;font-weight:600;border-radius:10px;padding:6px 12px;touch-action:manipulation}
+:focus-visible{outline:3px solid #df9827;outline-offset:3px}
+button[aria-pressed=true],#copy{background:var(--blue);color:white;border-color:var(--blue)}
+.controls,.vote,.switch{display:flex;gap:8px;margin:10px 0}
+.controls button,.switch button,.vote button{flex:1}
+.video-pair{display:flex;gap:10px;align-items:flex-start}
+figure{margin:0;flex:1;min-width:0}
+figcaption{font-weight:650;margin:0 0 5px}
+video,img{display:block;width:100%;aspect-ratio:1;border-radius:12px;object-fit:contain;background:#e1dac8}
+.player{max-width:600px}
+.cause p{margin-top:10px}
+article{padding:27px 0 30px;border-bottom:1px solid var(--line)}
+.choice{display:inline-block;margin:0 0 10px;padding:3px 10px;font-size:15px;color:#214d2c;background:#d6e9d3;font-weight:650;border-radius:7px}
+.explain{color:var(--muted)}
+.vote{margin:14px 0}
+.vote button{min-height:49px}
+.yes[aria-pressed=true]{background:#2f6f3b;border-color:#2f6f3b}
+.no[aria-pressed=true]{background:#9a3d20;border-color:#9a3d20}
+label{display:block;color:var(--muted);font-size:15px}
+textarea{display:block;width:100%;padding:10px;font:inherit;font-size:16px;color:var(--ink);margin-top:5px;border:1px solid #9aa9ae;border-radius:10px;background:#fffaf0;resize:vertical}
+#answers{padding:28px 0 64px}
+#copy{min-height:50px;width:100%;max-width:393px}
+#status{margin-top:10px}
+[hidden]{display:none!important}
+@media(min-width:720px){
+.info{grid-column:2;grid-row:1}.player{grid-column:1;grid-row:1/3}
+.decision{grid-column:2;grid-row:2}
+article{grid-template-rows:auto 1fr;row-gap:0}
+}
+@media(max-width:400px){.wrap{padding:0 12px}.bar{font-size:15px}.video-pair{gap:7px}button{font-size:15px;padding-inline:7px}}
+@media(max-width:719px){article{display:flex;flex-direction:column}.info{display:contents}.info p{order:2}.decision{order:3}.info h3{margin-bottom:0}.info .num{margin-bottom:4px}.choice{align-self:flex-start;margin:0 0 6px}.info .heading{display:flex;align-items:center;gap:6px}}
+nav{display:flex;gap:22px;flex-wrap:wrap;margin-top:10px}
+nav a{color:#ffdf9c;font-weight:600}
+section>h2{padding-top:22px;font-size:clamp(27px,5vw,34px)}
+article h3{font-size:clamp(21px,4vw,26px)}
+.num{font-size:15px;font-weight:650;color:#8c5608;margin-right:10px}
+.info p{margin-bottom:6px}
+#grains>p{color:var(--muted)}
+#flights,#grains{scroll-margin-top:4px}
+@media(max-width:400px){article{padding:14px 0}header{padding:14px 0 6px}nav{gap:16px;margin-top:1px}header p{font-size:16px}h1{font-size:25px}section>h2{padding-top:12px;margin:0;font-size:24px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>Самосвалы · Летящие песчинки</h1>
+<p>Песчинки летят, как вы просили, меняются только полёт и вид самих зёрен.</p>
+<nav><a href="#flights">Как летят</a><a href="#grains">Какие песчинки</a></nav>
+</div></header>
+<div class="bar"><div class="wrap"><span id="progress">Ответов 0 из 8</span><a href="#answers">Скопировать ответы</a></div></div>
+<main class="wrap">
+<section id="flights"><h2>Как летят</h2><div id="cards"></div></section>
+<section id="grains"><h2>Какие песчинки</h2><p>Здесь все три вида летят одной струйкой. В игре можно сочетать любой полёт с любыми зёрнами.</p><div id="types"></div></section>
+<section id="answers">
+<h2>Ваши ответы</h2>
+<p>Можно выбрать несколько вариантов или оставить только комментарии.</p>
+<button id="copy">Скопировать ответы</button>
+<p id="status" role="status"></p><textarea id="manual" aria-label="Текст ответов" readonly rows="8" hidden></textarea>
+</section>
+</main>
+<script>
+const ideas=[
+ [4,'Песок рисует контур','Две тонкие нити бегут навстречу друг другу. За ними остаётся белая линия.','Сразу видно, какой участок открылся. Даже если самосвал уже заехал на него, край остаётся на виду.'],
+ [1,'Струйка','Мелкие зёрна летят по короткой дуге. На конце струйка раскрывается веером.'],
+ [3,'Горсть','Песок взлетает и опускается внутри нового участка. В полёте виден цвет следующего груза.'],
+ [5,'Табличка из песка','Крупинки собираются в рамку. Внутри проступает число.'],
+ [2,'Золотые искорки','Искорки летят одна за другой. У каждой короткий след, и несколько зёрнышек на миг вспыхивают.'],
+ [11,'Настоящий песок','Крупинки разной формы и размера. Среди них попадаются светлые песчинки.'],
+ [12,'Золотая крошка','Светлое золото с редкими бликами в форме звёздочек.'],
+ [13,'Цветные крупинки','Зёрна берут цвет насыпи. На свету он становится ярче.']
+];
+const key='samosvaly-grains-feedback-v2';
+const code=id=>id===11?1:id;
+const label=id=>id>10?'Песчинки '+(id-10):'Полёт '+id;
+const link=id=>'igra.html?fly='+(id>10?1:id)+'&amp;grain='+(id>10?id-10:[0,1,2,3,3,1][id]);
+let answers={};
+try{answers=JSON.parse(localStorage.getItem(key))||{}}catch{}
+const $=s=>document.querySelector(s);
+function player(box,id){
+ box.className='player';
+ box.innerHTML='<div class="switch" role="group" aria-label="Размер зоны"><button aria-pressed="true">Крупная зона</button><button aria-pressed="false">Мелкая зона</button></div>'+
+ '<div class="video-pair">'+['Было','Стало'].map(name=>'<figure>'+'<figcaption>'+name+'</figcaption>'+'<video muted playsinline loop preload="none" aria-label="'+name+'"></video></figure>').join('')+'</div>'+
+ '<div class="controls"><button class="pause">Пауза</button><button class="slow" aria-pressed="false">Медленнее ×3</button></div>';
+ const vs=[...box.querySelectorAll('video')],sizes=box.querySelectorAll('.switch button');
+ const pause=box.querySelector('.pause'),speed=box.querySelector('.slow');
+ let size='big',slow=false,paused=false,visible=false,version=0;
+ function sources(){
+  version++;
+  vs.forEach((v,i)=>{
+   v.pause();v.muted=true;
+   const base=size+(i?id:0);
+   v.poster=base+'.jpg';
+   v.dataset.src=base+(slow?'-slow':'')+'.mp4';
+  });
+  play();
+ }
+ function play(){
+  const stamp=++version;
+  if(!visible||paused){vs.forEach(v=>v.pause());return}
+  for(const v of vs){
+   if(v.getAttribute('src')!==v.dataset.src){
+    v.src=v.dataset.src;v.preload='auto';v.load();
+   }
+  }
+  const start=()=>{
+   if(version!==stamp||!vs.every(v=>v.readyState>=3))return;
+   vs.forEach(v=>v.oncanplay=null);
+   Promise.all(vs.map(v=>v.play())).catch(()=>{
+    if(version!==stamp)return;
+    paused=true;pause.textContent='Смотреть';play();
+   });
+  };
+  vs.forEach(v=>v.oncanplay=start);start();
+ }
+ vs[0].ontimeupdate=()=>{
+  const [a,b]=vs;
+  if(!a.paused&&!b.paused&&!b.seeking&&Math.abs(a.currentTime-b.currentTime)>.055)b.currentTime=a.currentTime;
+ };
+ pause.onclick=()=>{paused=!paused;pause.textContent=paused?'Смотреть':'Пауза';play()};
+ function restart(){paused=false;pause.textContent='Пауза';sources()}
+ speed.onclick=()=>{slow=!slow;speed.setAttribute('aria-pressed',slow);speed.textContent=slow?'Обычная скорость':'Медленнее ×3';restart()};
+ sizes.forEach((b,i)=>b.onclick=()=>{
+  sizes.forEach(el=>el.setAttribute('aria-pressed',el===b));size=i?'small':'big';restart();
+ });
+ sources();
+ new IntersectionObserver(([e])=>{visible=e.isIntersecting;play()},{threshold:0}).observe(box.querySelector('.video-pair'));
+}
+
+function update(save=true){
+ let count=0;
+ for(const [i] of ideas){
+  const a=answers[i];
+  if(a.vote||a.comment.trim())count++;
+  document.querySelectorAll('#v'+i+' .vote button').forEach(b=>b.setAttribute('aria-pressed',a.vote===b.textContent));
+ }
+ $('#progress').textContent='Ответов '+count+' из 8';
+ if(save){
+  $('#status').textContent='';$('#manual').hidden=true;
+  try{localStorage.setItem(key,JSON.stringify(answers))}catch{}
+ }
+}
+for(const [id,title,desc,why] of ideas){
+ const a=answers[id]??={vote:'',comment:''};
+ const card=document.createElement('article');card.id='v'+id;
+ card.innerHTML='<div class="info"><div class="heading"><span class="num">'+label(id)+'</span>'+(why?'<span class="choice">Рекомендую</span>':'')+'</div><h3>'+title+'</h3><p>'+desc+'</p>'+(why?'<p class="explain">'+why+'</p>':'')+'</div><div class="media"></div>'+
+ '<div class="decision"><a target="_blank" rel="noopener" href="'+link(id)+'">Попробовать в игре</a>'+
+ '<div class="vote" role="group" aria-label="Ваш ответ, '+title+'"><button class="yes">Да</button><button class="no">Нет</button></div><label>Комментарий<textarea rows="2"></textarea></label></div>';
+ $(id>10?'#types':'#cards').append(card);
+ player(card.querySelector('.media'),code(id));
+ card.querySelectorAll('.vote button').forEach(b=>b.onclick=()=>{a.vote=a.vote===b.textContent?'':b.textContent;update()});
+ const area=card.querySelector('textarea');area.value=a.comment;area.oninput=()=>{a.comment=area.value;update()};
+}
+update(false);
+$('#copy').onclick=async()=>{
+ const text='Самосвалы, летящие песчинки\n'+ideas.map(([i,name])=>{
+  const {vote,comment}=answers[i];return label(i)+' · '+name+' · '+(vote||'без ответа')+(comment.trim()?'. '+comment.trim():'');
+ }).join('\n');
+ const box=$('#manual');
+ const copied=()=>{$('#status').textContent='Ответы скопированы';box.hidden=true};
+ try{await navigator.clipboard.writeText(text);copied()}
+ catch{
+  box.value=text;box.hidden=false;box.focus();box.select();box.setSelectionRange(0,text.length);
+  if(document.execCommand('copy'))copied();else $('#status').textContent='Выделите текст ниже и скопируйте его.';
+ }
+};
+</script>
+</body>
+</html>
