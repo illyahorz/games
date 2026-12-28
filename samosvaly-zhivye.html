@@ -81,7 +81,7 @@ button.find-chest,#level-picker .find-chest{position:relative;inset:auto;pointer
 #level-rows [aria-current] span{background:#fff8df}
 .sand-switch{display:grid;grid-template-columns:1fr 1fr;padding:4px;background:#d8e9e7;border-radius:16px}
 .sand-switch button{width:100%;padding:0}
-.sand-switch[aria-labelledby="departure-label"]{grid-template-columns:1fr}
+.sand-switch[aria-labelledby="departure-label"],.sand-switch[aria-labelledby="pigment-label"]{grid-template-columns:1fr}
 .sand-switch[aria-labelledby="parking-label"]{grid-template-columns:2fr 1fr}
 .sand-switch button[data-departure],.sand-switch button[data-parking]{font-size:15px}
 #lighthouse-opening .sand-switch{grid-template-columns:1fr}
@@ -130,6 +130,14 @@ button:active{transform:translateY(4px);box-shadow:none}
     <div class="sand-switch" role="group" aria-labelledby="flight-label">
       <button data-flight="handful">Горсть</button>
       <button data-flight="stream">Струйка</button>
+    </div>
+    <header id="pigment-label">Цвет песчинок</header>
+    <div class="sand-switch" role="group" aria-labelledby="pigment-label">
+      <button data-pigment="gold">Золотой</button>
+      <button data-pigment="source">Засыпанной зоны</button>
+      <button data-pigment="target">Новой зоны</button>
+      <button data-pigment="transition">Переход</button>
+      <button data-pigment="mix">Золото и новая зона</button>
     </div>
     <div id="lighthouse-opening" hidden>
       <header id="opening-label">Когда открывается зона</header>
@@ -1833,6 +1841,30 @@ const askPicture=(()=>{
   }
   return {ask,parked,update,truck,backdrop,number,obstacle,clear(){answer=help=null}};
 })();
+// Цвет фиксируется при открытии зоны. При переходе зёрна
+// меняют краску по очереди, поэтому красный и голубой не дают серую смесь.
+const grainInk=(()=>{
+  const gold={tones:['#fff8c5','#ffcb62'],edge:'#81441db8'},cache=new Map();
+  function sand(code){
+    const base=paint[code];
+    if(!cache.has(base)){
+      const light=base.slice(1).match(/../g).map(n=>parseInt(n,16));
+      const fraction=code==='K'?.23:code==='W'?.92:.48;
+      const shine='rgb('+light.map(n=>Math.round(n+(255-n)*fraction)).join(',')+')';
+      const edge=({W:'#75441af7',K:'#eec47cff',Y:'#824210fa'})[code]||gold.edge;
+      cache.set(base,{tones:[shine,base],edge});
+    }
+    return cache.get(base);
+  }
+  return (variant,from,to,i,t)=>{
+    if(variant==='source')return sand(from);
+    if(variant==='target')return sand(to);
+    if(variant==='transition')return sand(t<.3+.4*((i*13)%34)/33?from:to);
+    if(variant==='mix'&&i%3===1)return sand(to);
+    return gold;
+  };
+})();
+
 // Геометрия полёта фиксируется в момент открытия. Внешняя табличка
 // на цель не влияет, а для внутренней оставляем свободное место.
 const grainFlight=(()=>{
@@ -2000,8 +2032,9 @@ const grainFlight=(()=>{
         if(rest>0)v-=Math.sin(Math.PI*rest/150)*d.bounce;
         ctx.globalAlpha=smooth(1-clamp(rest/150))*clamp(elapsed/28);
         if(!event.handful&&rest>=0){ctx.save();ctx.clip(q.path)}
-        oval(u,v,3.9*d.size,3.9*d.size,'#81441db8');
-        oval(u,v-.5,3.2*d.size,3.2*d.size,d.index%2?'#ffcb62':'#fff8c5');
+        const ink=grainInk(event.color,event.source.c,q.c,d.index,t);
+        oval(u,v,3.9*d.size,3.9*d.size,ink.edge);
+        oval(u,v-.5,3.2*d.size,3.2*d.size,ink.tones[d.index%2]);
         if(!event.handful&&rest>=0)ctx.restore();
       }
       ctx.restore();
@@ -2058,7 +2091,7 @@ const zoneReveal=(()=>{
       if(game.opening!=='i'&&!q.opening&&!targets.groups.includes(q)){
         const entry=stop.entry??q.windows.find(w=>w.x===stop.x);
         const source=entry.below.map(id=>targets.all[id]).find(b=>b.n);
-        if(source)q.opening={source,at:clock,handful:sandSettings.handful};
+        if(source)q.opening={source,at:clock,handful:sandSettings.handful,color:sandSettings.grainColor};
       }
       if(q.opening)q.opening.departed=true;
     }
@@ -2696,6 +2729,7 @@ const sandSettings=(()=>{
   const departure=choice('departure','limited');
   const parking=choice('parking','open');
   const flight=choice('flight','handful');
+  const grainColor=choice('pigment','gold',null,'grainColor');
   const amount=choice('amount','fill');
   const opening=choice('opening','i',()=>{
     const current=levels[li];
@@ -2733,6 +2767,7 @@ const sandSettings=(()=>{
     get combined(){return departure()==='combined'},
     get waitForZone(){return parking()==='open'},
     get handful(){return flight()==='handful'},
+    get grainColor(){return grainColor()},
     get ticking(){return amount()==='fill'},
     get flourish(){return flourish()==='on'},
     get marks(){return marks()==='on'},
@@ -8916,7 +8951,7 @@ function stepTraffic(dt=quantum){
       filled[p.id]-=p.amount;
       const before=targets.groups,source=targets.drop(a);
       if(game.near&&before!==targets.groups)for(const q of targets.groups){
-        if(!before.includes(q)&&!q.opening)q.opening={source,at:clock,handful:sandSettings.handful};
+        if(!before.includes(q)&&!q.opening)q.opening={source,at:clock,handful:sandSettings.handful,color:sandSettings.grainColor};
       }
       dirty=true;
       if(a.settled===1&&clock-lastPour>=400){
