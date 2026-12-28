@@ -7586,6 +7586,9 @@ function directPath(p,end,priorBack=0,waiting){
   if(best?.risk&&end.a===0&&Math.abs(end.y-stall(0).y)<1){
     const wide=1.5*bendRadius;
     for(const s of radii)for(const t of [-wide,wide])consider(s,t);
+    // При выезде задним ходом 28 может не уложиться в длину кузова,
+    // а 16 оставляет касательную слишком близко к соседнему карману.
+    if(best.risk)for(const s of [-22,22])for(const t of [-wide,wide])consider(s,t);
   }
   // Даже если центры окружностей совпали, у внешней касательной
   // на малом радиусе хватает одной длины кузова на короткую дугу.
@@ -8115,8 +8118,14 @@ function parkOrder(){
   // Если сосед выехал за время подъезда, проходим дугу до конца
   // обычным ходом. Сначала пропускаем тех, кто уже достиг обочины.
   for(const {a,leg} of approaching){
-    leg.clear=!busy[leg.bay];
-    if(leg.clear&&position(a,a.ms).y>=road.y)claim(a,leg,leg.bay,a.ms);
+    // Пока мы на картине, можно сменить цель. На дороге завершаем
+    // поворот до точки выбора, но тормозим лишь при полной стоянке.
+    leg.clear=busy.includes(null);
+    if(!leg.clear)continue;
+    const p=position(a,a.ms);
+    if(p.y>=road.y){
+      if(!busy[leg.bay])claim(a,leg,leg.bay,a.ms);
+    }else if(busy[leg.bay])moveToPocket(a,leg,choose(leg,p),a.ms);
   }
   for(const {a,leg} of starting){
     // На картине едем к намеченному месту без исключительной брони.
